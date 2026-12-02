@@ -40,10 +40,32 @@ namespace OkelyOffice.Outlook
             }
         }
 
+        private static bool IsMainBodyTextSelection(dynamic sel)
+        {
+            try
+            {
+                // wdMainTextStory = 1; WdSelectionType >= 7 represents shapes / inline shapes / frames
+                int storyType = Convert.ToInt32(sel.StoryType);
+                int selType = Convert.ToInt32(sel.Type);
+                return storyType == 1 && selType < 7;
+            }
+            catch
+            {
+                return true;
+            }
+        }
+
         private void RunPasteAndFormat(EditableDraftContext ctx)
         {
             dynamic doc = ctx.WordDocument;
             dynamic sel = doc.Application.Selection;
+
+            if (!IsMainBodyTextSelection(sel))
+            {
+                UiPrompts.ShowWarning("Okely Office - Paste & Format",
+                    "Place the cursor on a blank line in the main email body (not inside a header, footer, or shape).");
+                return;
+            }
 
             // Require caret on a blank body line (collapsed selection on an empty paragraph)
             int start = Convert.ToInt32(sel.Start);
@@ -137,6 +159,12 @@ namespace OkelyOffice.Outlook
         {
             dynamic doc = ctx.WordDocument;
             dynamic sel = doc.Application.Selection;
+            if (!IsMainBodyTextSelection(sel))
+            {
+                UiPrompts.ShowWarning("Okely Office - Format Selection",
+                    "Select main email body text or place the cursor inside a body table (headers, footers, and shapes are excluded).");
+                return;
+            }
             int start = Convert.ToInt32(sel.Start);
             int end = Convert.ToInt32(sel.End);
 
@@ -178,12 +206,21 @@ namespace OkelyOffice.Outlook
             // 1. Format every table intersecting the target range
             var seenTables = new List<dynamic>();
             var tableBounds = new List<Tuple<int, int>>();
+            var tableHasLeadingBlank = new List<bool>();
             try
             {
                 foreach (dynamic tbl in targetRange.Tables)
                 {
                     seenTables.Add(tbl);
                     tableBounds.Add(Tuple.Create(Convert.ToInt32(tbl.Range.Start), Convert.ToInt32(tbl.Range.End)));
+                    bool hasLeadBlank = false;
+                    try
+                    {
+                        string firstParaText = Convert.ToString(tbl.Range.Paragraphs[1].Range.Text) ?? string.Empty;
+                        hasLeadBlank = string.Equals(firstParaText, "\r", StringComparison.Ordinal);
+                    }
+                    catch { }
+                    tableHasLeadingBlank.Add(hasLeadBlank);
                     FormatTable(tbl, applyFontFamily, bodySizePt);
                 }
             }
@@ -192,6 +229,7 @@ namespace OkelyOffice.Outlook
             // 2. Format top-level body & list paragraphs inside targetRange (preserving hyperlinks, bold/italic, lists!)
             var blocks = new List<DraftBlockInfo>();
             var blockRanges = new List<Tuple<int, int>>(); // doc start/end for each logical block
+            var blockTables = new List<dynamic>();
 
             int pCount = Convert.ToInt32(targetRange.Paragraphs.Count);
             int lastTableIdx = -1;
@@ -210,6 +248,18 @@ namespace OkelyOffice.Outlook
                     if (tblIdx != lastTableIdx)
                     {
                         lastTableIdx = tblIdx;
+                        // Word can include a leading blank separator inside Table.Range.Paragraphs[1]; surface it so we never double-insert before a table!
+                        if (tableHasLeadingBlank[tblIdx] && (blocks.Count == 0 || blocks[blocks.Count - 1].Kind != DraftBlockKind.Blank))
+                        {
+                            blocks.Add(new DraftBlockInfo
+                            {
+                                Index = blocks.Count,
+                                Kind = DraftBlockKind.Blank,
+                                Text = "\r"
+                            });
+                            blockRanges.Add(Tuple.Create(tableBounds[tblIdx].Item1, tableBounds[tblIdx].Item1));
+                            blockTables.Add(null);
+                        }
                         blocks.Add(new DraftBlockInfo
                         {
                             Index = blocks.Count,
@@ -217,6 +267,7 @@ namespace OkelyOffice.Outlook
                             Text = "[Table]"
                         });
                         blockRanges.Add(tableBounds[tblIdx]);
+                        blockTables.Add(seenTables[tblIdx]);
                     }
                     continue;
                 }
@@ -240,7 +291,6 @@ namespace OkelyOffice.Outlook
                     listType = Convert.ToInt32(pRange.ListFormat.ListType);
                     if (listType != 0)
                     {
-                        // Group adjacent items sharing the same list object/type
                         listId = listType.ToString() + ":" + Convert.ToString(pRange.ListFormat.ListLevelNumber);
                     }
                 }
@@ -260,6 +310,7 @@ namespace OkelyOffice.Outlook
                     ListId = listId
                 });
                 blockRanges.Add(Tuple.Create(pStart, pEnd));
+                blockTables.Add(null);
             }
 
             // 3. Plan idempotent blank-paragraph separators and apply from END to START so offsets remain valid!
@@ -268,7 +319,6 @@ namespace OkelyOffice.Outlook
             foreach (int idx in plan.InsertBlankAfterIndices) actions.Add(Tuple.Create(idx, "INSERT"));
             foreach (int idx in plan.RemoveBlankIndices) actions.Add(Tuple.Create(idx, "REMOVE"));
 
-            // Sort descending by block index (if same index, REMOVE before INSERT isn't possible since blanks aren't in InsertAfter)
             actions.Sort((a, b) => b.Item1.CompareTo(a.Item1));
 
             foreach (var act in actions)
@@ -278,6 +328,7 @@ namespace OkelyOffice.Outlook
 
                 if (act.Item2 == "REMOVE")
                 {
+                    if (bounds.Item2 <= bounds.Item1) continue; // synthetic leading-table-blank marker
                     try
                     {
                         dynamic delRange = doc.Range(bounds.Item1, bounds.Item2);
@@ -289,19 +340,34 @@ namespace OkelyOffice.Outlook
                 {
                     try
                     {
-                        // Critical Word Object Model rule:
-                        // If block[idx] is a paragraph immediately followed by a Table, bounds.Item2 == table.Range.Start,
-                        // and InsertBefore("\r") at table.Range.Start inserts INSIDE cell (1,1) instead of before the table!
-                        // Inserting "\r" at bounds.Item2 - 1 (just before the preceding paragraph's own \r) stays strictly
-                        // outside the table and creates a genuine top-level blank paragraph before the table.
                         int maxEnd = Math.Max(0, Convert.ToInt32(doc.Content.End) - 1);
                         int newBlankStart;
+                        bool nextIsTable = idx + 1 < blocks.Count && blocks[idx + 1].Kind == DraftBlockKind.Table && blockTables[idx + 1] != null;
+
                         if (blocks[idx].Kind == DraftBlockKind.Table)
                         {
                             int insertPos = Math.Min(bounds.Item2, maxEnd);
                             dynamic pt = doc.Range(insertPos, insertPos);
                             pt.InsertBefore("\r");
                             newBlankStart = insertPos;
+                        }
+                        else if (nextIsTable)
+                        {
+                            // Prefer Word's Table.Range.InsertParagraphBefore() when separating body text from a following table
+                            int beforeParaMark = Math.Max(0, Math.Min(bounds.Item2 - 1, maxEnd));
+                            try
+                            {
+                                dynamic nextTbl = blockTables[idx + 1];
+                                int tblStart = Convert.ToInt32(nextTbl.Range.Start);
+                                nextTbl.Range.InsertParagraphBefore();
+                                newBlankStart = tblStart;
+                            }
+                            catch
+                            {
+                                dynamic pt = doc.Range(beforeParaMark, beforeParaMark);
+                                pt.InsertAfter("\r");
+                                newBlankStart = beforeParaMark + 1;
+                            }
                         }
                         else
                         {
@@ -336,11 +402,18 @@ namespace OkelyOffice.Outlook
             int colCount = Convert.ToInt32(tbl.Columns.Count);
             if (rowCount == 0 || colCount == 0) return;
 
-            Color headerFill = _ctrl.Profile.Palette.GetColor(SwatchKind.Primary);
-            Color headerText = _ctrl.Profile.Palette.ChooseContrastingTextColor(headerFill);
+            Color headerFill = ColorPalette.TryParseHex(_ctrl.Profile.TableHeaderHex, out Color th)
+                ? th
+                : _ctrl.Profile.Palette.GetColor(SwatchKind.Primary);
+            Color headerText = ColorPalette.TryParseHex(_ctrl.Profile.TableHeaderTextHex, out Color tht)
+                ? tht
+                : _ctrl.Profile.Palette.ChooseContrastingTextColor(headerFill);
+            Color innerGrid = ColorPalette.TryParseHex(_ctrl.Profile.TableGridHex, out Color tg)
+                ? tg
+                : Color.FromArgb(203, 213, 225);
             int headerFillOle = ColorPalette.ToOleColor(headerFill);
             int headerTextOle = ColorPalette.ToOleColor(headerText);
-            int innerBorderOle = ColorPalette.ToOleColor(Color.FromArgb(203, 213, 225)); // neutral slate-300
+            int innerBorderOle = ColorPalette.ToOleColor(innerGrid);
             int headerRuleOle = ColorPalette.ToOleColor(headerFill);
 
             // Borders: open outer edges (Top, Bottom, Left, Right = None), thin 0.5 pt internal horizontal & vertical rules!
@@ -430,6 +503,7 @@ namespace OkelyOffice.Outlook
                             if (rightAlignCols.Contains(colIdx))
                             {
                                 rng.ParagraphFormat.Alignment = 2; // wdAlignParagraphRight
+                                try { cell.VerticalAlignment = 0; } catch { } // wdCellAlignVerticalTop
                             }
                         }
                     }

@@ -70,13 +70,28 @@ namespace OkelyOffice.Outlook
             catch { }
         }
 
-        public void OnStartupComplete(ref Array custom) { }
+        public void OnStartupComplete(ref Array custom)
+        {
+            Controller.InitializeHostHooks();
+        }
+
         public void OnAddInsUpdate(ref Array custom) { }
-        public void OnBeginShutdown(ref Array custom) { }
+
+        public void OnBeginShutdown(ref Array custom)
+        {
+            if (_controllerObj != null)
+            {
+                ((OutlookController)_controllerObj).CleanupHostHooks();
+            }
+        }
 
         public void OnDisconnection(ext_DisconnectMode RemoveMode, ref Array custom)
         {
-            _controllerObj = null;
+            if (_controllerObj != null)
+            {
+                ((OutlookController)_controllerObj).CleanupHostHooks();
+                _controllerObj = null;
+            }
             ComHelper.SafeRelease(_application);
             _application = null;
             GC.Collect();
@@ -113,12 +128,18 @@ namespace OkelyOffice.Outlook
         public void OnRibbonLoad(IRibbonUI ribbon) => Controller.OnRibbonLoad(ribbon);
 
         public void OnDraftAction(IRibbonControl control) => Controller.ExecuteDraftAction(control.Tag, control.Context);
+        public bool GetDraftFormatEnabled(IRibbonControl control) => Controller.IsEditableDraftAvailable(control.Context);
+        public bool GetInlineEditorEnabled(IRibbonControl control) => Controller.IsInlineDraftAvailable(control.Context);
+
         public void OnEditorAction(IRibbonControl control) => Controller.ExecuteEditorAction(control.Tag, control.Context);
         public void OnMarginAction(IRibbonControl control) => Controller.ExecuteMarginAction(control.Tag, control.Context);
         public void OnBulletAction(IRibbonControl control) => Controller.ExecuteBulletAction(control.Tag, control.Context);
         public bool GetBulletProfileEnabled(IRibbonControl control) => Controller.HasValidBulletPreset;
         public void OnAlignAction(IRibbonControl control) => Controller.ExecuteAlignmentAction(control.Tag, control.Context);
 
+        public bool GetBrandProfileVisible(IRibbonControl control) => Controller.HasBrandProfile;
+        public string GetProfileGroupLabel(IRibbonControl control) => Controller.GetProfileGroupLabel();
+        public string GetSwatchLabel(IRibbonControl control) => Controller.GetSwatchLabel(control.Tag);
         public bool GetColorTextPressed(IRibbonControl control) => Controller.ColorTextMode;
         public void OnColorTextToggle(IRibbonControl control, bool pressed) => Controller.SetColorTextMode(pressed);
         public bool GetColorFillPressed(IRibbonControl control) => Controller.ColorFillMode;
@@ -126,6 +147,10 @@ namespace OkelyOffice.Outlook
         public void OnSwatchAction(IRibbonControl control) => Controller.ApplySwatch(control.Tag, control.Context);
 
         public void OnExportAction(IRibbonControl control) => Controller.ExecuteExportOrApprovalAction(control.Tag, control.Context);
+        public string GetSaveFolderSupertip(IRibbonControl control) => Controller.GetSaveFolderSupertip();
+        public bool GetApprovalBccGuardPressed(IRibbonControl control) => Controller.ApprovalBccGuard;
+        public void OnApprovalBccGuardToggle(IRibbonControl control, bool pressed) => Controller.SetApprovalBccGuard(pressed);
+
         public void OnCopyDetailAction(IRibbonControl control) => Controller.ExecuteCopyDetailAction(control.Tag, control.Context);
 
         public string GetItemTimeButtonLabel(IRibbonControl control) => Controller.GetExplorerCopyLabel(control.Context, "Email time", "Meeting time");

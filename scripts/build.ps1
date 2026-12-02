@@ -61,7 +61,11 @@ $payloadSources = @(
     "src\OkelyOffice.Excel\bin\$Configuration\OkelyOffice.Excel.dll",
     "src\OkelyOffice.Word\bin\$Configuration\OkelyOffice.Word.dll",
     "src\OkelyOffice.PowerPoint\bin\$Configuration\OkelyOffice.PowerPoint.dll",
-    "src\OkelyOffice.Outlook\bin\$Configuration\OkelyOffice.Outlook.dll"
+    "src\OkelyOffice.Outlook\bin\$Configuration\OkelyOffice.Outlook.dll",
+    "src\OkelyOffice.Outlook\Prompts\Prompt_Email.txt",
+    "src\OkelyOffice.Outlook\Prompts\Prompt_Review_Draft.txt",
+    "src\OkelyOffice.Outlook\Prompts\Prompt_Change_Draft.txt",
+    "src\OkelyOffice.Outlook\Prompts\Prompt_Approval.txt"
 )
 
 $fileEntries = @()

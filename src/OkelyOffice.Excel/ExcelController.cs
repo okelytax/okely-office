@@ -34,6 +34,10 @@ namespace OkelyOffice.Excel
         private readonly ExcelContextMenuManager _contextMenus;
 
         private IRibbonUI _ribbon;
+        private ComEventSubscription _appEventsSubscription;
+        private ExcelAppEventsSink _appEventsSink;
+        private object _capturedRightClickTarget;
+        private int _capturedRightClickHwnd;
         private ExcelFormatScope _scope = ExcelFormatScope.Selection;
         private bool _colorText = true;
         private bool _colorFill = false;
@@ -71,6 +75,31 @@ namespace OkelyOffice.Excel
         public bool ReplaceAllSheets => _replaceAllSheets;
         public bool ProfileQuickStylesActive => _styleCommands.IsProfileQuickStylesActive();
         public bool HasValidProfileQuickStyles => _profile.HasValidExcelQuickStyles;
+        public bool HasBrandProfile => _profile.HasBrandProfile;
+
+        public string GetProfileGroupLabel()
+        {
+            return string.IsNullOrWhiteSpace(_profile.Label) ? "Profile Colours" : _profile.Label;
+        }
+
+        public string GetSwatchLabel(string tag)
+        {
+            if (Enum.TryParse(tag, true, out SwatchKind kind))
+            {
+                return _profile.GetSwatchLabel(kind);
+            }
+            return tag;
+        }
+
+        public string GetScopeMenuLabel()
+        {
+            switch (_scope)
+            {
+                case ExcelFormatScope.TableColumn: return "Scope: Table Column";
+                case ExcelFormatScope.PivotValueField: return "Scope: Pivot Value Field";
+                default: return "Scope: Selection";
+            }
+        }
 
         public void OnRibbonLoad(IRibbonUI ribbon)
         {
@@ -86,6 +115,11 @@ namespace OkelyOffice.Excel
         {
             try
             {
+                if (_appEventsSubscription == null && _app != null)
+                {
+                    _appEventsSink = new ExcelAppEventsSink(this);
+                    _appEventsSubscription = ComEventSubscription.TryAdvise((object)_app, ExcelAppEventsSink.AppEventsGuid, _appEventsSink);
+                }
                 _contextMenus.InstallCustomMenuItems();
                 if (!_settings.ExcelFullRightClickMenus)
                 {
@@ -99,9 +133,54 @@ namespace OkelyOffice.Excel
         {
             try
             {
+                _capturedRightClickTarget = null;
+                _capturedRightClickHwnd = 0;
+                _appEventsSubscription?.Dispose();
+                _appEventsSubscription = null;
+                _appEventsSink = null;
                 _contextMenus.RestoreAllAndRemoveCustomItems();
             }
             catch { }
+        }
+
+        public void OnHostSelectionOrContextChanged()
+        {
+            InvalidateRibbon();
+        }
+
+        public void OnBeforeRightClick(object sh, object target)
+        {
+            _capturedRightClickTarget = null;
+            _capturedRightClickHwnd = 0;
+            try
+            {
+                dynamic win = _app.ActiveWindow;
+                if (win == null) return;
+                if (Convert.ToInt32(win.SelectedSheets.Count) != 1) return;
+                _capturedRightClickHwnd = Convert.ToInt32(win.Hwnd);
+                if (TryGetSelectedRange(out dynamic sel))
+                {
+                    dynamic inter = null;
+                    try { inter = _app.Intersect(sel, target); } catch { }
+                    _capturedRightClickTarget = inter != null ? (object)sel : target;
+                }
+                else
+                {
+                    _capturedRightClickTarget = target;
+                }
+            }
+            catch
+            {
+                _capturedRightClickTarget = null;
+                _capturedRightClickHwnd = 0;
+            }
+        }
+
+        public void OnWorkbookClosing(object wb)
+        {
+            _capturedRightClickTarget = null;
+            _capturedRightClickHwnd = 0;
+            InvalidateRibbon();
         }
 
         // ---- Scope helpers ----
@@ -453,36 +532,105 @@ namespace OkelyOffice.Excel
                 if (tag == "Flags")
                 {
                     // Cycle: 0=PosGreen/NegRed, 1=Reversed, 2=BothGreen, 3=BothRed, 4=Clear
-                    RemoveOkelyTaggedRules(rng, "OKELY_CF_FLAG");
-                    int step = _cfFlagStep % 5;
-                    _cfFlagStep = (_cfFlagStep + 1) % 5;
-                    if (step == 4) return;
+                    const int xlIconSets = 6;
+                    const int xl3Flags = 6;
+                    const int xlIconNoCellIcon = -1;
+                    const int xlIconGreenFlag = 19;
+                    const int xlIconRedFlag = 21;
+                    const int xlConditionValueNumber = 0;
+                    const int xlGreaterEqual = 7;
 
-                    int green = ColorPalette.ToOleColor(System.Drawing.Color.FromArgb(22, 101, 52));
-                    int red = ColorPalette.ToOleColor(System.Drawing.Color.FromArgb(153, 27, 27));
-                    int posColor = (step == 0 || step == 2) ? green : red;
-                    int negColor = (step == 1 || step == 2) ? green : red;
+                    int currentMode = DetectNativeFlagMode(rng.Areas[1]);
+                    int nextMode = currentMode >= 0 ? (currentMode + 1) % 5 : (_cfFlagStep % 5);
+                    _cfFlagStep = (nextMode + 1) % 5;
 
-                    AddTaggedNumericSignRule(rng, ">0", posColor, "OKELY_CF_FLAG_POS", "\"▲ \"#,##0.00;\"▲ \"#,##0.00;0;@");
-                    AddTaggedNumericSignRule(rng, "<0", negColor, "OKELY_CF_FLAG_NEG", "\"▼ \"#,##0.00;\"▼ \"#,##0.00;0;@");
+                    foreach (dynamic area in rng.Areas)
+                    {
+                        RemoveOkelyTaggedRules(area, "OKELY_CF_FLAG");
+                        RemoveFormatConditionsByType(area, xlIconSets);
+
+                        if (nextMode == 4) continue;
+
+                        int negIcon = (nextMode == 1 || nextMode == 2) ? xlIconGreenFlag : xlIconRedFlag;
+                        int posIcon = (nextMode == 1 || nextMode == 3) ? xlIconRedFlag : xlIconGreenFlag;
+
+                        dynamic icons = area.FormatConditions.AddIconSetCondition();
+                        icons.IconSet = _app.ActiveWorkbook.IconSets[xl3Flags];
+                        icons.ShowIconOnly = false;
+                        icons.ReverseOrder = false;
+                        icons.IconCriteria[1].Icon = negIcon;
+                        icons.IconCriteria[2].Icon = xlIconNoCellIcon;
+                        icons.IconCriteria[2].Type = xlConditionValueNumber;
+                        icons.IconCriteria[2].Operator = xlGreaterEqual;
+                        icons.IconCriteria[2].Value = -1;
+                        icons.IconCriteria[3].Icon = posIcon;
+                        icons.IconCriteria[3].Type = xlConditionValueNumber;
+                        icons.IconCriteria[3].Operator = xlGreaterEqual;
+                        icons.IconCriteria[3].Value = 1;
+                    }
+                    PromoteScaleNilRules(rng);
                     return;
                 }
 
                 if (tag == "ColorScale")
                 {
                     // Cycle: 0=PosGreen/NegRed, 1=Reversed, 2=BothGreen, 3=BothRed, 4=Clear
-                    RemoveOkelyTaggedRules(rng, "OKELY_CF_SCALE");
-                    int step = _cfScaleStep % 5;
-                    _cfScaleStep = (_cfScaleStep + 1) % 5;
-                    if (step == 4) return;
+                    const int xlExpression = 2;
+                    const int xlColorScale = 3;
+                    const int xlConditionValueNumber = 0;
+                    const int xlConditionValueLowestValue = 1;
+                    const int xlConditionValueHighestValue = 2;
+                    const int xlSolid = 1;
 
-                    int greenFill = ColorPalette.ToOleColor(System.Drawing.Color.FromArgb(220, 252, 231));
-                    int redFill = ColorPalette.ToOleColor(System.Drawing.Color.FromArgb(254, 226, 226));
-                    int posFill = (step == 0 || step == 2) ? greenFill : redFill;
-                    int negFill = (step == 1 || step == 2) ? greenFill : redFill;
+                    int posRgb = ColorPalette.ToOleColor(_profile.Palette.GetColor(SwatchKind.Positive));
+                    int negRgb = ColorPalette.ToOleColor(_profile.Palette.GetColor(SwatchKind.Negative));
+                    int paperRgb = ColorPalette.TryParseHex(_profile.PaperHex, out System.Drawing.Color paperCol)
+                        ? ColorPalette.ToOleColor(paperCol)
+                        : ColorPalette.ToOleColor(System.Drawing.Color.White);
 
-                    AddTaggedNumericFillRule(rng, ">0", posFill, "OKELY_CF_SCALE_POS");
-                    AddTaggedNumericFillRule(rng, "<0", negFill, "OKELY_CF_SCALE_NEG");
+                    int currentMode = DetectNativeColorScaleMode(rng.Areas[1], posRgb, negRgb);
+                    int nextMode = currentMode >= 0 ? (currentMode + 1) % 5 : (_cfScaleStep % 5);
+                    _cfScaleStep = (nextMode + 1) % 5;
+
+                    foreach (dynamic area in rng.Areas)
+                    {
+                        RemoveOkelyTaggedRules(area, "OKELY_CF_SCALE");
+                        RemoveOkelyTaggedRules(area, "OKELY_CF_TEXT_");
+                        RemoveFormatConditionsByType(area, xlColorScale);
+
+                        if (nextMode == 4) continue;
+
+                        int negColor = (nextMode == 1 || nextMode == 2) ? posRgb : negRgb;
+                        int posColor = (nextMode == 1 || nextMode == 3) ? negRgb : posRgb;
+                        string firstAddr = Convert.ToString(area.Cells[1, 1].Address[false, false]);
+
+                        // 1. Blank/Zero white StopIfTrue rule at first priority so blanks and zeros stay white
+                        string nilFormula = $"=OR({firstAddr}=\"\",{firstAddr}=0,N(\"OKELY_CF_SCALE_NIL\")=1)";
+                        dynamic nilRule = area.FormatConditions.Add(xlExpression, Type.Missing, nilFormula);
+                        nilRule.Interior.Pattern = xlSolid;
+                        nilRule.Interior.Color = paperRgb;
+                        nilRule.StopIfTrue = true;
+
+                        // 2. Native 3-colour scale (Lowest -> 0=Paper -> Highest)
+                        dynamic scaleRule = area.FormatConditions.AddColorScale(3);
+                        scaleRule.ColorScaleCriteria[1].Type = xlConditionValueLowestValue;
+                        scaleRule.ColorScaleCriteria[1].FormatColor.Color = negColor;
+                        scaleRule.ColorScaleCriteria[2].Type = xlConditionValueNumber;
+                        scaleRule.ColorScaleCriteria[2].Value = 0;
+                        scaleRule.ColorScaleCriteria[2].FormatColor.Color = paperRgb;
+                        scaleRule.ColorScaleCriteria[3].Type = xlConditionValueHighestValue;
+                        scaleRule.ColorScaleCriteria[3].FormatColor.Color = posColor;
+
+                        nilRule.SetFirstPriority();
+
+                        // 3. Companion expression rules for zero-base text labels produced by Okely_Percent_Change
+                        AddTextMovementRule(area, firstAddr,
+                            "\"positive from zero\"", "\"zero from negative\"",
+                            posColor, "OKELY_CF_TEXT_POS");
+                        AddTextMovementRule(area, firstAddr,
+                            "\"negative from zero\"", "\"zero from positive\"",
+                            negColor, "OKELY_CF_TEXT_NEG");
+                    }
                 }
             }
             catch (Exception ex)
@@ -491,24 +639,114 @@ namespace OkelyOffice.Excel
             }
         }
 
-        private void AddTaggedNumericSignRule(dynamic rng, string op, int fontOleColor, string marker, string ignoredFmt)
+        private void AddTextMovementRule(dynamic area, string firstAddr, string phraseA, string phraseB, int fillOleColor, string marker)
         {
-            // Formula rule that applies strictly to numeric non-blank values: =AND(ISNUMBER(A1), A1>0, N("OKELY_CF_FLAG_POS")=0)
-            string topLeftAddr = ((string)rng.Cells[1, 1].Address[false, false]);
-            string formula = $"=AND(ISNUMBER({topLeftAddr}),{topLeftAddr}{op},N(\"{marker}\")=0)";
-            dynamic fc = rng.FormatConditions.Add(2, Type.Missing, formula); // xlExpression = 2
-            fc.Font.Color = fontOleColor;
-            fc.Font.Bold = true;
-            fc.StopIfTrue = false;
+            const int xlExpression = 2;
+            const int xlSolid = 1;
+            string formula = $"=AND(ISTEXT({firstAddr}),OR(LOWER(TRIM({firstAddr}))={phraseA},LOWER(TRIM({firstAddr}))={phraseB}),N(\"{marker}\")=0)";
+            dynamic rule = area.FormatConditions.Add(xlExpression, Type.Missing, formula);
+            rule.Interior.Pattern = xlSolid;
+            rule.Interior.Color = fillOleColor;
+            System.Drawing.Color fillCol = ColorPalette.FromOleColor(fillOleColor);
+            rule.Font.Color = ColorPalette.ToOleColor(_profile.Palette.ChooseContrastingTextColor(fillCol));
+            rule.StopIfTrue = true;
+            rule.SetFirstPriority();
         }
 
-        private void AddTaggedNumericFillRule(dynamic rng, string op, int fillOleColor, string marker)
+        private static int DetectNativeFlagMode(dynamic area)
         {
-            string topLeftAddr = ((string)rng.Cells[1, 1].Address[false, false]);
-            string formula = $"=AND(ISNUMBER({topLeftAddr}),{topLeftAddr}{op},N(\"{marker}\")=0)";
-            dynamic fc = rng.FormatConditions.Add(2, Type.Missing, formula); // xlExpression = 2
-            fc.Interior.Color = fillOleColor;
-            fc.StopIfTrue = false;
+            const int xlIconSets = 6;
+            const int xlIconGreenFlag = 19;
+            const int xlIconRedFlag = 21;
+            try
+            {
+                int count = Convert.ToInt32(area.FormatConditions.Count);
+                for (int i = 1; i <= count; i++)
+                {
+                    dynamic fc = area.FormatConditions[i];
+                    if (Convert.ToInt32(fc.Type) != xlIconSets) continue;
+                    int negIcon = Convert.ToInt32(fc.IconCriteria[1].Icon);
+                    int posIcon = Convert.ToInt32(fc.IconCriteria[3].Icon);
+                    if (negIcon == xlIconRedFlag && posIcon == xlIconGreenFlag) return 0;
+                    if (negIcon == xlIconGreenFlag && posIcon == xlIconRedFlag) return 1;
+                    if (negIcon == xlIconGreenFlag && posIcon == xlIconGreenFlag) return 2;
+                    if (negIcon == xlIconRedFlag && posIcon == xlIconRedFlag) return 3;
+                }
+            }
+            catch { }
+            return -1;
+        }
+
+        private static int DetectNativeColorScaleMode(dynamic area, int posRgb, int negRgb)
+        {
+            const int xlColorScale = 3;
+            try
+            {
+                int count = Convert.ToInt32(area.FormatConditions.Count);
+                for (int i = 1; i <= count; i++)
+                {
+                    dynamic fc = area.FormatConditions[i];
+                    if (Convert.ToInt32(fc.Type) != xlColorScale) continue;
+                    int negColor = Convert.ToInt32(fc.ColorScaleCriteria[1].FormatColor.Color);
+                    int posColor = Convert.ToInt32(fc.ColorScaleCriteria[3].FormatColor.Color);
+                    if (negColor == negRgb && posColor == posRgb) return 0;
+                    if (negColor == posRgb && posColor == negRgb) return 1;
+                    if (negColor == posRgb && posColor == posRgb) return 2;
+                    if (negColor == negRgb && posColor == negRgb) return 3;
+                }
+            }
+            catch { }
+            return -1;
+        }
+
+        private static void RemoveFormatConditionsByType(dynamic area, int conditionType)
+        {
+            try
+            {
+                int count = Convert.ToInt32(area.FormatConditions.Count);
+                for (int i = count; i >= 1; i--)
+                {
+                    try
+                    {
+                        dynamic fc = area.FormatConditions[i];
+                        if (Convert.ToInt32(fc.Type) == conditionType)
+                        {
+                            fc.Delete();
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+        }
+
+        private static void PromoteScaleNilRules(dynamic rng)
+        {
+            const int xlExpression = 2;
+            try
+            {
+                foreach (dynamic area in rng.Areas)
+                {
+                    int count = Convert.ToInt32(area.FormatConditions.Count);
+                    for (int i = count; i >= 1; i--)
+                    {
+                        try
+                        {
+                            dynamic fc = area.FormatConditions[i];
+                            if (Convert.ToInt32(fc.Type) == xlExpression)
+                            {
+                                string f1 = Convert.ToString(fc.Formula1) ?? string.Empty;
+                                if (f1.IndexOf("OKELY_CF_SCALE_NIL", StringComparison.OrdinalIgnoreCase) >= 0)
+                                {
+                                    fc.SetFirstPriority();
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
         }
 
         private void RemoveOkelyTaggedRules(dynamic rng, string markerPrefix)
@@ -589,6 +827,50 @@ namespace OkelyOffice.Excel
 
         // ---- Tools & Advanced ----
 
+        private bool IsCloudWorkbook(dynamic wb)
+        {
+            try
+            {
+                if (wb == null) return false;
+                string path = Convert.ToString(wb.Path) ?? string.Empty;
+                if (string.IsNullOrEmpty(path)) return false;
+                string fullName = Convert.ToString(wb.FullName) ?? string.Empty;
+                if (fullName.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+                    fullName.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+                foreach (string envVar in new[] { "OneDriveCommercial", "OneDrive", "OneDriveConsumer" })
+                {
+                    string root = Environment.GetEnvironmentVariable(envVar);
+                    if (!string.IsNullOrEmpty(root))
+                    {
+                        if (!root.EndsWith("\\", StringComparison.Ordinal)) root += "\\";
+                        if (fullName.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return true;
+                    }
+                }
+                try { if (Convert.ToBoolean(wb.AutoSaveOn)) return true; } catch { }
+            }
+            catch { }
+            return false;
+        }
+
+        private dynamic FindNativeRangeLinkControl()
+        {
+            try
+            {
+                dynamic cellBar = _app.CommandBars["Cell"];
+                if (cellBar == null) return null;
+                dynamic ctl = cellBar.FindControl(Type.Missing, 34646, Type.Missing, Type.Missing, true);
+                if (ctl != null && Convert.ToBoolean(ctl.BuiltIn) && Convert.ToInt32(ctl.Id) == 34646)
+                {
+                    return ctl;
+                }
+            }
+            catch { }
+            return null;
+        }
+
         public bool IsCopyLinkToRangeEnabled()
         {
             try
@@ -596,11 +878,10 @@ namespace OkelyOffice.Excel
                 if (!TryGetSelectedRange(out dynamic rng)) return false;
                 if (Convert.ToInt32(rng.Areas.Count) != 1) return false;
                 dynamic wb = _app.ActiveWorkbook;
-                string fullName = Convert.ToString(wb.FullName) ?? string.Empty;
-                if (string.IsNullOrEmpty(Convert.ToString(wb.Path))) return false;
-                bool isCloud = fullName.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
-                               fullName.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
-                return isCloud && ComHelper.TryGetEnabledMso(_app.CommandBars, "CopyLinkToRange");
+                if (!IsCloudWorkbook(wb)) return false;
+                if (ComHelper.TryGetEnabledMso(_app.CommandBars, "CopyLinkToRange")) return true;
+                dynamic native = FindNativeRangeLinkControl();
+                return native != null && Convert.ToBoolean(native.Enabled);
             }
             catch
             {
@@ -630,12 +911,11 @@ namespace OkelyOffice.Excel
                 case "CopyTime":
                     CopyTextWithFeedback(TimeService.FormatClockTimestamp(TimeService.NowUtc, ZuluUtc), ZuluUtc ? "UTC timestamp" : "Perth timestamp");
                     break;
+                case "WorkbookPalette":
+                    _styleCommands.InstallWorkbookPaletteColors();
+                    break;
                 case "CopyLinkToRange":
-                    if (!IsCopyLinkToRangeEnabled() || !ComHelper.TryExecuteMso(_app.CommandBars, "CopyLinkToRange"))
-                    {
-                        UiPrompts.ShowWarning("Okely Office - Copy Link to Range",
-                            "Copy link to range requires a single contiguous range in a saved cloud workbook.");
-                    }
+                    ExecuteCopyLinkToRange();
                     break;
                 case "CopySheetRef":
                     CopyReference(asFormula: false);
@@ -648,6 +928,46 @@ namespace OkelyOffice.Excel
                         BuildMetadata.FormatBuildInfoText("Microsoft Excel (Desktop Windows)", "Microsoft 365, Office 2024, Office 2021, Office 2019"));
                     break;
             }
+        }
+
+        private void ExecuteCopyLinkToRange()
+        {
+            if (!IsCopyLinkToRangeEnabled())
+            {
+                UiPrompts.ShowWarning("Okely Office - Copy Link to Range",
+                    "Copy link to range requires a single contiguous range in a saved OneDrive or SharePoint workbook.");
+                return;
+            }
+
+            if (ComHelper.TryExecuteMso(_app.CommandBars, "CopyLinkToRange"))
+            {
+                return;
+            }
+
+            dynamic native = FindNativeRangeLinkControl();
+            if (native != null)
+            {
+                bool prevVisible = true;
+                try
+                {
+                    prevVisible = Convert.ToBoolean(native.Visible);
+                    native.Visible = true;
+                    native.Execute();
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    UiPrompts.ShowError("Okely Office - Copy Link to Range", "Excel could not copy the range link: " + ex.Message);
+                    return;
+                }
+                finally
+                {
+                    try { native.Visible = prevVisible; } catch { }
+                }
+            }
+
+            UiPrompts.ShowWarning("Okely Office - Copy Link to Range",
+                "Excel's native range-link command is unavailable for this workbook.");
         }
 
         private void RunInspect()
@@ -690,6 +1010,42 @@ namespace OkelyOffice.Excel
             try { return Convert.ToString(rng.Style.Name); } catch { return "(Mixed)"; }
         }
 
+        private static bool WorkbookHasHiddenWorksheets(dynamic wb)
+        {
+            foreach (dynamic ws in wb.Worksheets)
+            {
+                try { if (Convert.ToInt32(ws.Visible) != -1) return true; } catch { }
+            }
+            return false;
+        }
+
+        private static Dictionary<string, int> CaptureWorksheetVisibility(dynamic wb)
+        {
+            var map = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (dynamic ws in wb.Worksheets)
+            {
+                try { map[Convert.ToString(ws.Name)] = Convert.ToInt32(ws.Visible); } catch { }
+            }
+            return map;
+        }
+
+        private static void RestoreWorksheetVisibility(dynamic wb, Dictionary<string, int> visibility)
+        {
+            if (visibility == null) return;
+            foreach (dynamic ws in wb.Worksheets)
+            {
+                try
+                {
+                    string name = Convert.ToString(ws.Name);
+                    if (visibility.TryGetValue(name, out int vis) && Convert.ToInt32(ws.Visible) != vis)
+                    {
+                        ws.Visible = vis;
+                    }
+                }
+                catch { }
+            }
+        }
+
         private void RunPrepareAndSave()
         {
             try
@@ -705,37 +1061,50 @@ namespace OkelyOffice.Excel
                     UiPrompts.ShowWarning("Okely Office - Prepare and Save", "This workbook is read-only. Use Save As to save a writable copy.");
                     return;
                 }
+                if (Convert.ToBoolean(wb.ProtectStructure) && WorkbookHasHiddenWorksheets(wb))
+                {
+                    UiPrompts.ShowWarning("Okely Office - Prepare and Save",
+                        "The workbook structure is protected and contains hidden worksheets. Unprotect structure before running Prepare and Save.");
+                    return;
+                }
 
                 dynamic originalSheet = _app.ActiveSheet;
+                dynamic originalWindow = _app.ActiveWindow;
+                var visibility = CaptureWorksheetVisibility(wb);
                 bool origUpdating = (bool)_app.ScreenUpdating;
                 _app.ScreenUpdating = false;
                 try
                 {
-                    foreach (dynamic ws in wb.Worksheets)
+                    foreach (dynamic win in wb.Windows)
                     {
-                        if (Convert.ToInt32(ws.Visible) == -1) // xlSheetVisible
+                        win.Activate();
+                        foreach (dynamic ws in wb.Worksheets)
                         {
+                            int origVis = Convert.ToInt32(ws.Visible);
+                            if (origVis != -1) ws.Visible = -1; // xlSheetVisible
                             ws.Activate();
-                            dynamic win = _app.ActiveWindow;
-                            win.ScrollRow = 1;
-                            win.ScrollColumn = 1;
                             ws.Range["A1"].Select();
+                            try { win.ScrollRow = 1; win.ScrollColumn = 1; } catch { }
+                            if (origVis != -1)
+                            {
+                                originalSheet.Activate();
+                                ws.Visible = origVis;
+                            }
                         }
                     }
+                    originalWindow.Activate();
                     originalSheet.Activate();
-                    dynamic origWin = _app.ActiveWindow;
-                    origWin.ScrollRow = 1;
-                    origWin.ScrollColumn = 1;
                     originalSheet.Range["A1"].Select();
+                    try { originalWindow.ScrollRow = 1; originalWindow.ScrollColumn = 1; } catch { }
                 }
                 finally
                 {
+                    RestoreWorksheetVisibility(wb, visibility);
                     _app.ScreenUpdating = origUpdating;
                 }
 
                 if (string.IsNullOrEmpty(Convert.ToString(wb.Path)))
                 {
-                    // New unsaved workbook: invoke Excel's normal Save As dialog
                     _app.Dialogs[5].Show(); // xlDialogSaveAs = 5
                 }
                 else
@@ -753,25 +1122,57 @@ namespace OkelyOffice.Excel
         {
             try
             {
+                dynamic wb = _app.ActiveWorkbook;
                 dynamic win = _app.ActiveWindow;
-                if (win == null) return;
-                bool allHidden = true;
-                foreach (dynamic view in win.SheetViews)
+                if (wb == null || win == null) return;
+                if (Convert.ToBoolean(wb.ProtectStructure) && WorkbookHasHiddenWorksheets(wb))
                 {
-                    try
+                    UiPrompts.ShowWarning("Okely Office - Gridlines",
+                        "The workbook structure is protected and contains hidden worksheets. Unprotect structure before toggling gridlines.");
+                    return;
+                }
+
+                dynamic originalSheet = _app.ActiveSheet;
+                TryGetSelectedRange(out dynamic originalSel);
+                var visibility = CaptureWorksheetVisibility(wb);
+                bool origUpdating = (bool)_app.ScreenUpdating;
+                _app.ScreenUpdating = false;
+                try
+                {
+                    bool allHidden = true;
+                    foreach (dynamic ws in wb.Worksheets)
                     {
-                        if ((bool)view.DisplayGridlines)
+                        int origVis = Convert.ToInt32(ws.Visible);
+                        if (origVis != -1) ws.Visible = -1;
+                        ws.Activate();
+                        if (Convert.ToBoolean(win.DisplayGridlines)) allHidden = false;
+                        if (origVis != -1)
                         {
-                            allHidden = false;
-                            break;
+                            originalSheet.Activate();
+                            ws.Visible = origVis;
                         }
                     }
-                    catch { }
+
+                    bool target = allHidden;
+                    foreach (dynamic ws in wb.Worksheets)
+                    {
+                        int origVis = Convert.ToInt32(ws.Visible);
+                        if (origVis != -1) ws.Visible = -1;
+                        ws.Activate();
+                        win.DisplayGridlines = target;
+                        if (origVis != -1)
+                        {
+                            originalSheet.Activate();
+                            ws.Visible = origVis;
+                        }
+                    }
                 }
-                bool target = allHidden;
-                foreach (dynamic view in win.SheetViews)
+                finally
                 {
-                    try { view.DisplayGridlines = target; } catch { }
+                    originalSheet.Activate();
+                    RestoreWorksheetVisibility(wb, visibility);
+                    try { originalSel?.Select(); } catch { }
+                    _app.ScreenUpdating = origUpdating;
                 }
             }
             catch (Exception ex)
@@ -813,7 +1214,18 @@ namespace OkelyOffice.Excel
 
         public void CopyReference(bool asFormula)
         {
-            if (!TryGetSelectedRange(out dynamic rng))
+            dynamic rng = null;
+            try
+            {
+                if (_capturedRightClickTarget != null && _app.ActiveWindow != null &&
+                    Convert.ToInt32(_app.ActiveWindow.Hwnd) == _capturedRightClickHwnd)
+                {
+                    rng = _capturedRightClickTarget;
+                }
+            }
+            catch { }
+
+            if (rng == null && !TryGetSelectedRange(out rng))
             {
                 UiPrompts.ShowWarning("Okely Office", "Select a cell range first.");
                 return;
@@ -832,6 +1244,11 @@ namespace OkelyOffice.Excel
             catch (Exception ex)
             {
                 UiPrompts.ShowError("Okely Office - Copy Reference", ex.Message);
+            }
+            finally
+            {
+                _capturedRightClickTarget = null;
+                _capturedRightClickHwnd = 0;
             }
         }
 

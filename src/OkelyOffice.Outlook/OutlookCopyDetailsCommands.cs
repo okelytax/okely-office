@@ -9,10 +9,15 @@ namespace OkelyOffice.Outlook
     /// <summary>
     /// Implements Classic Outlook Copy Details commands across Mail Reading Window, Mail Explorer,
     /// Calendar Explorer, and Appointment/Recurring Occurrence Inspector windows.
-    /// Guarantees single-window isolation, store-aware Sent Items detection, and clipboard protection on error.
+    /// Reads pure UTC via MAPI PropertyAccessor (PR_CLIENT_SUBMIT_TIME / PR_MESSAGE_DELIVERY_TIME)
+    /// before falling back to Outlook properties, detects store-aware Sent Items + moved sent mail,
+    /// and never overwrites clipboard on validation errors.
     /// </summary>
     internal sealed class OutlookCopyDetailsCommands
     {
+        private const string PrClientSubmitTime = "http://schemas.microsoft.com/mapi/proptag/0x00390040";
+        private const string PrMessageDeliveryTime = "http://schemas.microsoft.com/mapi/proptag/0x0E060040";
+
         private readonly OutlookController _ctrl;
 
         public OutlookCopyDetailsCommands(OutlookController ctrl)
@@ -24,7 +29,6 @@ namespace OkelyOffice.Outlook
         {
             if (!TryResolveSingleItemFromWindow(context, out dynamic item, out string err))
             {
-                // Unavailable/ambiguous selection MUST NOT overwrite prior clipboard contents!
                 UiPrompts.ShowWarning("Okely Office - Copy Details", err);
                 return;
             }
@@ -85,6 +89,17 @@ namespace OkelyOffice.Outlook
                 dynamic exp = context;
                 try
                 {
+                    dynamic inline = exp.ActiveInlineResponse;
+                    if (inline != null)
+                    {
+                        item = inline;
+                        return true;
+                    }
+                }
+                catch { }
+
+                try
+                {
                     dynamic sel = exp.Selection;
                     int count = Convert.ToInt32(sel.Count);
                     if (count == 0)
@@ -114,31 +129,22 @@ namespace OkelyOffice.Outlook
         private static MailTimingInput BuildMailInput(dynamic mail)
         {
             bool isSent = OutlookController.IsItemSent((object)mail);
-            bool inSent = IsInStoreSentFolder((object)mail);
+            bool sentCopy = IsSentCopyForTiming((object)mail);
 
             string sender = null;
             try { sender = Convert.ToString(mail.SenderName); } catch { }
-
-            DateTimeOffset? sentInstant = null;
-            try
+            if (string.IsNullOrWhiteSpace(sender))
             {
-                DateTime s = Convert.ToDateTime(mail.SentOn);
-                if (TimeService.IsPlausibleEventTime(s)) sentInstant = TimeService.NormalizeDateTime(s);
+                sender = ResolveSenderSmtpAddress(mail);
             }
-            catch { }
 
-            DateTimeOffset? receivedInstant = null;
-            try
-            {
-                DateTime r = Convert.ToDateTime(mail.ReceivedTime);
-                if (TimeService.IsPlausibleEventTime(r)) receivedInstant = TimeService.NormalizeDateTime(r);
-            }
-            catch { }
+            DateTimeOffset? sentInstant = TryReadMailEventUtc((object)mail, sentTimestamp: true);
+            DateTimeOffset? receivedInstant = TryReadMailEventUtc((object)mail, sentTimestamp: false);
 
             return new MailTimingInput
             {
                 IsSent = isSent,
-                IsInSentFolder = inSent,
+                IsInSentFolder = sentCopy,
                 SenderDisplayName = sender,
                 SentInstant = sentInstant,
                 ReceivedInstant = receivedInstant
@@ -147,13 +153,11 @@ namespace OkelyOffice.Outlook
 
         private static AppointmentTimingInput BuildAppointmentInput(dynamic appt)
         {
-            string organiser = null;
-            try { organiser = Convert.ToString(appt.Organizer); } catch { }
-
+            string organiser = ResolveAppointmentOrganiser(appt);
             bool allDay = false;
             try { allDay = Convert.ToBoolean(appt.AllDayEvent); } catch { }
 
-            // RecurrenceState: 0=olApptNotRecurring, 1=olApptMaster (series!), 2=olApptOccurrence, 3=olApptException
+            // RecurrenceState: 0=olApptNotRecurring, 1=olApptMaster, 2=olApptOccurrence, 3=olApptException
             bool isSeriesMaster = false;
             try { isSeriesMaster = Convert.ToInt32(appt.RecurrenceState) == 1; } catch { }
 
@@ -161,16 +165,39 @@ namespace OkelyOffice.Outlook
             DateTime? allDayDate = null;
             try
             {
-                DateTime st = Convert.ToDateTime(appt.Start);
-                if (TimeService.IsPlausibleEventTime(st))
+                if (allDay)
                 {
-                    if (allDay)
+                    DateTime st = Convert.ToDateTime(appt.Start);
+                    if (st.Year >= 1901 && st.Year < 4501)
                     {
                         allDayDate = st.Date;
                     }
-                    else
+                }
+                else
+                {
+                    DateTime utcStart = DateTime.MinValue;
+                    try
                     {
-                        startInstant = TimeService.NormalizeDateTime(st);
+                        DateTime rawUtc = Convert.ToDateTime(appt.StartUTC);
+                        if (rawUtc.Year >= 1901 && rawUtc.Year < 4501)
+                        {
+                            utcStart = DateTime.SpecifyKind(rawUtc, DateTimeKind.Utc);
+                        }
+                    }
+                    catch { }
+
+                    if (utcStart == DateTime.MinValue)
+                    {
+                        DateTime localStart = Convert.ToDateTime(appt.Start);
+                        if (localStart.Year >= 1901 && localStart.Year < 4501)
+                        {
+                            utcStart = TimeService.NormalizeDateTime(localStart).UtcDateTime;
+                        }
+                    }
+                    if (utcStart != DateTime.MinValue)
+                    {
+                        // Future appointments are valid; only reject Outlook sentinel years (<1901 or >=4501)
+                        startInstant = new DateTimeOffset(utcStart, TimeSpan.Zero);
                     }
                 }
             }
@@ -187,8 +214,61 @@ namespace OkelyOffice.Outlook
         }
 
         /// <summary>
-        /// Store-aware Sent Items folder detection (works on both primary and shared mailbox stores!).
+        /// Reads pure UTC from MAPI PT_SYSTIME (PR_CLIENT_SUBMIT_TIME or PR_MESSAGE_DELIVERY_TIME)
+        /// before falling back strictly to the matching Outlook property (never swapping sent/received).
         /// </summary>
+        public static DateTimeOffset? TryReadMailEventUtc(object mailObj, bool sentTimestamp)
+        {
+            if (mailObj == null) return null;
+            dynamic mail = mailObj;
+
+            // 1. Authoritative MAPI UTC PT_SYSTIME
+            try
+            {
+                dynamic accessor = mail.PropertyAccessor;
+                object raw = accessor.GetProperty(sentTimestamp ? PrClientSubmitTime : PrMessageDeliveryTime);
+                ComHelper.SafeRelease(accessor);
+                if (raw is DateTime dt)
+                {
+                    DateTime utc = DateTime.SpecifyKind(dt, DateTimeKind.Utc);
+                    if (IsValidHistoricalEmailUtc(utc))
+                    {
+                        return new DateTimeOffset(utc, TimeSpan.Zero);
+                    }
+                }
+            }
+            catch { }
+
+            // 2. Same-event fallback property only (never substitute ReceivedTime for SentOn or vice versa!)
+            try
+            {
+                DateTime rawProp = sentTimestamp ? Convert.ToDateTime(mail.SentOn) : Convert.ToDateTime(mail.ReceivedTime);
+                DateTime utc = rawProp.Kind == DateTimeKind.Utc ? rawProp : rawProp.ToUniversalTime();
+                if (IsValidHistoricalEmailUtc(utc))
+                {
+                    return new DateTimeOffset(utc, TimeSpan.Zero);
+                }
+            }
+            catch { }
+
+            return null;
+        }
+
+        private static bool IsValidHistoricalEmailUtc(DateTime utc)
+        {
+            return utc.Year >= 1901 && utc.Year < 4501 && utc <= DateTime.UtcNow.AddMinutes(5);
+        }
+
+        /// <summary>
+        /// Returns true if the mail resides in the owning store's Sent Items folder OR was sent by the current Outlook account
+        /// (handles sent copies filed into project folders as well as shared-mailbox Sent Items).
+        /// </summary>
+        public static bool IsSentCopyForTiming(object mailObj)
+        {
+            if (IsInStoreSentFolder(mailObj)) return true;
+            return IsMailFromCurrentUser(mailObj);
+        }
+
         public static bool IsInStoreSentFolder(object mailObj)
         {
             try
@@ -218,6 +298,119 @@ namespace OkelyOffice.Outlook
             {
                 return false;
             }
+        }
+
+        public static bool IsMailFromCurrentUser(object mailObj)
+        {
+            try
+            {
+                dynamic mail = mailObj;
+                string senderSmtp = ResolveSenderSmtpAddress(mail);
+                if (string.IsNullOrWhiteSpace(senderSmtp)) return false;
+
+                dynamic session = mail.Session;
+                if (session == null) return false;
+
+                try
+                {
+                    dynamic currUser = session.CurrentUser;
+                    if (currUser != null)
+                    {
+                        string currAddr = ResolveAddressEntrySmtp(currUser.AddressEntry);
+                        if (string.Equals(senderSmtp, currAddr, StringComparison.OrdinalIgnoreCase)) return true;
+                    }
+                }
+                catch { }
+
+                try
+                {
+                    dynamic accounts = session.Accounts;
+                    int count = Convert.ToInt32(accounts.Count);
+                    for (int i = 1; i <= count; i++)
+                    {
+                        string accSmtp = Convert.ToString(accounts[i].SmtpAddress) ?? string.Empty;
+                        if (string.Equals(senderSmtp, accSmtp, StringComparison.OrdinalIgnoreCase)) return true;
+                    }
+                }
+                catch { }
+            }
+            catch { }
+            return false;
+        }
+
+        public static string ResolveSenderSmtpAddress(dynamic mail)
+        {
+            try
+            {
+                string viaEntry = ResolveAddressEntrySmtp(mail.Sender);
+                if (!string.IsNullOrWhiteSpace(viaEntry)) return viaEntry;
+            }
+            catch { }
+            try
+            {
+                string raw = Convert.ToString(mail.SenderEmailAddress) ?? string.Empty;
+                if (raw.IndexOf('@') > 0) return raw.Trim();
+            }
+            catch { }
+            return string.Empty;
+        }
+
+        private static string ResolveAppointmentOrganiser(dynamic appt)
+        {
+            try
+            {
+                string name = Convert.ToString(appt.Organizer) ?? string.Empty;
+                if (!string.IsNullOrWhiteSpace(name)) return name.Trim();
+            }
+            catch { }
+            try
+            {
+                dynamic entry = appt.GetOrganizer();
+                if (entry != null)
+                {
+                    string name = Convert.ToString(entry.Name) ?? string.Empty;
+                    if (!string.IsNullOrWhiteSpace(name)) return name.Trim();
+                    return ResolveAddressEntrySmtp(entry);
+                }
+            }
+            catch { }
+            return string.Empty;
+        }
+
+        private static string ResolveAddressEntrySmtp(dynamic entry)
+        {
+            if (entry == null) return string.Empty;
+            try
+            {
+                string type = Convert.ToString(entry.Type) ?? string.Empty;
+                if (string.Equals(type, "EX", StringComparison.OrdinalIgnoreCase))
+                {
+                    try
+                    {
+                        dynamic exUser = entry.GetExchangeUser();
+                        if (exUser != null)
+                        {
+                            string smtp = Convert.ToString(exUser.PrimarySmtpAddress) ?? string.Empty;
+                            if (!string.IsNullOrWhiteSpace(smtp)) return smtp.Trim();
+                        }
+                    }
+                    catch { }
+                    try
+                    {
+                        dynamic exDl = entry.GetExchangeDistributionList();
+                        if (exDl != null)
+                        {
+                            string smtp = Convert.ToString(exDl.PrimarySmtpAddress) ?? string.Empty;
+                            if (!string.IsNullOrWhiteSpace(smtp)) return smtp.Trim();
+                        }
+                    }
+                    catch { }
+                }
+                string addr = Convert.ToString(entry.Address) ?? string.Empty;
+                if (addr.IndexOf('@') > 0) return addr.Trim();
+            }
+            catch { }
+            return string.Empty;
         }
     }
 }

@@ -81,10 +81,52 @@ namespace OkelyOffice.Tests
             }";
             var invalid = ProfileConfig.ParseJson(invalidJson);
             Assert.IsFalse(invalid.IsExternalProfileLoaded);
+            Assert.IsFalse(invalid.HasBrandProfile);
             Assert.IsFalse(invalid.HasValidBulletPreset);
             Assert.IsTrue(invalid.ValidationErrors.Count >= 2);
             // Defaults remain intact and usable!
             Assert.AreEqual("#1E3A5F", invalid.Palette.Primary);
+            Assert.IsFalse(ProfileConfig.CreateDefault().HasBrandProfile);
+        }
+
+        [Test]
+        public static void OfficeProfileIniParsesValidSchemaAndRejectsBadSchema()
+        {
+            string validIni = @"
+Schema=1
+ProfileLabel=Custom Theme
+Label.primary=Navy
+Label.accent=Steel
+Colour.primary=112233
+Colour.accent=#445566
+Colour.positive=008000
+Colour.negative=CC0000
+BulletIndentCm=0.50
+MailFont=Calibri
+MailFontSize=10.5
+TableHeader=112233
+TableHeaderText=FFFFFF
+TableGrid=CCCCCC
+ApprovalGreeting=Hello team
+ApprovalBccPlaceholder=donotsend
+";
+            var parsed = ProfileConfig.ParseIni(validIni);
+            Assert.IsTrue(parsed.HasBrandProfile);
+            Assert.AreEqual("Custom Theme", parsed.Label);
+            Assert.AreEqual("Navy", parsed.GetSwatchLabel(SwatchKind.Primary));
+            Assert.AreEqual("#112233", parsed.Palette.Primary);
+            Assert.AreEqual("#445566", parsed.Palette.Accent);
+            Assert.IsTrue(parsed.HasValidBulletPreset);
+            Assert.AreNear(0.0, parsed.BulletPreset.MarginToBulletCm);
+            Assert.AreNear(0.50, parsed.BulletPreset.BulletToTextCm);
+            Assert.AreEqual("Calibri", parsed.PreferredFontFamily);
+            Assert.AreNear(10.5, parsed.PreferredBodyFontSizePt.Value);
+            Assert.AreEqual("Hello team", parsed.ApprovalGreeting);
+            Assert.AreEqual("donotsend", parsed.ApprovalBccPlaceholder);
+
+            var badSchema = ProfileConfig.ParseIni("Schema=99\r\nProfileLabel=Bad\r\nColour.primary=ZZZZZZ\r\n");
+            Assert.IsFalse(badSchema.HasBrandProfile);
+            Assert.IsTrue(badSchema.ValidationErrors.Count >= 2);
         }
     }
 }

@@ -1,0 +1,4 @@
+TASK: Review the working draft email below without rewriting it in full.
+- Provide a light-touch, numbered list of suggested improvements covering accuracy, clarity, completeness, structure, and tone.
+- Flag any ambiguities, missing context, internal inconsistencies, or unintended commitments.
+- Do not invent facts or alter verified figures.

@@ -99,6 +99,9 @@ namespace OkelyOffice.Word
         public void OnMarginAction(IRibbonControl control) => Controller.ExecuteMarginAction(control.Tag);
         public void OnBulletAction(IRibbonControl control) => Controller.ExecuteBulletAction(control.Tag);
         public bool GetBulletProfileEnabled(IRibbonControl control) => Controller.HasValidBulletPreset;
+        public bool GetBrandProfileVisible(IRibbonControl control) => Controller.HasBrandProfile;
+        public string GetProfileGroupLabel(IRibbonControl control) => Controller.GetProfileGroupLabel();
+        public string GetSwatchLabel(IRibbonControl control) => Controller.GetSwatchLabel(control.Tag);
         public void OnAlignAction(IRibbonControl control) => Controller.ExecuteAlignmentAction(control.Tag);
 
         public bool GetColorTextPressed(IRibbonControl control) => Controller.ColorTextMode;

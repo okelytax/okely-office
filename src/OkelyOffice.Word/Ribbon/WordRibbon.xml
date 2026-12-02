@@ -2,68 +2,70 @@
 <customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="OnRibbonLoad">
   <ribbon>
     <tabs>
-      <tab id="okelyWordTab" label="Okely Office">
+      <tab id="okelyWordTab" label="Okely Office" keytip="OO">
         <!-- Paragraph -->
         <group id="grpWordParagraph" label="Paragraph">
-          <button id="btnWordSpacing0" label="Spacing 0" onAction="OnParagraphAction" tag="Spacing0" />
-          <button id="btnWordIndent0" label="Indent 0" onAction="OnParagraphAction" tag="Indent0" />
+          <button id="btnWordSpacing0" label="Spacing 0" keytip="PS" imageMso="LineSpacingGallery" onAction="OnParagraphAction" tag="Spacing0" screentip="Spacing 0" supertip="Set selected paragraph spacing before and after to 0 pt and line spacing to single." />
+          <button id="btnWordIndent0" label="Indent 0" keytip="PI" imageMso="IndentDecreaseWord" onAction="OnParagraphAction" tag="Indent0" screentip="Indent 0 &amp; Spacing 0" supertip="Zero paragraph indents, zero spacing before/after, and set line spacing to single." />
         </group>
 
         <!-- Margins (cell padding / text-box inset) -->
         <group id="grpWordMargins" label="Margins">
-          <button id="btnWordAll0" label="All 0" onAction="OnMarginAction" tag="All0" />
-          <button id="btnWordAll001" label="All 0.01" onAction="OnMarginAction" tag="All001" />
-          <button id="btnWordSetMargin" label="Set" onAction="OnMarginAction" tag="Set" />
-          <button id="btnWordTopInc" label="Top +0.01" onAction="OnMarginAction" tag="TopInc" />
-          <button id="btnWordBottomInc" label="Bottom +0.01" onAction="OnMarginAction" tag="BottomInc" />
-          <button id="btnWordLRInc" label="L/R +0.01" onAction="OnMarginAction" tag="LRInc" />
+          <button id="btnWordAll0" label="All 0" keytip="M0" imageMso="TableCellMarginsGallery" onAction="OnMarginAction" tag="All0" screentip="All margins 0 cm" supertip="Set all four selected table-cell or text-box margins to 0 cm." />
+          <button id="btnWordAll001" label="All 0.01" keytip="M1" imageMso="TableCellMarginsGallery" onAction="OnMarginAction" tag="All001" screentip="All margins 0.01 cm" supertip="Set all four selected table-cell or text-box margins to 0.01 cm." />
+          <button id="btnWordSetMargin" label="Set" keytip="MS" imageMso="TableCellCustomMarginsDialog" onAction="OnMarginAction" tag="Set" screentip="Set custom margins" supertip="Prompt for a centimetre value and apply it to all four sides of selected cells or text boxes." />
+          <button id="btnWordTopInc" label="Top +0.01" imageMso="ObjectNudgeUp" onAction="OnMarginAction" tag="TopInc" supertip="Increase top cell/text-box margin by 0.01 cm." />
+          <button id="btnWordBottomInc" label="Bottom +0.01" imageMso="ObjectNudgeDown" onAction="OnMarginAction" tag="BottomInc" supertip="Increase bottom cell/text-box margin by 0.01 cm." />
+          <button id="btnWordLRInc" label="L/R +0.01" imageMso="ObjectNudgeRight" onAction="OnMarginAction" tag="LRInc" supertip="Increase left and right cell/text-box margins by 0.01 cm." />
         </group>
 
         <!-- Bullets -->
         <group id="grpWordBullets" label="Bullets">
-          <button id="btnWordBulletReset" label="Reset 0/0.1" onAction="OnBulletAction" tag="Reset" />
-          <button id="btnWordMbInc" label="M&gt;B +0.1" onAction="OnBulletAction" tag="MbInc" />
-          <button id="btnWordMbDec" label="M&gt;B -0.1" onAction="OnBulletAction" tag="MbDec" />
-          <button id="btnWordBtInc" label="B&gt;T +0.1" onAction="OnBulletAction" tag="BtInc" />
-          <button id="btnWordBtDec" label="B&gt;T -0.1" onAction="OnBulletAction" tag="BtDec" />
-          <button id="btnWordBulletProfile" label="Profile default" onAction="OnBulletAction" tag="ProfileDefault" getEnabled="GetBulletProfileEnabled" />
-          <button id="btnWordBulletOff" label="Off" onAction="OnBulletAction" tag="Off" />
+          <button id="btnWordBulletReset" label="Reset 0/0.1" keytip="BR" imageMso="BulletsGalleryWord" onAction="OnBulletAction" tag="Reset" screentip="Reset bullet geometry" supertip="Set margin-to-bullet to 0 cm and bullet-to-text gap to 0.10 cm." />
+          <button id="btnWordMbInc" label="M&gt;B +0.1" imageMso="IndentIncreaseWord" onAction="OnBulletAction" tag="MbInc" supertip="Move bullet marker right by 0.10 cm while preserving gap to text." />
+          <button id="btnWordMbDec" label="M&gt;B -0.1" imageMso="IndentDecreaseWord" onAction="OnBulletAction" tag="MbDec" supertip="Move bullet marker left by 0.10 cm while preserving gap to text." />
+          <button id="btnWordBtInc" label="B&gt;T +0.1" imageMso="LineSpacingGallery" onAction="OnBulletAction" tag="BtInc" supertip="Increase bullet-to-text gap by 0.10 cm while keeping hanging lines aligned." />
+          <button id="btnWordBtDec" label="B&gt;T -0.1" imageMso="LineSpacingGallery" onAction="OnBulletAction" tag="BtDec" supertip="Decrease bullet-to-text gap by 0.10 cm while keeping hanging lines aligned." />
+          <button id="btnWordBulletProfile" label="Profile default" imageMso="BulletsGalleryWord" onAction="OnBulletAction" tag="ProfileDefault" getEnabled="GetBulletProfileEnabled" getVisible="GetBrandProfileVisible" supertip="Apply bullet marker and gap geometry from the installed external profile." />
+          <button id="btnWordBulletOff" label="Off" keytip="BO" imageMso="ClearFormatting" onAction="OnBulletAction" tag="Off" supertip="Remove bullet markers while preserving current paragraph indents." />
         </group>
 
         <!-- Alignment -->
         <group id="grpWordAlignment" label="Alignment">
-          <button id="btnWordTopLeft" label="Top Left" onAction="OnAlignAction" tag="TopLeft" />
-          <button id="btnWordCentre" label="Centre" onAction="OnAlignAction" tag="Centre" />
-          <button id="btnWordTopRight" label="Top Right" onAction="OnAlignAction" tag="TopRight" />
+          <button id="btnWordTopLeft" label="Top Left" keytip="AL" imageMso="AlignLeft" onAction="OnAlignAction" tag="TopLeft" screentip="Top Left (cycles vertical)" supertip="Left-align selected text and cycle cell/text-box vertical alignment starting at Top." />
+          <button id="btnWordCentre" label="Centre" keytip="AC" imageMso="AlignCenter" onAction="OnAlignAction" tag="Centre" screentip="Centre (cycles vertical)" supertip="Centre-align selected text and cycle cell/text-box vertical alignment starting at Middle." />
+          <button id="btnWordTopRight" label="Top Right" keytip="AR" imageMso="AlignRight" onAction="OnAlignAction" tag="TopRight" screentip="Top Right (cycles vertical)" supertip="Right-align selected text and cycle cell/text-box vertical alignment starting at Top." />
         </group>
 
-        <!-- Profile Colours (11 controls) -->
-        <group id="grpWordColors" label="Profile Colours">
-          <toggleButton id="btnWordColorText" label="Text" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" />
-          <toggleButton id="btnWordColorFill" label="Fill" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" />
-          <button id="btnWordSwatchPrimary" label="Primary" onAction="OnSwatchAction" tag="Primary" />
-          <button id="btnWordSwatchAccent" label="Accent" onAction="OnSwatchAction" tag="Accent" />
-          <button id="btnWordSwatchHighlight" label="Highlight" onAction="OnSwatchAction" tag="Highlight" />
-          <button id="btnWordSwatchDarkAccent" label="Dark accent" onAction="OnSwatchAction" tag="DarkAccent" />
-          <button id="btnWordSwatchLightAccent" label="Light accent" onAction="OnSwatchAction" tag="LightAccent" />
-          <button id="btnWordSwatchBrightAccent" label="Bright accent" onAction="OnSwatchAction" tag="BrightAccent" />
-          <button id="btnWordSwatchPositive" label="Positive" onAction="OnSwatchAction" tag="Positive" />
-          <button id="btnWordSwatchNegative" label="Negative" onAction="OnSwatchAction" tag="Negative" />
-          <button id="btnWordSwatchInk" label="Ink" onAction="OnSwatchAction" tag="Ink" />
+        <!-- Brand Mode & Profile Colours (hidden until a valid external profile is installed) -->
+        <group id="grpWordBrandMode" label="Brand Mode" getVisible="GetBrandProfileVisible">
+          <checkBox id="btnWordColorText" label="Text" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" screentip="Brand text" supertip="Apply swatch to text. Tick Text and Fill together for swatch fill with automatic contrast text." />
+          <checkBox id="btnWordColorFill" label="Fill" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" screentip="Brand fill" supertip="Apply swatch to cell or shape fill. Tick Text and Fill together for automatic contrast text." />
+        </group>
+        <group id="grpWordColors" getLabel="GetProfileGroupLabel" getVisible="GetBrandProfileVisible">
+          <button id="btnWordSwatchPrimary" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Primary" />
+          <button id="btnWordSwatchAccent" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Accent" />
+          <button id="btnWordSwatchHighlight" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Highlight" />
+          <button id="btnWordSwatchDarkAccent" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="DarkAccent" />
+          <button id="btnWordSwatchLightAccent" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="LightAccent" />
+          <button id="btnWordSwatchBrightAccent" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="BrightAccent" />
+          <button id="btnWordSwatchPositive" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Positive" />
+          <button id="btnWordSwatchNegative" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Negative" />
+          <button id="btnWordSwatchInk" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Ink" />
         </group>
 
         <!-- Tools -->
         <group id="grpWordTools" label="Tools">
-          <button id="btnWordConvert" label="Convert" onAction="OnToolAction" tag="Convert" />
-          <button id="btnWordDate" label="Date" onAction="OnToolAction" tag="Date" />
-          <button id="btnWordTime" label="Time" onAction="OnToolAction" tag="Time" />
-          <button id="btnWordCleanTable" label="Clean Table" onAction="OnToolAction" tag="CleanTable" />
-          <button id="btnWordCopyTable" label="Copy Table" onAction="OnToolAction" tag="CopyTable" />
-          <button id="btnWordPasteTable" label="Paste Table" onAction="OnToolAction" tag="PasteTable" />
-          <button id="btnWordPane" label="Pane" onAction="OnToolAction" tag="Pane" />
-          <button id="btnWordInspect" label="Inspect" onAction="OnToolAction" tag="Inspect" />
+          <button id="btnWordConvert" label="Convert" keytip="CV" imageMso="AccountingFormat" onAction="OnToolAction" tag="Convert" screentip="Convert amounts to text" supertip="Preview and convert currency-labelled amounts in selected ordinary text (Word fields are protected)." />
+          <button id="btnWordDate" label="Date" imageMso="DateAndTimeInsert" onAction="OnToolAction" tag="Date" supertip="Copy today's Perth date (YYYY-MM-DD) to the clipboard." />
+          <button id="btnWordTime" label="Time" imageMso="TimeInsert" onAction="OnToolAction" tag="Time" supertip="Copy current Perth timestamp (+08:00) to the clipboard." />
+          <button id="btnWordCleanTable" label="Clean Table" keytip="CT" imageMso="TableDeleteRowsAndColumnsMenu" onAction="OnToolAction" tag="CleanTable" screentip="Clean Table" supertip="Trim leading pasted whitespace, zero paragraph spacing, and clear plain-text indents in target table cells while preserving list indents." />
+          <button id="btnWordCopyTable" label="Copy Table" imageMso="FormatPainter" onAction="OnToolAction" tag="CopyTable" screentip="Copy Table style" supertip="Capture the current table's style and cell padding." />
+          <button id="btnWordPasteTable" label="Paste Table" imageMso="PasteSpecial" onAction="OnToolAction" tag="PasteTable" screentip="Paste Table style" supertip="Apply the copied table style and padding to the target table (supporting cross-document transfer)." />
+          <button id="btnWordPane" label="Pane" imageMso="StylesPane" onAction="OnToolAction" tag="Pane" supertip="Open the Word Formatting / Reveal Formatting pane." />
+          <button id="btnWordInspect" label="Inspect" imageMso="Info" onAction="OnToolAction" tag="Inspect" supertip="Inspect current selection formatting details." />
           <button id="btnWordBuildIndicator" getLabel="GetBuildIndicatorLabel" enabled="false" />
-          <button id="btnWordBuildInfo" label="Build info" onAction="OnToolAction" tag="BuildInfo" />
+          <button id="btnWordBuildInfo" label="Build info" imageMso="Info" onAction="OnToolAction" tag="BuildInfo" />
         </group>
       </tab>
     </tabs>

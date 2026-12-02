@@ -30,6 +30,7 @@
   <ItemGroup>
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="ExcelAddIn.cs" />
+    <Compile Include="ExcelAppEventsSink.cs" />
     <Compile Include="ExcelController.cs" />
     <Compile Include="ExcelFormatCommands.cs" />
     <Compile Include="ExcelStyleCommands.cs" />

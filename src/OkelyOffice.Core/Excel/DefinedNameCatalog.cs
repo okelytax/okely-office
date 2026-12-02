@@ -284,9 +284,9 @@ namespace OkelyOffice.Core.Excel
                 {
                     Name = "Okely_Percent_Change",
                     Category = "Numeric and financial",
-                    Description = "Compute (current - prior) / ABS(prior). Equal inputs return 0; from-zero movement returns directional label.",
+                    Description = "Compute (current - prior) / ABS(prior). Equal inputs return 0; zero-base transitions return directional labels.",
                     Parameters = new[] { "curr_amt", "prior_amt" },
-                    Formula = "=LAMBDA(curr_amt,prior_amt,IF(ISERROR(curr_amt),curr_amt,IF(ISERROR(prior_amt),prior_amt,IF(OR(ISTEXT(curr_amt),ISTEXT(prior_amt)),\"TEXT\",IF(curr_amt=prior_amt,0,IF(prior_amt=0,IF(curr_amt>0,\"Increase from zero\",\"Decrease from zero\"),(curr_amt-prior_amt)/ABS(prior_amt)))))))"
+                    Formula = "=LAMBDA(curr_amt,prior_amt,IF(ISERROR(curr_amt),curr_amt,IF(ISERROR(prior_amt),prior_amt,IF(OR(ISTEXT(curr_amt),ISTEXT(prior_amt)),\"TEXT\",IF(curr_amt=prior_amt,0,IF(prior_amt=0,IF(curr_amt>0,\"Positive from Zero\",\"Negative from Zero\"),IF(curr_amt=0,IF(prior_amt>0,\"Zero from Positive\",\"Zero from Negative\"),(curr_amt-prior_amt)/ABS(prior_amt))))))))"
                 },
                 new DefinedNameSpec
                 {
@@ -374,7 +374,7 @@ namespace OkelyOffice.Core.Excel
                     Category = "Numeric and financial",
                     Description = "Effective tax rate: tax / PBT for positive PBT; #N/A for 0 PBT; loss label for negative PBT; flags text inputs.",
                     Parameters = new[] { "tax_exp", "pbt", "loss_label" },
-                    Formula = "=LAMBDA(tax_exp,pbt,[loss_label],LET(lbl,IF(ISOMITTED(loss_label),\"Loss\",loss_label),IF(ISERROR(tax_exp),tax_exp,IF(ISERROR(pbt),pbt,IF(OR(ISTEXT(tax_exp),ISTEXT(pbt)),\"TEXT\",IF(pbt=0,NA(),IF(pbt<0,lbl,tax_exp/pbt)))))))"
+                    Formula = "=LAMBDA(tax_exp,pbt,[loss_label],LET(lbl,IF(ISOMITTED(loss_label),\"Loss / negative PBT\",loss_label),IF(ISERROR(tax_exp),tax_exp,IF(ISERROR(pbt),pbt,IF(OR(ISTEXT(tax_exp),ISTEXT(pbt)),\"TEXT\",IF(pbt=0,NA(),IF(pbt<0,lbl,tax_exp/pbt)))))))"
                 },
                 new DefinedNameSpec
                 {
@@ -439,11 +439,11 @@ namespace OkelyOffice.Core.Excel
                 {
                     Name = "Okely_Tax_Analysis_SearchTerms",
                     Category = "Tax Review",
-                    Description = "Case-insensitive regex/keyword review against Okely_Tax_Analysis pattern table combined with materiality finding.",
+                    Description = "Case-insensitive regex review against structured Okely_Tax_Analysis_Rules table combined with materiality finding.",
                     Parameters = new[] { "desc_a", "desc_b", "desc_c", "curr_amt", "prior_amt", "abs_t", "pct_t", "basis", "mode" },
                     Dependencies = new[] { "Okely_TestThreshold" },
                     IsSeparateTaxReview = true,
-                    Formula = "=LAMBDA(desc_a,[desc_b],[desc_c],[curr_amt],[prior_amt],[abs_t],[pct_t],[basis],[mode],LET(da,IF(ISERROR(desc_a),\"\",TRIM(desc_a&\"\")),db,IF(ISOMITTED(desc_b),\"\",IF(ISERROR(desc_b),\"\",TRIM(desc_b&\"\"))),dc,IF(ISOMITTED(desc_c),\"\",IF(ISERROR(desc_c),\"\",TRIM(desc_c&\"\"))),has_cy,NOT(ISOMITTED(curr_amt)),has_py,NOT(ISOMITTED(prior_amt)),at,IF(ISOMITTED(abs_t),0,abs_t),pt,IF(ISOMITTED(pct_t),0,pct_t),bs,IF(ISOMITTED(basis),\"EITHER\",IF(basis=\"\",\"EITHER\",basis)),md,IF(ISOMITTED(mode),\"ANY\",IF(mode=\"\",\"ANY\",mode)),full_desc,TRIM(da&\" \"&db&\" \"&dc),match_txt,IF(OR(ISERROR(desc_a),full_desc=\"\"),\"Incomplete description\",LET(cats,Okely_Tax_Analysis!$A$2:$A$200,pats,Okely_Tax_Analysis!$C$2:$C$200,hits,MAP(cats,pats,LAMBDA(cat,pat,IF(TRIM(pat&\"\")=\"\",\"\",LET(ok,IFERROR(REGEXTEST(full_desc,pat,1),\"#PATTERN\"),IF(ok=\"#PATTERN\",\"Invalid pattern: \"&pat,IF(ok,TRIM(cat&\"\"),\"\")))))),nonempty,FILTER(hits,hits<>\"\",\"\"),IF(INDEX(nonempty,1)=\"\",\"OK\",TEXTJOIN(\", \",TRUE,UNIQUE(nonempty))))),cy_bad,IF(has_cy,OR(ISERROR(curr_amt),ISTEXT(curr_amt)),FALSE),py_bad,IF(has_py,OR(ISERROR(prior_amt),ISTEXT(prior_amt)),FALSE),mov_txt,IF(OR(cy_bad,py_bad),\"Unusable amount input\",IF(AND(NOT(has_cy),NOT(has_py)),\"\",LET(cv,IF(has_cy,N(curr_amt),0),pv,IF(has_py,N(prior_amt),0),chg,cv-pv,res,Okely_TestThreshold(cv,pv,at,pt,bs,md),detail,\"CY \"&TEXT(cv,\"#,##0.00\")&\", PY \"&TEXT(pv,\"#,##0.00\")&\", Change \"&TEXT(chg,\"+#,##0.00;-#,##0.00;0.00\"),IF(ISNA(res),\"Review from zero (\"&detail&\")\",IF(res=\"NO THRESHOLD\",\"Review (\"&detail&\")\",IF(ISERROR(res),\"Invalid option\",IF(res,detail,\"Immaterial\"))))))),IF(mov_txt=\"\",match_txt,match_txt&\" | \"&mov_txt)))"
+                    Formula = "=LAMBDA(desc_a,[desc_b],[desc_c],[curr_amt],[prior_amt],[abs_t],[pct_t],[basis],[mode],LET(da,IF(ISERROR(desc_a),\"\",TRIM(desc_a&\"\")),db,IF(ISOMITTED(desc_b),\"\",IF(ISERROR(desc_b),\"\",TRIM(desc_b&\"\"))),dc,IF(ISOMITTED(desc_c),\"\",IF(ISERROR(desc_c),\"\",TRIM(desc_c&\"\"))),has_cy,NOT(ISOMITTED(curr_amt)),has_py,NOT(ISOMITTED(prior_amt)),at,IF(ISOMITTED(abs_t),0,abs_t),pt,IF(ISOMITTED(pct_t),0,pct_t),bs,IF(ISOMITTED(basis),\"EITHER\",IF(basis=\"\",\"EITHER\",basis)),md,IF(ISOMITTED(mode),\"ANY\",IF(mode=\"\",\"ANY\",mode)),full_desc,TRIM(da&\" \"&db&\" \"&dc),match_txt,IF(OR(ISERROR(desc_a),full_desc=\"\"),\"Incomplete description\",LET(roots,CHOOSECOLS(Okely_Tax_Analysis_Rules[#Data],2),pats,CHOOSECOLS(Okely_Tax_Analysis_Rules[#Data],3),hits,MAP(roots,pats,LAMBDA(rt,pat,IF(TRIM(pat&\"\")=\"\",\"\",LET(ok,IFERROR(REGEXTEST(full_desc,pat,1),\"#PATTERN\"),IF(ok=\"#PATTERN\",\"Invalid pattern: \"&pat,IF(ok,TRIM(rt&\"\"),\"\")))))),nonempty,FILTER(hits,hits<>\"\",\"\"),IF(INDEX(nonempty,1)=\"\",\"OK\",\"[\"&TEXTJOIN(\", \",TRUE,UNIQUE(nonempty))&\"]\"))),cy_bad,IF(has_cy,OR(ISERROR(curr_amt),ISTEXT(curr_amt)),FALSE),py_bad,IF(has_py,OR(ISERROR(prior_amt),ISTEXT(prior_amt)),FALSE),mov_txt,IF(OR(cy_bad,py_bad),\"Unusable amount input\",IF(AND(NOT(has_cy),NOT(has_py)),\"\",LET(cv,IF(has_cy,N(curr_amt),0),pv,IF(has_py,N(prior_amt),0),chg,cv-pv,res,Okely_TestThreshold(cv,pv,at,pt,bs,md),detail,\"CY \"&TEXT(cv,\"#,##0.00\")&\", PY \"&TEXT(pv,\"#,##0.00\")&\", Change \"&TEXT(chg,\"+#,##0.00;-#,##0.00;0.00\"),IF(ISNA(res),\"Review: from zero (\"&detail&\")\",IF(res=\"NO THRESHOLD\",\"Review (\"&detail&\")\",IF(ISERROR(res),\"Invalid option\",IF(res,detail,\"Immaterial\"))))))),IF(mov_txt=\"\",match_txt,match_txt&\" | \"&mov_txt)))"
                 }
             };
         }

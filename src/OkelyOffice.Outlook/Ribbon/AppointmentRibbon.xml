@@ -2,18 +2,39 @@
 <customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="OnRibbonLoad">
   <ribbon>
     <tabs>
-      <tab id="okelyOlApptTab" label="Okely Office">
+      <!-- Built-in Single Appointment / Meeting tab -->
+      <tab idMso="TabAppointment">
+        <group id="grpApptHomeCopyDetails" label="Okely Copy Details">
+          <button id="btnApptHomeMeetingTime" label="Meeting time" imageMso="TimeInsert" onAction="OnCopyDetailAction" tag="ItemTime" />
+          <button id="btnApptHomeOrgDay" label="Organiser + day" imageMso="ContactPictureMenu" onAction="OnCopyDetailAction" tag="PersonDay" />
+          <button id="btnApptHomeOrgTime" label="Organiser + time" imageMso="AppointmentColorDialog" onAction="OnCopyDetailAction" tag="PersonTime" />
+          <checkBox id="chkApptHomeZulu" label="Zulu time (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" />
+        </group>
+      </tab>
+
+      <!-- Built-in Recurring Appointment Occurrence tab -->
+      <tab idMso="TabRecurringAppointment">
+        <group id="grpRecApptHomeCopyDetails" label="Okely Copy Details">
+          <button id="btnRecApptMeetingTime" label="Meeting time" imageMso="TimeInsert" onAction="OnCopyDetailAction" tag="ItemTime" />
+          <button id="btnRecApptOrgDay" label="Organiser + day" imageMso="ContactPictureMenu" onAction="OnCopyDetailAction" tag="PersonDay" />
+          <button id="btnRecApptOrgTime" label="Organiser + time" imageMso="AppointmentColorDialog" onAction="OnCopyDetailAction" tag="PersonTime" />
+          <checkBox id="chkRecApptZulu" label="Zulu time (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" />
+        </group>
+      </tab>
+
+      <!-- Dedicated Okely Office Appointment tab -->
+      <tab id="okelyOlApptTab" label="Okely Office" keytip="OO">
         <group id="grpApptCopyDetails" label="Copy Details">
-          <button id="btnApptMeetingTime" label="Meeting time" onAction="OnCopyDetailAction" tag="ItemTime" />
-          <button id="btnApptOrgDay" label="Organiser + day" onAction="OnCopyDetailAction" tag="PersonDay" />
-          <button id="btnApptOrgTime" label="Organiser + time" onAction="OnCopyDetailAction" tag="PersonTime" />
+          <button id="btnApptMeetingTime" label="Meeting time" imageMso="TimeInsert" onAction="OnCopyDetailAction" tag="ItemTime" />
+          <button id="btnApptOrgDay" label="Organiser + day" imageMso="ContactPictureMenu" onAction="OnCopyDetailAction" tag="PersonDay" />
+          <button id="btnApptOrgTime" label="Organiser + time" imageMso="AppointmentColorDialog" onAction="OnCopyDetailAction" tag="PersonTime" />
         </group>
         <group id="grpApptTime" label="Current Time &amp; About">
-          <button id="btnApptDate" label="Date" onAction="OnTimeAction" tag="Date" />
-          <button id="btnApptTime" getLabel="GetTimeButtonLabel" onAction="OnTimeAction" tag="Time" />
-          <button id="btnApptUtcFixed" label="UTC (fixed)" onAction="OnTimeAction" tag="UtcFixed" />
-          <toggleButton id="tglApptZulu" label="Zulu time (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" />
-          <button id="btnApptBuildInfo" label="Build info" onAction="OnTimeAction" tag="BuildInfo" />
+          <button id="btnApptDate" label="Date" imageMso="DateAndTimeInsert" onAction="OnTimeAction" tag="Date" />
+          <button id="btnApptTime" getLabel="GetTimeButtonLabel" imageMso="TimeInsert" onAction="OnTimeAction" tag="Time" />
+          <button id="btnApptUtcFixed" label="UTC (fixed)" imageMso="TimeInsert" onAction="OnTimeAction" tag="UtcFixed" />
+          <checkBox id="tglApptZulu" label="Zulu time (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" />
+          <button id="btnApptBuildInfo" label="Build info" imageMso="Info" onAction="OnTimeAction" tag="BuildInfo" />
         </group>
       </tab>
     </tabs>

@@ -152,5 +152,46 @@ namespace OkelyOffice.Tests
             });
             Assert.IsFalse(series.Success);
         }
+
+        [Test]
+        public static void ApprovalSubjectHeadingIdempotencyExternalPromptsAndThanksAgainWork()
+        {
+            // Thanks again sign-off detection
+            Assert.IsTrue(DraftParagraphAnalyzer.IsSignOffLine("Thanks again,"));
+
+            // Subject prefix normalisation
+            Assert.AreEqual("[FOR REVIEW] RE: Q3 Tax Update", PromptTemplates.FormatApprovalSubject("RE: FW: [FOR REVIEW] [] Q3 Tax Update"));
+            Assert.AreEqual("[FOR REVIEW] RE: Budget Note", PromptTemplates.FormatApprovalSubject("Budget Note"));
+
+            // Approval heading never leaks Bcc & detects already-prepared drafts
+            string heading = PromptTemplates.BuildApprovalHeadingText("Hi", "alice@example.invalid", "bob@example.invalid", isForwardedMail: false);
+            Assert.Contains("DRAFT\rTo: alice@example.invalid\rCc: bob@example.invalid", heading);
+            Assert.DoesNotContain("Bcc", heading);
+            Assert.IsTrue(PromptTemplates.IsAlreadyPreparedApprovalText(heading + "Proposed body text.", "Hi"));
+            Assert.IsFalse(PromptTemplates.IsAlreadyPreparedApprovalText("Regular email body.", "Hi"));
+
+            // External editable Prompt_*.txt override + untrusted source boundary
+            string tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "OkelyPromptTest_" + Guid.NewGuid().ToString("N"));
+            System.IO.Directory.CreateDirectory(tempDir);
+            try
+            {
+                System.IO.File.WriteAllText(System.IO.Path.Combine(tempDir, "Prompt_Email.txt"), "CUSTOM RESPOND BRIEF");
+                string loaded = PromptTemplates.LoadPromptText(PromptExportKind.Respond, tempDir);
+                Assert.AreEqual("CUSTOM RESPOND BRIEF", loaded);
+
+                string fallback = PromptTemplates.LoadPromptText(PromptExportKind.ReviewDraft, tempDir);
+                Assert.Contains("light-touch", fallback);
+
+                string bid = PromptTemplates.CreateSourceBoundaryId();
+                string hdr = PromptTemplates.BuildPromptBoundaryHeaderText(loaded, "Subject: Test", bid);
+                string ftr = PromptTemplates.BuildPromptBoundaryFooterText(bid);
+                Assert.Contains("BEGIN UNTRUSTED EMAIL SOURCE: " + bid, hdr);
+                Assert.Contains("END UNTRUSTED EMAIL SOURCE: " + bid, ftr);
+            }
+            finally
+            {
+                try { System.IO.Directory.Delete(tempDir, true); } catch { }
+            }
+        }
     }
 }

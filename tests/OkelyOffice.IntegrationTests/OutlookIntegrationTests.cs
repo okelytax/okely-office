@@ -21,19 +21,33 @@ namespace OkelyOffice.IntegrationTests
                 object instance = Activator.CreateInstance(addInType);
                 MethodInfo getUi = addInType.GetMethod("GetCustomUI");
 
-                string[] ribbonIds =
-                {
-                    "Microsoft.Outlook.Explorer",
-                    "Microsoft.Outlook.Mail.Compose",
-                    "Microsoft.Outlook.Mail.Read",
-                    "Microsoft.Outlook.Appointment"
-                };
-                foreach (string rid in ribbonIds)
-                {
-                    string xml = Convert.ToString(getUi.Invoke(instance, new object[] { rid }));
-                    IntegrationContext.ValidateRibbonXml(xml);
-                }
-                ctx.Pass("Outlook", "All 4 Classic Outlook Ribbon XML surfaces valid", "Explorer, Mail.Compose, Mail.Read, Appointment");
+                string expXml = Convert.ToString(getUi.Invoke(instance, new object[] { "Microsoft.Outlook.Explorer" }));
+                string cmpXml = Convert.ToString(getUi.Invoke(instance, new object[] { "Microsoft.Outlook.Mail.Compose" }));
+                string rdXml = Convert.ToString(getUi.Invoke(instance, new object[] { "Microsoft.Outlook.Mail.Read" }));
+                string aptXml = Convert.ToString(getUi.Invoke(instance, new object[] { "Microsoft.Outlook.Appointment" }));
+                IntegrationContext.ValidateRibbonXml(expXml);
+                IntegrationContext.ValidateRibbonXml(cmpXml);
+                IntegrationContext.ValidateRibbonXml(rdXml);
+                IntegrationContext.ValidateRibbonXml(aptXml);
+
+                bool hasBuiltInTabs =
+                    expXml.Contains("idMso=\"TabMail\"") && expXml.Contains("idMso=\"TabCalendar\"") &&
+                    cmpXml.Contains("idMso=\"TabNewMailMessage\"") &&
+                    rdXml.Contains("idMso=\"TabReadMessage\"") &&
+                    aptXml.Contains("idMso=\"TabAppointment\"") && aptXml.Contains("idMso=\"TabRecurringAppointment\"");
+                ctx.Check("Outlook", "All 4 Classic Outlook Ribbon XML surfaces valid with built-in tabs and profile visibility",
+                    hasBuiltInTabs && expXml.Contains("GetBrandProfileVisible") && cmpXml.Contains("GetBrandProfileVisible"),
+                    "Missing expected built-in Outlook tab placements or profile visibility callbacks.",
+                    "TabMail, TabCalendar, TabNewMailMessage, TabReadMessage, TabAppointment, TabRecurringAppointment");
+
+                bool hasPrompts =
+                    File.Exists(Path.Combine(ctx.DisposableInstallDir, "Prompt_Email.txt")) &&
+                    File.Exists(Path.Combine(ctx.DisposableInstallDir, "Prompt_Review_Draft.txt")) &&
+                    File.Exists(Path.Combine(ctx.DisposableInstallDir, "Prompt_Change_Draft.txt")) &&
+                    File.Exists(Path.Combine(ctx.DisposableInstallDir, "Prompt_Approval.txt"));
+                ctx.Check("Outlook", "All 4 editable Prompt_*.txt templates installed alongside Outlook add-in",
+                    hasPrompts,
+                    "One or more Prompt_*.txt files missing from install directory.");
 
                 // 1b. Exercise real OutlookDraftFormatter COM code against Desktop Word's WordEditor engine
                 RunWordEditorDraftFormatterVerification(ctx, addInType, instance);
@@ -207,17 +221,18 @@ namespace OkelyOffice.IntegrationTests
                 int alignAmt = Convert.ToInt32(tbl.Cell(2, 2).Range.ParagraphFormat.Alignment);
                 int alignMix = Convert.ToInt32(tbl.Cell(2, 3).Range.ParagraphFormat.Alignment);
                 int alignVar = Convert.ToInt32(tbl.Cell(2, 4).Range.ParagraphFormat.Alignment);
+                int vAlignAmt = Convert.ToInt32(tbl.Cell(2, 2).VerticalAlignment);
                 string accVal = Convert.ToString(tbl.Cell(2, 1).Range.Text).Replace("\r\a", "").Replace("\a", "");
                 bool linkKept = Convert.ToInt32(doc.Hyperlinks.Count) == 1;
                 float sigSpaceAfter = Convert.ToSingle(doc.Paragraphs[Convert.ToInt32(doc.Paragraphs.Count)].Format.SpaceAfter);
 
-                ctx.Check("Outlook", "WordEditor draft formatter: spacing, hyperlinks, open-edge table, smart numeric alignment, signature untouched, idempotent",
+                ctx.Check("Outlook", "WordEditor draft formatter: spacing, hyperlinks, open-edge table, smart numeric alignment + top valign, signature untouched, idempotent",
                     res1 == "OK" && res2 == "OK" &&
                     paraCountAfter1 == paraCountAfter2 &&
                     outerTop == 0 && outerLeft == 0 && headerRule == 1 && innerRowRule == 1 && innerV == 1 &&
-                    alignAmt == 2 && alignVar == 2 && alignAcc != 2 && alignMix != 2 &&
+                    alignAmt == 2 && alignVar == 2 && alignAcc != 2 && alignMix != 2 && vAlignAmt == 0 &&
                     accVal == "001245" && linkKept && Math.Abs(sigSpaceAfter - 24f) < 0.1f,
-                    $"res=({res1},{res2}), paras=({paraCountAfter1},{paraCountAfter2}), borders=(top:{outerTop},left:{outerLeft},hdr:{headerRule},row:{innerRowRule},v:{innerV}), aligns=(acc:{alignAcc},amt:{alignAmt},mix:{alignMix},var:{alignVar}), acc='{accVal}', links={doc.Hyperlinks.Count}, sigAfter={sigSpaceAfter}");
+                    $"res=({res1},{res2}), paras=({paraCountAfter1},{paraCountAfter2}), borders=(top:{outerTop},left:{outerLeft},hdr:{headerRule},row:{innerRowRule},v:{innerV}), aligns=(acc:{alignAcc},amt:{alignAmt},mix:{alignMix},var:{alignVar},vAmt:{vAlignAmt}), acc='{accVal}', links={doc.Hyperlinks.Count}, sigAfter={sigSpaceAfter}");
             }
             catch (Exception ex)
             {

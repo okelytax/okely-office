@@ -124,6 +124,29 @@ namespace OkelyOffice.Excel
             }
 
             _workbookUsesUnprefixed[GetActiveWorkbookKey()] = useUnprefixed;
+            SaveWorkbookPrefixProperty(wb, useUnprefixed ? string.Empty : "A_");
+        }
+
+        public void InstallWorkbookPaletteColors(bool notify = true)
+        {
+            dynamic wb = GetActiveWorkbookOrWarn();
+            if (wb == null) return;
+            ApplyPaletteSlots(wb);
+            if (notify)
+            {
+                UiPrompts.ShowInfo("Okely Office - Workbook Palette",
+                    "Updated workbook palette slots 10 (Positive) and 11 (Negative) in the active workbook.");
+            }
+        }
+
+        private void ApplyPaletteSlots(dynamic wb)
+        {
+            try
+            {
+                wb.Colors[10] = ColorPalette.ToOleColor(_ctrl.Profile.Palette.GetColor(SwatchKind.Positive));
+                wb.Colors[11] = ColorPalette.ToOleColor(_ctrl.Profile.Palette.GetColor(SwatchKind.Negative));
+            }
+            catch { }
         }
 
         public void LoadFinanceStyles()
@@ -144,6 +167,8 @@ namespace OkelyOffice.Excel
                     return;
                 }
             }
+
+            ApplyPaletteSlots(wb);
 
             foreach (FinanceStyleDefinition def in defs)
             {
@@ -170,8 +195,7 @@ namespace OkelyOffice.Excel
             if (def == null) return;
 
             dynamic wb = rng.Worksheet.Parent;
-            string wbKey = GetActiveWorkbookKey();
-            bool useUnprefixed = _workbookUsesUnprefixed.TryGetValue(wbKey, out bool u) && u;
+            bool useUnprefixed = ResolveWorkbookUsesUnprefixed(wb);
             string targetName = ModelStyleCatalog.GetStyleName(def, useUnprefixed);
 
             if (!WorkbookHasStyle(wb, targetName))
@@ -193,12 +217,16 @@ namespace OkelyOffice.Excel
                 return;
             }
 
-            // Applying the style preserves values, formulas, number formats, alignment, wrapping, and protection
-            // because IncludeNumber=false, IncludeAlignment=false, IncludeProtection=false!
-            foreach (dynamic area in rng.Areas)
-            {
-                area.Style = targetName;
-            }
+            // Re-assert appearance-only flags and apply across both visible and hidden/filtered rows
+            dynamic styleObj = wb.Styles[targetName];
+            styleObj.IncludeNumber = false;
+            styleObj.IncludeAlignment = false;
+            styleObj.IncludeProtection = false;
+            styleObj.IncludeFont = true;
+            styleObj.IncludePatterns = true;
+            styleObj.IncludeBorder = true;
+
+            AssignStyleIncludingHiddenRows(rng, targetName);
         }
 
         public void ToggleProfileQuickStyles(bool enable)
@@ -301,35 +329,158 @@ namespace OkelyOffice.Excel
             }
 
             dynamic wb = rng.Worksheet.Parent;
-            string fontName = "Calibri";
-            double fontSize = 11.0;
-            bool bold = false;
-            bool italic = false;
-            int fontColor = ColorPalette.ToOleColor(Color.Black);
-
-            if (!useFreshExcelDefault && WorkbookHasStyle(wb, "Normal"))
+            if (!useFreshExcelDefault)
             {
-                dynamic normal = wb.Styles["Normal"];
-                fontName = Convert.ToString(normal.Font.Name);
-                fontSize = Convert.ToDouble(normal.Font.Size);
-                bold = Convert.ToBoolean(normal.Font.Bold);
-                italic = Convert.ToBoolean(normal.Font.Italic);
-                fontColor = Convert.ToInt32(normal.Font.Color);
+                if (WorkbookHasStyle(wb, "Normal"))
+                {
+                    dynamic normal = wb.Styles["Normal"];
+                    bool origNum = Convert.ToBoolean(normal.IncludeNumber);
+                    bool origAlign = Convert.ToBoolean(normal.IncludeAlignment);
+                    bool origProt = Convert.ToBoolean(normal.IncludeProtection);
+                    try
+                    {
+                        // Temporarily apply appearance-only from workbook Normal via a reusable appearance style
+                        dynamic local = GetOrAddStyle(wb, "Okely Workbook Normal");
+                        CopyAppearanceOnly(normal, local);
+                        AssignStyleIncludingHiddenRows(rng, local.Name);
+                    }
+                    finally
+                    {
+                        try
+                        {
+                            normal.IncludeNumber = origNum;
+                            normal.IncludeAlignment = origAlign;
+                            normal.IncludeProtection = origProt;
+                        }
+                        catch { }
+                    }
+                }
+                return;
             }
 
-            // Apply ONLY appearance properties (font, fill, borders), strictly preserving number format, alignment, wrapping, protection, values, and formulas!
-            foreach (dynamic area in rng.Areas)
+            // Fresh Excel default: open a temporary single-sheet workbook, copy its clean Normal style
+            // into local "Okely Excel Default" (appearance only), apply it, and close temp workbook without saving.
+            dynamic tempWb = null;
+            bool prevAlerts = true;
+            bool prevUpdating = true;
+            try
             {
-                area.Font.Name = fontName;
-                area.Font.Size = fontSize;
-                area.Font.Bold = bold;
-                area.Font.Italic = italic;
-                area.Font.Underline = -4142; // xlUnderlineStyleNone
-                area.Font.Strikethrough = false;
-                area.Font.Color = fontColor;
-                area.Interior.Pattern = -4142; // xlPatternNone
-                area.Borders.LineStyle = -4142; // xlLineStyleNone
+                prevAlerts = Convert.ToBoolean(_ctrl.App.DisplayAlerts);
+                prevUpdating = Convert.ToBoolean(_ctrl.App.ScreenUpdating);
+                _ctrl.App.DisplayAlerts = false;
+                _ctrl.App.ScreenUpdating = false;
+
+                tempWb = _ctrl.App.Workbooks.Add(-4167); // xlWBATWorksheet
+                dynamic freshNormal = tempWb.Styles["Normal"];
+                wb.Activate();
+                dynamic localDefault = GetOrAddStyle(wb, "Okely Excel Default");
+                CopyAppearanceOnly(freshNormal, localDefault);
+                AssignStyleIncludingHiddenRows(rng, localDefault.Name);
             }
+            catch (Exception ex)
+            {
+                UiPrompts.ShowError("Okely Office - Excel Default Appearance",
+                    "Could not restore fresh Excel default appearance: " + ex.Message);
+            }
+            finally
+            {
+                if (tempWb != null)
+                {
+                    try { tempWb.Close(false); } catch { }
+                    OkelyOffice.ComInterop.ComHelper.SafeRelease(tempWb);
+                }
+                try { wb.Activate(); } catch { }
+                try { _ctrl.App.DisplayAlerts = prevAlerts; } catch { }
+                try { _ctrl.App.ScreenUpdating = prevUpdating; } catch { }
+            }
+        }
+
+        private static void CopyAppearanceOnly(dynamic sourceStyle, dynamic destStyle)
+        {
+            destStyle.IncludeNumber = false;
+            destStyle.IncludeAlignment = false;
+            destStyle.IncludeProtection = false;
+            destStyle.IncludeFont = true;
+            destStyle.IncludePatterns = true;
+            destStyle.IncludeBorder = true;
+
+            destStyle.Font.Name = Convert.ToString(sourceStyle.Font.Name);
+            destStyle.Font.Size = Convert.ToDouble(sourceStyle.Font.Size);
+            destStyle.Font.Bold = Convert.ToBoolean(sourceStyle.Font.Bold);
+            destStyle.Font.Italic = Convert.ToBoolean(sourceStyle.Font.Italic);
+            destStyle.Font.Color = Convert.ToInt32(sourceStyle.Font.Color);
+            destStyle.Font.Underline = Convert.ToInt32(sourceStyle.Font.Underline);
+            destStyle.Font.Strikethrough = false;
+            destStyle.Font.Subscript = false;
+            destStyle.Font.Superscript = false;
+            try { destStyle.Font.TintAndShade = 0; } catch { }
+            destStyle.Interior.Pattern = -4142; // xlPatternNone
+            destStyle.Borders.LineStyle = -4142; // xlLineStyleNone
+        }
+
+        private static void AssignStyleIncludingHiddenRows(dynamic targetRange, string styleName)
+        {
+            // Bulk assign first, then patch contiguous hidden row runs (AutoFilter skips hidden rows on bulk assign)
+            targetRange.Style = styleName;
+            foreach (dynamic area in targetRange.Areas)
+            {
+                try
+                {
+                    long totalCells = Convert.ToInt64(area.CountLarge);
+                    if (totalCells <= 1) continue;
+                    dynamic visible = null;
+                    try { visible = area.SpecialCells(12); } catch { } // xlCellTypeVisible = 12
+                    if (visible != null && Convert.ToInt64(visible.CountLarge) >= totalCells) continue;
+
+                    int rowCount = Convert.ToInt32(area.Rows.Count);
+                    int colCount = Convert.ToInt32(area.Columns.Count);
+                    dynamic ws = area.Worksheet;
+                    int runStart = 0;
+                    for (int r = 1; r <= rowCount; r++)
+                    {
+                        bool hidden = Convert.ToBoolean(area.Rows[r].EntireRow.Hidden);
+                        if (hidden)
+                        {
+                            if (runStart == 0) runStart = r;
+                        }
+                        else if (runStart > 0)
+                        {
+                            ws.Range[area.Cells[runStart, 1], area.Cells[r - 1, colCount]].Style = styleName;
+                            runStart = 0;
+                        }
+                    }
+                    if (runStart > 0)
+                    {
+                        ws.Range[area.Cells[runStart, 1], area.Cells[rowCount, colCount]].Style = styleName;
+                    }
+                }
+                catch { }
+            }
+        }
+
+        private static void SaveWorkbookPrefixProperty(dynamic wb, string prefix)
+        {
+            try
+            {
+                try { wb.CustomDocumentProperties["OkelyModelStylePrefix"].Delete(); } catch { }
+                wb.CustomDocumentProperties.Add("OkelyModelStylePrefix", false, 4, prefix); // msoPropertyTypeString = 4
+            }
+            catch { }
+        }
+
+        private bool ResolveWorkbookUsesUnprefixed(dynamic wb)
+        {
+            try
+            {
+                string prop = Convert.ToString(wb.CustomDocumentProperties["OkelyModelStylePrefix"].Value);
+                if (prop != null)
+                {
+                    return !string.Equals(prop, "A_", StringComparison.OrdinalIgnoreCase);
+                }
+            }
+            catch { }
+            string wbKey = GetActiveWorkbookKey();
+            return _workbookUsesUnprefixed.TryGetValue(wbKey, out bool u) && u;
         }
 
         private static void ApplyStyleBorders(dynamic style, ModelStyleDefinition def)

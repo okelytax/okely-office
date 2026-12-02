@@ -2,14 +2,46 @@
 <customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="OnRibbonLoad">
   <ribbon>
     <tabs>
-      <tab id="okelyOlExplorerTab" label="Okely Office">
-        <!-- Inline Reply Formatting (operates strictly on Explorer.ActiveInlineResponseWordEditor) -->
+      <!-- Built-in Mail Home tab -->
+      <tab idMso="TabMail">
+        <group id="grpMailHomePrompts" label="Okely Prompts">
+          <button id="btnMailHomeApproval" label="Approval" imageMso="MailForward" onAction="OnExportAction" tag="Approval" screentip="Approval draft" supertip="Prepare a separate unsent approval draft with proposed To/Cc in the body. Works on unsent drafts and received/sent mail. Nothing is sent automatically." />
+          <button id="btnMailHomeRespond" label="Respond" imageMso="Reply" onAction="OnExportAction" tag="Respond" screentip="Respond prompt export" supertip="Export one Unicode .msg containing the editable response task brief, untrusted-source boundary, and embedded attachments." />
+          <button id="btnMailHomeReview" label="Review draft" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="ReviewDraft" supertip="Export one Unicode .msg containing the editable draft-review brief and embedded attachments." />
+          <button id="btnMailHomeChange" label="Change draft" imageMso="ReviewRejectChange" onAction="OnExportAction" tag="ChangeDraft" supertip="Export one Unicode .msg containing the editable draft-revision brief and embedded attachments." />
+        </group>
+        <group id="grpMailHomeSave" label="Okely Save Email">
+          <button id="btnMailHomeSaveEmail" label="Save Email" size="large" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" supertip="Save selected emails as Unicode .msg files with all attachments embedded." />
+          <button id="btnMailHomeSaveSubject" label="Subject" size="large" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmailSubject" supertip="Prompt for a readable filename subject before saving each email as Unicode .msg (original subject unchanged)." />
+          <button id="btnMailHomeSaveFolder" label="Save Folder" imageMso="FileOpen" onAction="OnExportAction" tag="SaveFolder" getSupertip="GetSaveFolderSupertip" />
+        </group>
+        <group id="grpMailHomeCopy" label="Okely Copy Details">
+          <button id="btnMailHomeItemTime" getLabel="GetItemTimeButtonLabel" imageMso="TimeInsert" onAction="OnCopyDetailAction" tag="ItemTime" supertip="Copy exact sent/received event time (both Perth and GMT) from the single selected item." />
+          <button id="btnMailHomePersonDay" getLabel="GetPersonDayButtonLabel" imageMso="ContactPictureMenu" onAction="OnCopyDetailAction" tag="PersonDay" supertip="Copy sender/organiser with weekday and period (appends GMT when Zulu is enabled)." />
+          <button id="btnMailHomePersonTime" getLabel="GetPersonTimeButtonLabel" imageMso="AppointmentColorDialog" onAction="OnCopyDetailAction" tag="PersonTime" supertip="Copy sender/organiser with exact date and time (appends GMT when Zulu is enabled)." />
+          <checkBox id="chkMailHomeZulu" label="Zulu time (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" />
+        </group>
+      </tab>
+
+      <!-- Built-in Calendar Home tab -->
+      <tab idMso="TabCalendar">
+        <group id="grpCalCopyDetails" label="Okely Copy Details">
+          <button id="btnCalMeetingTime" label="Meeting time" imageMso="TimeInsert" onAction="OnCopyDetailAction" tag="ItemTime" supertip="Copy meeting start time (both Perth and GMT) or labelled all-day date." />
+          <button id="btnCalOrgDay" label="Organiser + day" imageMso="ContactPictureMenu" onAction="OnCopyDetailAction" tag="PersonDay" supertip="Copy organiser with meeting weekday and period." />
+          <button id="btnCalOrgTime" label="Organiser + time" imageMso="AppointmentColorDialog" onAction="OnCopyDetailAction" tag="PersonTime" supertip="Copy organiser with exact meeting date and time." />
+          <checkBox id="tglCalZulu" label="Zulu time (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" />
+        </group>
+      </tab>
+
+      <!-- Dedicated Okely Office Explorer tab -->
+      <tab id="okelyOlExplorerTab" label="Okely Office" keytip="OO" insertAfterMso="TabMail">
+        <!-- Inline Reply Formatting -->
         <group id="grpExpInlineFmt" label="Inline Reply Formatting">
-          <button id="btnExpPasteFmt" label="Paste &amp; Format" size="large" imageMso="Paste" onAction="OnDraftAction" tag="PasteFormat" />
-          <button id="btnExpFormatSel" label="Format Selection" size="large" imageMso="FormatPainter" onAction="OnDraftAction" tag="FormatSelection" />
-          <button id="btnExpSpacing0" label="Spacing 0" onAction="OnEditorAction" tag="Spacing0" />
-          <button id="btnExpIndent0" label="Indent 0" onAction="OnEditorAction" tag="Indent0" />
-          <menu id="mnuExpTableMargin" label="Table &amp; Padding">
+          <button id="btnExpPasteFmt" label="Paste &amp; Format" size="large" imageMso="Paste" onAction="OnDraftAction" tag="PasteFormat" getEnabled="GetInlineEditorEnabled" supertip="Paste onto a blank body line in the active inline reply and format text and tables." />
+          <button id="btnExpFormatSel" label="Format Selection" size="large" imageMso="FormatPainter" onAction="OnDraftAction" tag="FormatSelection" getEnabled="GetInlineEditorEnabled" supertip="Format selected inline-reply text or the table at the cursor." />
+          <button id="btnExpSpacing0" label="Spacing 0" imageMso="LineSpacingGallery" onAction="OnEditorAction" tag="Spacing0" getEnabled="GetInlineEditorEnabled" />
+          <button id="btnExpIndent0" label="Indent 0" imageMso="IndentDecreaseWord" onAction="OnEditorAction" tag="Indent0" getEnabled="GetInlineEditorEnabled" />
+          <menu id="mnuExpTableMargin" label="Table &amp; Padding" imageMso="TableCellMarginsGallery" getEnabled="GetInlineEditorEnabled">
             <button id="btnExpAll0" label="All 0" onAction="OnMarginAction" tag="All0" />
             <button id="btnExpAll001" label="All 0.01" onAction="OnMarginAction" tag="All001" />
             <button id="btnExpSetMargin" label="Set" onAction="OnMarginAction" tag="Set" />
@@ -22,64 +54,60 @@
             <button id="btnExpCleanTable" label="Clean Table" onAction="OnEditorAction" tag="CleanTable" />
             <button id="btnExpCopyTable" label="Copy Table" onAction="OnEditorAction" tag="CopyTable" />
             <button id="btnExpPasteTable" label="Paste Table" onAction="OnEditorAction" tag="PasteTable" />
+            <menuSeparator id="sepExpAlign" />
             <button id="btnExpTopLeft" label="Top Left" onAction="OnAlignAction" tag="TopLeft" />
             <button id="btnExpCentre" label="Centre" onAction="OnAlignAction" tag="Centre" />
             <button id="btnExpTopRight" label="Top Right" onAction="OnAlignAction" tag="TopRight" />
           </menu>
-          <toggleButton id="btnExpColorText" label="Text" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" />
-          <toggleButton id="btnExpColorFill" label="Fill" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" />
-          <menu id="mnuExpSwatches" label="Colours">
-            <button id="btnExpPrimary" label="Primary" onAction="OnSwatchAction" tag="Primary" />
-            <button id="btnExpAccent" label="Accent" onAction="OnSwatchAction" tag="Accent" />
-            <button id="btnExpHighlight" label="Highlight" onAction="OnSwatchAction" tag="Highlight" />
-            <button id="btnExpDarkAccent" label="Dark accent" onAction="OnSwatchAction" tag="DarkAccent" />
-            <button id="btnExpLightAccent" label="Light accent" onAction="OnSwatchAction" tag="LightAccent" />
-            <button id="btnExpBrightAccent" label="Bright accent" onAction="OnSwatchAction" tag="BrightAccent" />
-            <button id="btnExpPositive" label="Positive" onAction="OnSwatchAction" tag="Positive" />
-            <button id="btnExpNegative" label="Negative" onAction="OnSwatchAction" tag="Negative" />
-            <button id="btnExpInk" label="Ink" onAction="OnSwatchAction" tag="Ink" />
+        </group>
+
+        <!-- Brand Colours for Inline Reply (hidden until valid profile installed) -->
+        <group id="grpExpColors" getLabel="GetProfileGroupLabel" getVisible="GetBrandProfileVisible">
+          <checkBox id="btnExpColorText" label="Text" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" />
+          <checkBox id="btnExpColorFill" label="Fill" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" />
+          <menu id="mnuExpSwatches" label="Swatches" imageMso="ShapeFillColorPicker" getEnabled="GetInlineEditorEnabled">
+            <button id="btnExpPrimary" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Primary" />
+            <button id="btnExpAccent" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Accent" />
+            <button id="btnExpHighlight" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Highlight" />
+            <button id="btnExpDarkAccent" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="DarkAccent" />
+            <button id="btnExpLightAccent" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="LightAccent" />
+            <button id="btnExpBrightAccent" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="BrightAccent" />
+            <button id="btnExpPositive" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Positive" />
+            <button id="btnExpNegative" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Negative" />
+            <button id="btnExpInk" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Ink" />
           </menu>
         </group>
 
         <!-- Prompts and Approval -->
         <group id="grpExpPrompts" label="Prompts &amp; Approval">
-          <button id="btnExpApproval" label="Approval" onAction="OnExportAction" tag="Approval" />
-          <button id="btnExpRespond" label="Respond" onAction="OnExportAction" tag="Respond" />
-          <button id="btnExpReviewDraft" label="Review draft" onAction="OnExportAction" tag="ReviewDraft" />
-          <button id="btnExpChangeDraft" label="Change draft" onAction="OnExportAction" tag="ChangeDraft" />
+          <button id="btnExpApproval" label="Approval" imageMso="MailForward" onAction="OnExportAction" tag="Approval" />
+          <button id="btnExpRespond" label="Respond" imageMso="Reply" onAction="OnExportAction" tag="Respond" />
+          <button id="btnExpReviewDraft" label="Review draft" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="ReviewDraft" />
+          <button id="btnExpChangeDraft" label="Change draft" imageMso="ReviewRejectChange" onAction="OnExportAction" tag="ChangeDraft" />
+          <checkBox id="chkExpBccGuard" label="Bcc 'donotsend'" getPressed="GetApprovalBccGuardPressed" onAction="OnApprovalBccGuardToggle" supertip="Optional safety guard: populate Bcc with 'donotsend' on Approval drafts so they cannot be accidentally dispatched." />
         </group>
 
         <!-- Save Email -->
         <group id="grpExpSave" label="Save Email">
           <button id="btnExpSaveEmail" label="Save Email" size="large" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" />
-          <button id="btnExpSaveSubject" label="Subject" onAction="OnExportAction" tag="SaveEmailSubject" />
-          <button id="btnExpSaveFolder" label="Save Folder" onAction="OnExportAction" tag="SaveFolder" />
+          <button id="btnExpSaveSubject" label="Subject" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmailSubject" />
+          <button id="btnExpSaveFolder" label="Save Folder" imageMso="FileOpen" onAction="OnExportAction" tag="SaveFolder" getSupertip="GetSaveFolderSupertip" />
         </group>
 
-        <!-- Copy Details (Mail or Calendar based on current Explorer folder) -->
+        <!-- Copy Details -->
         <group id="grpExpCopyDetails" label="Copy Details">
-          <button id="btnExpItemTime" getLabel="GetItemTimeButtonLabel" onAction="OnCopyDetailAction" tag="ItemTime" />
-          <button id="btnExpPersonDay" getLabel="GetPersonDayButtonLabel" onAction="OnCopyDetailAction" tag="PersonDay" />
-          <button id="btnExpPersonTime" getLabel="GetPersonTimeButtonLabel" onAction="OnCopyDetailAction" tag="PersonTime" />
+          <button id="btnExpItemTime" getLabel="GetItemTimeButtonLabel" imageMso="TimeInsert" onAction="OnCopyDetailAction" tag="ItemTime" />
+          <button id="btnExpPersonDay" getLabel="GetPersonDayButtonLabel" imageMso="ContactPictureMenu" onAction="OnCopyDetailAction" tag="PersonDay" />
+          <button id="btnExpPersonTime" getLabel="GetPersonTimeButtonLabel" imageMso="AppointmentColorDialog" onAction="OnCopyDetailAction" tag="PersonTime" />
         </group>
 
         <!-- Current Time and About -->
         <group id="grpExpTime" label="Current Time &amp; About">
-          <button id="btnExpDate" label="Date" onAction="OnTimeAction" tag="Date" />
-          <button id="btnExpTime" getLabel="GetTimeButtonLabel" onAction="OnTimeAction" tag="Time" />
-          <button id="btnExpUtcFixed" label="UTC (fixed)" onAction="OnTimeAction" tag="UtcFixed" />
-          <toggleButton id="tglExpZulu" label="Zulu time (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" />
-          <button id="btnExpBuildInfo" label="Build info" onAction="OnTimeAction" tag="BuildInfo" />
-        </group>
-      </tab>
-
-      <!-- Calendar Home placement: three item-copy commands + synced UTC toggle -->
-      <tab idMso="TabCalendar">
-        <group id="grpCalCopyDetails" label="Okely Copy Details">
-          <button id="btnCalMeetingTime" label="Meeting time" onAction="OnCopyDetailAction" tag="ItemTime" />
-          <button id="btnCalOrgDay" label="Organiser + day" onAction="OnCopyDetailAction" tag="PersonDay" />
-          <button id="btnCalOrgTime" label="Organiser + time" onAction="OnCopyDetailAction" tag="PersonTime" />
-          <toggleButton id="tglCalZulu" label="Zulu time (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" />
+          <button id="btnExpDate" label="Date" imageMso="DateAndTimeInsert" onAction="OnTimeAction" tag="Date" />
+          <button id="btnExpTime" getLabel="GetTimeButtonLabel" imageMso="TimeInsert" onAction="OnTimeAction" tag="Time" />
+          <button id="btnExpUtcFixed" label="UTC (fixed)" imageMso="TimeInsert" onAction="OnTimeAction" tag="UtcFixed" />
+          <checkBox id="tglExpZulu" label="Zulu time (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" />
+          <button id="btnExpBuildInfo" label="Build info" imageMso="Info" onAction="OnTimeAction" tag="BuildInfo" />
         </group>
       </tab>
     </tabs>

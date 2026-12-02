@@ -51,7 +51,7 @@ namespace OkelyOffice.Core.Outlook
     public static class DraftParagraphAnalyzer
     {
         private static readonly Regex SignOffRegex = new Regex(
-            @"^(?:(?:kind|best|warm|many|with)\s+)?(?:regards|thanks|thank\s+you|cheers|sincerely|yours\s+(?:sincerely|faithfully|truly)|best\s+wishes|all\s+the\s+best|best|rgds|thx)\s*[,!\.]*$",
+            @"^(?:(?:kind|best|warm|many|with)\s+)?(?:regards|thanks(?:\s+again)?|thank\s+you|cheers|sincerely|yours\s+(?:sincerely|faithfully|truly)|best\s+wishes|all\s+the\s+best|best|rgds|thx)\s*[,!\.]*$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         public static bool IsSignOffLine(string text)

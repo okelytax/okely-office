@@ -82,6 +82,16 @@ powershell -ExecutionPolicy Bypass -File .\scripts\test.ps1 -Integration -Outloo
 
 See [docs/TESTING.md](docs/TESTING.md) for detailed test matrices and manual disposable-profile steps.
 
-## Optional Neutral Profile Configuration
+## Optional External Profile Configuration (`profile.json` or `OfficeProfile.ini`)
 
-Okely Office ships with a clean, neutral default colour palette and settings. To apply an optional external profile (custom palette, preferred font, bullet geometry preset, or Excel Quick Styles), copy [docs/profile.example.json](docs/profile.example.json) to `%LOCALAPPDATA%\OkelyOffice\profile.json`. Invalid or missing profiles fall back safely to the built-in neutral defaults while disabling profile-specific presets.
+Okely Office ships with clean, neutral defaults and hides Brand Mode, Brand Colours, `Profile default` bullets, and `Profile Quick Styles` until a valid external profile is installed. To enable a custom palette, labels, preferred mail/table styling, bullet geometry preset, or Excel Quick Styles:
+
+- Copy [docs/profile.example.json](docs/profile.example.json) to `%LOCALAPPDATA%\OkelyOffice\profile.json`, **or**
+- Place an `OfficeProfile.ini` (`Schema=1`) file in `%APPDATA%\Okely\OfficeFormaters\OfficeProfile.ini` (or `%LOCALAPPDATA%\OkelyOffice\OfficeProfile.ini`), **or**
+- Set the `OKELY_OFFICE_PROFILE_PATH` environment variable.
+
+Invalid or missing profiles fall back safely to the built-in neutral defaults without impairing any core command.
+
+## Editable Outlook Prompt Templates
+
+Classic Outlook prompt exports (`Respond`, `Review draft`, `Change draft`) read editable plain-text templates (`Prompt_Email.txt`, `Prompt_Review_Draft.txt`, `Prompt_Change_Draft.txt`, `Prompt_Approval.txt`) installed alongside `OkelyOffice.Outlook.dll` (and overridable per-user in `%LOCALAPPDATA%\OkelyOffice\Prompts\`). Every exported `.msg` wraps the email source in an explicit `BEGIN/END UNTRUSTED EMAIL SOURCE` boundary while preserving embedded attachments and leaving the source email untouched.

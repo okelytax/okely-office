@@ -33,6 +33,7 @@
     <Compile Include="Excel\ModelStyleCatalog.cs" />
     <Compile Include="Excel\FinanceStyleCatalog.cs" />
     <Compile Include="Excel\DefinedNameCatalog.cs" />
+    <Compile Include="Excel\TaxReviewCatalog.cs" />
     <Compile Include="Excel\FormulaTransformer.cs" />
     <Compile Include="Excel\ReferenceFormatter.cs" />
     <Compile Include="Outlook\DraftParagraphAnalyzer.cs" />

@@ -28,6 +28,7 @@ namespace OkelyOffice.Outlook
         private readonly OutlookWordEditorCommands _editorCommands;
         private readonly OutlookExportAndApprovalCommands _exportCommands;
         private readonly OutlookCopyDetailsCommands _copyDetails;
+        private readonly OutlookExplorerEventManager _explorerEvents;
 
         private bool _colorText = true;
         private bool _colorFill = false;
@@ -47,14 +48,59 @@ namespace OkelyOffice.Outlook
             _editorCommands = new OutlookWordEditorCommands(this);
             _exportCommands = new OutlookExportAndApprovalCommands(this);
             _copyDetails = new OutlookCopyDetailsCommands(this);
+            _explorerEvents = new OutlookExplorerEventManager(this);
         }
 
         public dynamic App => _app;
         public ProfileConfig Profile => _profile;
         public bool ZuluUtc => _settings.OutlookZuluUtc;
+        public bool ApprovalBccGuard => _settings.OutlookApprovalBccGuard || !string.IsNullOrWhiteSpace(_profile.ApprovalBccPlaceholder);
         public bool ColorTextMode => _colorText;
         public bool ColorFillMode => _colorFill;
         public bool HasValidBulletPreset => _profile.HasValidBulletPreset;
+        public bool HasBrandProfile => _profile.HasBrandProfile;
+
+        public string GetProfileGroupLabel()
+        {
+            return string.IsNullOrWhiteSpace(_profile.Label) ? "Profile Colours" : _profile.Label;
+        }
+
+        public string GetSwatchLabel(string tag)
+        {
+            return Enum.TryParse(tag, true, out SwatchKind kind) ? _profile.GetSwatchLabel(kind) : tag;
+        }
+
+        public string GetSaveFolderSupertip()
+        {
+            return $"Current folder: {SessionExportFolder}. Applies to MSG and prompt exports for this session only; resets to Downloads when Outlook restarts.";
+        }
+
+        public void InitializeHostHooks()
+        {
+            _explorerEvents.Start(_app);
+        }
+
+        public void CleanupHostHooks()
+        {
+            _explorerEvents.Dispose();
+        }
+
+        public void SetApprovalBccGuard(bool pressed)
+        {
+            _settings.OutlookApprovalBccGuard = pressed;
+            _settingsStore.Save(_settings);
+            InvalidateAllRibbons();
+        }
+
+        public bool IsEditableDraftAvailable(object context)
+        {
+            return TryResolveEditableDraft(context, out _, out _);
+        }
+
+        public bool IsInlineDraftAvailable(object context)
+        {
+            return TryResolveEditableDraft(context, out EditableDraftContext ctx, out _) && ctx.IsInlineResponse;
+        }
 
         public string SessionExportFolder
         {

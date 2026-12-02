@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.IO;
+using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
 using OkelyOffice.ComInterop;
 using OkelyOffice.ComInterop.Dialogs;
 using OkelyOffice.Core;
@@ -11,14 +14,22 @@ namespace OkelyOffice.Outlook
 {
     /// <summary>
     /// Implements Prompts &amp; Approval (Approval, Respond, Review draft, Change draft)
-    /// and Save Email (Save Email, Subject, Save Folder) with Unicode .msg export,
-    /// regular + inline attachment preservation, collision-safe filenames, and zero live-item mutations.
+    /// and Save Email (Save Email, Subject, Save Folder) using detached .oft/.msg snapshots,
+    /// editable external Prompt_*.txt templates, untrusted-source boundaries, attachment parity checks,
+    /// idempotent Approval markers, and zero live-item mutations or auto-sending.
     /// </summary>
     internal sealed class OutlookExportAndApprovalCommands
     {
-        private const string PrAttachContentId = "http://schemas.microsoft.com/mapi/proptag/0x3712001F";
-        private const string PrAttachHidden = "http://schemas.microsoft.com/mapi/proptag/0x7FFE000B";
+        private const int OlTemplate = 2;
         private const int OlMsgUnicode = 9;
+        private const int OlFolderDrafts = 16;
+        private const int OlTo = 1;
+        private const int OlCC = 2;
+        private const int OlBCC = 3;
+        private const int OlFormatPlain = 1;
+        private const int OlFormatHtml = 2;
+        private const int OlFormatRichText = 3;
+        private const int OlUserPropertyYesNo = 6;
 
         private readonly OutlookController _ctrl;
 
@@ -63,68 +74,231 @@ namespace OkelyOffice.Outlook
             SaveFolderChoice choice = UiPrompts.PromptSaveFolder(_ctrl.SessionExportFolder, defaultDownloads);
             if (choice == null || choice.Cancelled) return;
             _ctrl.SessionExportFolder = choice.ResetToDownloads ? defaultDownloads : choice.SelectedFolder;
+            _ctrl.InvalidateAllRibbons();
         }
 
-        // ---- Approval (creates separate UNSENT draft with blank To/Cc/Bcc and copied attachments) ----
+        // ---- Approval (supports BOTH unsent draft via .oft snapshot AND sent/received mail via Forward) ----
 
         private void RunApprovalDraft(object context)
         {
-            if (!TryResolveSingleMail(context, preferInlineDraft: true, out dynamic sourceDraft, out string err))
+            if (!TryResolveSingleMail(context, preferInlineDraft: true, out dynamic source, out dynamic sourceWordEditor, out string err))
             {
                 UiPrompts.ShowWarning("Okely Office - Approval", err);
                 return;
             }
-            if (OutlookController.IsItemSent((object)sourceDraft))
-            {
-                UiPrompts.ShowWarning("Okely Office - Approval", "Approval requires an unsent working draft.");
-                return;
-            }
 
+            dynamic target = null;
+            dynamic targetInspector = null;
+            dynamic targetDoc = null;
+            bool completed = false;
             try
             {
-                string intendedTo = Convert.ToString(sourceDraft.To) ?? string.Empty;
-                string intendedCc = Convert.ToString(sourceDraft.CC) ?? string.Empty;
-                string intendedBcc = Convert.ToString(sourceDraft.BCC) ?? string.Empty;
-                string proposedSubj = Convert.ToString(sourceDraft.Subject) ?? string.Empty;
-                string sourceHtml = ExtractBodyHtml(sourceDraft);
+                bool isSentMail = OutlookController.IsItemSent((object)source);
+                string currentText = string.Empty;
+                if (!isSentMail)
+                {
+                    currentText = ReadLiveText(source, sourceWordEditor);
+                    if (IsAlreadyPreparedApproval(source, currentText))
+                    {
+                        UiPrompts.ShowInfo("Okely Office - Approval", "This draft has already been prepared for approval.");
+                        return;
+                    }
+                }
 
-                // Create a brand new, separate UNSENT mail item with BLANK recipient headers!
-                dynamic approval = _ctrl.App.CreateItem(0); // olMailItem = 0
-                approval.To = string.Empty;
-                approval.CC = string.Empty;
-                approval.BCC = string.Empty;
-                approval.Subject = string.IsNullOrWhiteSpace(proposedSubj)
-                    ? "Approval Request"
-                    : "Approval Request: " + proposedSubj;
-                approval.BodyFormat = 2; // olFormatHTML
+                string proposedTo = GetRecipientDisplayList(source, OlTo);
+                string proposedCc = GetRecipientDisplayList(source, OlCC);
+                if (isSentMail)
+                {
+                    // For a sent/received email, propose replying to its sender with original To+Cc in Cc
+                    var ccParts = new List<string>();
+                    if (!string.IsNullOrWhiteSpace(proposedTo)) ccParts.Add(proposedTo);
+                    if (!string.IsNullOrWhiteSpace(proposedCc)) ccParts.Add(proposedCc);
+                    proposedCc = string.Join("; ", ccParts);
+                    proposedTo = FormatDisplayAddress(
+                        SafeGetString(() => Convert.ToString(source.SenderName)),
+                        OutlookCopyDetailsCommands.ResolveSenderSmtpAddress(source));
+                }
 
-                string headerHtml = PromptTemplates.BuildApprovalHeaderHtml(intendedTo, intendedCc, intendedBcc, proposedSubj);
-                approval.HTMLBody = PrependHtmlIntoBody(sourceHtml, headerHtml);
+                int expectedAttachments = SafeGetInt(() => Convert.ToInt32(source.Attachments.Count));
 
-                // Copy both regular and inline attachments cleanly via temp staging directory (deleted immediately)
-                int copiedCount;
-                string attachWarning;
-                CopyAttachments(sourceDraft, approval, out copiedCount, out attachWarning);
+                // Create detached copy (Forward for sent mail; OFT snapshot for unsent draft so original draft is never modified)
+                target = isSentMail
+                    ? source.Forward()
+                    : CreateDetachedDraftCopyViaOft(source);
 
-                // Leave unsent under the user's control!
-                approval.Display(false);
+                // Clear all live recipients before displaying Inspector
+                ClearAllRecipients(target);
 
-                string note = $"Created separate unsent approval draft with blank To/Cc/Bcc ({copiedCount} attachment(s) copied). Original draft was left unchanged.";
-                if (!string.IsNullOrEmpty(attachWarning)) note += Environment.NewLine + attachWarning;
-                UiPrompts.ShowInfo("Okely Office - Approval Draft Ready", note);
+                // Optional Bcc safety placeholder (blank in default neutral base; "donotsend" or profile value when enabled)
+                if (_ctrl.ApprovalBccGuard)
+                {
+                    string guardAddr = !string.IsNullOrWhiteSpace(_ctrl.Profile.ApprovalBccPlaceholder)
+                        ? _ctrl.Profile.ApprovalBccPlaceholder.Trim()
+                        : PromptTemplates.DefaultBccGuardValue;
+                    dynamic placeholder = target.Recipients.Add(guardAddr);
+                    placeholder.Type = OlBCC;
+                    ComHelper.SafeRelease(placeholder);
+                }
+
+                target.Subject = PromptTemplates.FormatApprovalSubject(SafeGetString(() => Convert.ToString(source.Subject)));
+
+                // Capture snapshot body BEFORE Display(false) so Outlook cannot inject a duplicate default signature
+                int bodyFormat = OutlookController.GetMailBodyFormat((object)target);
+                string snapHtmlOrText = null;
+                byte[] snapRtf = null;
+                if (!isSentMail)
+                {
+                    if (bodyFormat == OlFormatHtml) snapHtmlOrText = SafeGetString(() => Convert.ToString(target.HTMLBody));
+                    else if (bodyFormat == OlFormatRichText) { try { snapRtf = target.RTFBody as byte[]; } catch { } }
+                    else snapHtmlOrText = SafeGetString(() => Convert.ToString(target.Body));
+                }
+
+                target.Display(false);
+
+                if (!isSentMail)
+                {
+                    if (bodyFormat == OlFormatHtml && snapHtmlOrText != null) target.HTMLBody = snapHtmlOrText;
+                    else if (snapRtf != null) target.RTFBody = snapRtf;
+                    else if (snapHtmlOrText != null) target.Body = snapHtmlOrText;
+                }
+
+                targetInspector = target.GetInspector;
+                try { targetDoc = targetInspector.WordEditor; } catch { }
+
+                if (!isSentMail)
+                {
+                    int actualAttachments = SafeGetInt(() => Convert.ToInt32(target.Attachments.Count));
+                    if (actualAttachments != expectedAttachments)
+                    {
+                        throw new InvalidOperationException("The detached draft copy did not preserve all attachments. Save the source draft and retry.");
+                    }
+                    if (targetDoc != null)
+                    {
+                        string copiedText = SafeGetString(() => Convert.ToString(targetDoc.Content.Text));
+                        if (!string.Equals(NormaliseLineEndings(currentText), NormaliseLineEndings(copiedText), StringComparison.Ordinal))
+                        {
+                            throw new InvalidOperationException("The detached draft copy did not match the latest editor text. Save the source draft and retry.");
+                        }
+                    }
+                }
+
+                string greeting = _ctrl.Profile.ApprovalGreeting;
+                string headingText = PromptTemplates.BuildApprovalHeadingText(greeting, proposedTo, proposedCc, isSentMail);
+
+                if (targetDoc != null)
+                {
+                    dynamic ins = targetDoc.Range(0, 0);
+                    ins.InsertBefore(headingText);
+
+                    if (bodyFormat != OlFormatPlain)
+                    {
+                        int introLen = PromptTemplates.GetApprovalIntroLength(greeting);
+                        int headingEnd = Math.Max(introLen, headingText.Length - (isSentMail ? 4 : 2));
+                        dynamic headingRange = targetDoc.Range(introLen, headingEnd);
+                        Color accent = ColorPalette.TryParseHex(_ctrl.Profile.ApprovalColourHex, out Color ac)
+                            ? ac
+                            : _ctrl.Profile.Palette.GetColor(SwatchKind.Primary);
+                        headingRange.Font.Color = ColorPalette.ToOleColor(accent);
+                        headingRange.Font.Bold = -1; // msoTrue / wdToggle bold
+                        headingRange.ParagraphFormat.SpaceBefore = 0f;
+                        headingRange.ParagraphFormat.SpaceAfter = 0f;
+                        ComHelper.SafeRelease(headingRange);
+                    }
+
+                    dynamic caret = targetDoc.Range(headingText.Length, headingText.Length);
+                    caret.Select();
+                    ComHelper.SafeRelease(caret);
+                    ComHelper.SafeRelease(ins);
+                }
+                else if (bodyFormat == OlFormatHtml)
+                {
+                    string headerHtml = PromptTemplates.BuildApprovalHeaderHtml(proposedTo, proposedCc, string.Empty, SafeGetString(() => Convert.ToString(source.Subject)));
+                    target.HTMLBody = InjectHtmlIntoBody(SafeGetString(() => Convert.ToString(target.HTMLBody)), headerHtml, string.Empty);
+                }
+                else
+                {
+                    target.Body = headingText + SafeGetString(() => Convert.ToString(target.Body));
+                }
+
+                // Stamp idempotency UserProperty and save the separate unsent approval draft (NEVER send!)
+                try
+                {
+                    dynamic props = target.UserProperties;
+                    dynamic marker = props.Add(PromptTemplates.ApprovalMarkerProperty, OlUserPropertyYesNo, false, Type.Missing);
+                    marker.Value = true;
+                    ComHelper.SafeRelease(marker);
+                    ComHelper.SafeRelease(props);
+                }
+                catch { }
+
+                target.Save();
+                completed = true;
             }
             catch (Exception ex)
             {
                 UiPrompts.ShowError("Okely Office - Approval", "Could not prepare approval draft: " + ex.Message);
             }
+            finally
+            {
+                ComHelper.SafeRelease(targetDoc);
+                if (target != null && !completed)
+                {
+                    try { target.Close(1); } catch { } // olDiscard = 1
+                }
+                ComHelper.SafeRelease(targetInspector);
+                ComHelper.SafeRelease(target);
+            }
         }
 
-        // ---- Prompt Exports (Respond, Review draft, Change draft -> ONE Unicode .msg with brief + attachments) ----
+        private dynamic CreateDetachedDraftCopyViaOft(dynamic source)
+        {
+            string tempDir = Path.Combine(SettingsStore.GetDefaultDataDirectory(), "Temp", "Approval_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            string oftPath = Path.Combine(tempDir, "draft.oft");
+            dynamic session = null;
+            dynamic draftsFolder = null;
+            try
+            {
+                source.SaveAs(oftPath, OlTemplate);
+                session = _ctrl.App.Session;
+                draftsFolder = session.GetDefaultFolder(OlFolderDrafts);
+                return _ctrl.App.CreateItemFromTemplate(oftPath, draftsFolder);
+            }
+            finally
+            {
+                ComHelper.SafeRelease(draftsFolder);
+                ComHelper.SafeRelease(session);
+                try { if (File.Exists(oftPath)) File.Delete(oftPath); } catch { }
+                try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        private bool IsAlreadyPreparedApproval(dynamic mail, string currentText)
+        {
+            try
+            {
+                dynamic props = mail.UserProperties;
+                dynamic marker = props.Find(PromptTemplates.ApprovalMarkerProperty, true);
+                if (marker != null && Convert.ToBoolean(marker.Value))
+                {
+                    ComHelper.SafeRelease(marker);
+                    ComHelper.SafeRelease(props);
+                    return true;
+                }
+                ComHelper.SafeRelease(marker);
+                ComHelper.SafeRelease(props);
+            }
+            catch { }
+
+            return PromptTemplates.IsAlreadyPreparedApprovalText(currentText, _ctrl.Profile.ApprovalGreeting);
+        }
+
+        // ---- Prompt Exports (Respond, Review draft, Change draft -> detached Unicode .msg with editable Prompt_*.txt + source boundary) ----
 
         private void RunPromptExport(PromptExportKind kind, object context)
         {
             bool requiresDraft = kind == PromptExportKind.ReviewDraft || kind == PromptExportKind.ChangeDraft;
-            if (!TryResolveSingleMail(context, preferInlineDraft: requiresDraft, out dynamic srcMail, out string err))
+            if (!TryResolveSingleMail(context, preferInlineDraft: requiresDraft, out dynamic srcMail, out dynamic srcWordDoc, out string err))
             {
                 UiPrompts.ShowWarning("Okely Office - Prompt Export", err);
                 return;
@@ -140,52 +314,155 @@ namespace OkelyOffice.Outlook
             string folder = EnsureExportFolder();
             if (folder == null) return;
 
-            dynamic tempItem = null;
+            string promptText = LoadExternalOrDefaultPrompt(kind);
+            DateTimeOffset stamp = ResolveMailExportTimestamp(srcMail, out bool isUnsentExport);
+            string subject = SafeGetString(() => Convert.ToString(srcMail.Subject));
+            string fileName = ExportNamingService.BuildEmailExportFileName(
+                stamp,
+                subject,
+                _ctrl.ZuluUtc,
+                isUnsentDraftExport: isUnsentExport,
+                prefixTag: PromptTemplates.GetPrefixTag(kind));
+            string destPath = ExportNamingService.ResolveUniquePath(folder, fileName);
+
             try
             {
-                string subject = Convert.ToString(srcMail.Subject) ?? string.Empty;
-                string meta = isSent
-                    ? $"From: {Convert.ToString(srcMail.SenderName)}"
-                    : $"Draft To: {Convert.ToString(srcMail.To)}";
-
-                // Build standalone export message preserving formatting and ALL attachments (no sidecars)
-                tempItem = _ctrl.App.CreateItem(0); // olMailItem
-                tempItem.BodyFormat = 2; // olFormatHTML
-                tempItem.Subject = $"{PromptTemplates.GetPrefixTag(kind)}: {subject}";
-
-                string briefHtml = PromptTemplates.BuildPromptBriefHtml(kind, subject, meta);
-                string bodyHtml = ExtractBodyHtml(srcMail);
-                tempItem.HTMLBody = PrependHtmlIntoBody(bodyHtml, briefHtml);
-
-                CopyAttachments(srcMail, tempItem, out int attachCount, out string attachWarn);
-
-                DateTimeOffset stamp = ResolveMailExportTimestamp(srcMail, out bool isUnsentExport);
-                string fileName = ExportNamingService.BuildEmailExportFileName(
-                    stamp,
-                    subject,
-                    _ctrl.ZuluUtc,
-                    isUnsentDraftExport: isUnsentExport,
-                    prefixTag: PromptTemplates.GetPrefixTag(kind));
-                string destPath = ExportNamingService.ResolveUniquePath(folder, fileName);
-
-                tempItem.SaveAs(destPath, OlMsgUnicode);
-
-                string msg = $"Exported Unicode .msg ({attachCount} attachment(s) embedded):\n{destPath}";
-                if (!string.IsNullOrEmpty(attachWarn)) msg += Environment.NewLine + attachWarn;
-                UiPrompts.ShowInfo("Okely Office - Prompt Export", msg);
+                int attachCount = ExportPromptViaDetachedMsg(srcMail, srcWordDoc, promptText, stamp, isUnsentExport, destPath);
+                if (!File.Exists(destPath) || new FileInfo(destPath).Length == 0)
+                {
+                    throw new IOException("Exported MSG file is missing or empty.");
+                }
+                UiPrompts.ShowInfo("Okely Office - Prompt Export",
+                    $"Exported Unicode .msg with task prompt and source boundary ({attachCount} attachment(s) retained; original email untouched):\n{destPath}");
             }
             catch (Exception ex)
             {
+                try { if (File.Exists(destPath)) File.Delete(destPath); } catch { }
                 UiPrompts.ShowError("Okely Office - Prompt Export", "Export failed: " + ex.Message);
+            }
+        }
+
+        private int ExportPromptViaDetachedMsg(
+            dynamic srcMail,
+            dynamic srcWordDoc,
+            string promptText,
+            DateTimeOffset timestamp,
+            bool isUnsent,
+            string outputPath)
+        {
+            string tempDir = Path.Combine(SettingsStore.GetDefaultDataDirectory(), "Temp", "Prompt_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            string snapshotPath = Path.Combine(tempDir, "source.msg");
+
+            dynamic copy = null;
+            dynamic copyInspector = null;
+            dynamic copyDoc = null;
+            try
+            {
+                int expectedAttachments = SafeGetInt(() => Convert.ToInt32(srcMail.Attachments.Count));
+                // SaveAs serializes the mailbox item to a local detached MSG without modifying or saving the mailbox item
+                srcMail.SaveAs(snapshotPath, OlMsgUnicode);
+                copy = _ctrl.App.Session.OpenSharedItem(snapshotPath);
+                if (copy == null || !OutlookController.IsMailItem((object)copy))
+                {
+                    throw new InvalidOperationException("Could not open detached MSG snapshot.");
+                }
+                int snapshotAttachments = SafeGetInt(() => Convert.ToInt32(copy.Attachments.Count));
+                if (snapshotAttachments != expectedAttachments)
+                {
+                    throw new InvalidOperationException("Attachment inventory did not match the source email.");
+                }
+
+                string boundaryId = PromptTemplates.CreateSourceBoundaryId();
+                string metadata = BuildPromptMetadata(srcMail, timestamp, isUnsent);
+                string headerText = PromptTemplates.BuildPromptBoundaryHeaderText(promptText, metadata, boundaryId);
+                string footerText = PromptTemplates.BuildPromptBoundaryFooterText(boundaryId);
+
+                int bodyFmt = OutlookController.GetMailBodyFormat((object)copy);
+                if (srcWordDoc != null || bodyFmt == OlFormatRichText)
+                {
+                    copy.Display(false);
+                    copyInspector = copy.GetInspector;
+                    copyDoc = copyInspector.WordEditor;
+                    if (copyDoc == null)
+                    {
+                        throw new InvalidOperationException("Word editor unavailable for detached export copy.");
+                    }
+                    if (srcWordDoc != null)
+                    {
+                        string liveTxt = NormaliseLineEndings(SafeGetString(() => Convert.ToString(srcWordDoc.Content.Text)));
+                        string copyTxt = NormaliseLineEndings(SafeGetString(() => Convert.ToString(copyDoc.Content.Text)));
+                        if (!string.Equals(liveTxt, copyTxt, StringComparison.Ordinal))
+                        {
+                            throw new InvalidOperationException("Snapshot did not match current unsaved draft text. Save or pop out the draft and retry.");
+                        }
+                    }
+
+                    dynamic startRange = copyDoc.Range(0, 0);
+                    startRange.InsertBefore(headerText);
+                    int endPos = Math.Max(0, Convert.ToInt32(copyDoc.Content.End) - 1);
+                    dynamic endRange = copyDoc.Range(endPos, endPos);
+                    endRange.InsertAfter(footerText);
+                    ComHelper.SafeRelease(startRange);
+                    ComHelper.SafeRelease(endRange);
+                }
+                else if (bodyFmt == OlFormatHtml)
+                {
+                    string beforeHtml = PromptTemplates.BuildPromptBoundaryHeaderHtml(promptText, metadata, boundaryId);
+                    string afterHtml = PromptTemplates.BuildPromptBoundaryFooterHtml(boundaryId);
+                    copy.HTMLBody = InjectHtmlIntoBody(SafeGetString(() => Convert.ToString(copy.HTMLBody)), beforeHtml, afterHtml);
+                }
+                else
+                {
+                    copy.Body = headerText + SafeGetString(() => Convert.ToString(copy.Body)) + footerText;
+                }
+
+                int finalAttachments = SafeGetInt(() => Convert.ToInt32(copy.Attachments.Count));
+                if (finalAttachments != expectedAttachments)
+                {
+                    throw new InvalidOperationException("Attachment inventory changed during prompt insertion; export stopped.");
+                }
+
+                copy.SaveAs(outputPath, OlMsgUnicode);
+                return finalAttachments;
             }
             finally
             {
-                if (tempItem != null)
+                ComHelper.SafeRelease(copyDoc);
+                if (copy != null)
                 {
-                    try { tempItem.Close(1); } catch { } // olDiscard = 1 (leaves no clutter in Drafts/Deleted Items!)
-                    ComHelper.SafeRelease(tempItem);
+                    try { copy.Close(1); } catch { } // olDiscard = 1
                 }
+                ComHelper.SafeRelease(copyInspector);
+                ComHelper.SafeRelease(copy);
+                try { if (File.Exists(snapshotPath)) File.Delete(snapshotPath); } catch { }
+                try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
             }
+        }
+
+        private string LoadExternalOrDefaultPrompt(PromptExportKind kind)
+        {
+            string dllDir = Path.GetDirectoryName(typeof(OutlookExportAndApprovalCommands).Assembly.Location) ?? string.Empty;
+            string promptsSubDir = Path.Combine(dllDir, "Prompts");
+            string userPromptsDir = Path.Combine(SettingsStore.GetDefaultDataDirectory(), "Prompts");
+            return PromptTemplates.LoadPromptText(kind, userPromptsDir, dllDir, promptsSubDir);
+        }
+
+        private string BuildPromptMetadata(dynamic mail, DateTimeOffset timestamp, bool isUnsent)
+        {
+            string timeLabel = isUnsent
+                ? "Draft export time: "
+                : OutlookCopyDetailsCommands.IsSentCopyForTiming((object)mail)
+                    ? "Sent event time: "
+                    : "Received event time: ";
+            string stampText = TimeService.FormatClockTimestamp(timestamp, _ctrl.ZuluUtc);
+            return
+                "Status: " + (isUnsent ? "Unsent draft" : "Sent/Received email") + "\r\n" +
+                "From: " + SafeGetString(() => Convert.ToString(mail.SenderName)) + "\r\n" +
+                timeLabel + stampText + "\r\n" +
+                "To: " + SafeGetString(() => Convert.ToString(mail.To)) + "\r\n" +
+                "Cc: " + SafeGetString(() => Convert.ToString(mail.CC)) + "\r\n" +
+                "Subject: " + SafeGetString(() => Convert.ToString(mail.Subject));
         }
 
         // ---- Save Email & Save Email (Subject) ----
@@ -207,7 +484,7 @@ namespace OkelyOffice.Outlook
 
             foreach (dynamic mail in items)
             {
-                string origSubject = Convert.ToString(mail.Subject) ?? string.Empty;
+                string origSubject = SafeGetString(() => Convert.ToString(mail.Subject));
                 string exportSubject = origSubject;
 
                 if (promptSubject)
@@ -235,6 +512,10 @@ namespace OkelyOffice.Outlook
                     string destPath = ExportNamingService.ResolveUniquePath(folder, fileName);
 
                     mail.SaveAs(destPath, OlMsgUnicode);
+                    if (!File.Exists(destPath) || new FileInfo(destPath).Length == 0)
+                    {
+                        throw new IOException("Exported MSG file is empty.");
+                    }
                     completed.Add(destPath);
                 }
                 catch (Exception ex)
@@ -290,27 +571,20 @@ namespace OkelyOffice.Outlook
             }
 
             isUnsentDraftExport = false;
-            bool inSentFolder = OutlookCopyDetailsCommands.IsInStoreSentFolder((object)mail);
-            DateTime raw = inSentFolder
-                ? Convert.ToDateTime(mail.SentOn)
-                : Convert.ToDateTime(mail.ReceivedTime);
-
-            if (!TimeService.IsPlausibleEventTime(raw))
+            bool sentCopy = OutlookCopyDetailsCommands.IsSentCopyForTiming((object)mail);
+            DateTimeOffset? mapiUtc = OutlookCopyDetailsCommands.TryReadMailEventUtc((object)mail, sentCopy);
+            if (mapiUtc.HasValue)
             {
-                DateTime fallback = inSentFolder ? Convert.ToDateTime(mail.ReceivedTime) : Convert.ToDateTime(mail.SentOn);
-                if (TimeService.IsPlausibleEventTime(fallback))
-                {
-                    return TimeService.NormalizeDateTime(fallback);
-                }
-                isUnsentDraftExport = true;
-                return TimeService.NowUtc;
+                return mapiUtc.Value;
             }
-            return TimeService.NormalizeDateTime(raw);
+            isUnsentDraftExport = true;
+            return TimeService.NowUtc;
         }
 
-        private bool TryResolveSingleMail(object context, bool preferInlineDraft, out dynamic mail, out string err)
+        private static bool TryResolveSingleMail(object context, bool preferInlineDraft, out dynamic mail, out dynamic wordEditor, out string err)
         {
             mail = null;
+            wordEditor = null;
             err = null;
 
             if (OutlookController.IsInspector(context))
@@ -322,6 +596,10 @@ namespace OkelyOffice.Outlook
                     if (OutlookController.IsMailItem((object)item))
                     {
                         mail = item;
+                        if (!OutlookController.IsItemSent((object)item))
+                        {
+                            try { wordEditor = insp.WordEditor; } catch { }
+                        }
                         return true;
                     }
                 }
@@ -341,6 +619,7 @@ namespace OkelyOffice.Outlook
                         if (inline != null && OutlookController.IsMailItem((object)inline))
                         {
                             mail = inline;
+                            try { wordEditor = exp.ActiveInlineResponseWordEditor; } catch { }
                             return true;
                         }
                     }
@@ -353,32 +632,30 @@ namespace OkelyOffice.Outlook
                     int count = Convert.ToInt32(sel.Count);
                     if (count != 1)
                     {
-                        err = count == 0
-                            ? "Select an email first."
-                            : $"Select exactly one email for this command ({count} items selected).";
+                        err = $"Select exactly one email item ({count} selected).";
                         return false;
                     }
-                    dynamic item = sel[1];
-                    if (!OutlookController.IsMailItem((object)item))
+                    dynamic single = sel[1];
+                    if (OutlookController.IsMailItem((object)single))
                     {
-                        err = "Selected item is not an email.";
-                        return false;
+                        mail = single;
+                        return true;
                     }
-                    mail = item;
-                    return true;
+                    err = "The selected item is not an email.";
+                    return false;
                 }
                 catch
                 {
-                    err = "Could not resolve selected email.";
+                    err = "Could not inspect selection in the active Outlook window.";
                     return false;
                 }
             }
 
-            err = "No active Outlook mail window.";
+            err = "No valid Outlook window context.";
             return false;
         }
 
-        private List<dynamic> ResolveMailsForSave(object context, out string err)
+        private static List<dynamic> ResolveMailsForSave(object context, out string err)
         {
             var list = new List<dynamic>();
             err = null;
@@ -392,13 +669,24 @@ namespace OkelyOffice.Outlook
                     if (OutlookController.IsMailItem((object)item)) list.Add(item);
                     else err = "Active window does not contain an email.";
                 }
-                catch { err = "Could not inspect active window item."; }
+                catch { err = "Unable to read active item."; }
                 return list;
             }
 
             if (OutlookController.IsExplorer(context))
             {
                 dynamic exp = context;
+                try
+                {
+                    dynamic inline = exp.ActiveInlineResponse;
+                    if (inline != null && OutlookController.IsMailItem((object)inline))
+                    {
+                        list.Add(inline);
+                        return list;
+                    }
+                }
+                catch { }
+
                 try
                 {
                     dynamic sel = exp.Selection;
@@ -414,103 +702,133 @@ namespace OkelyOffice.Outlook
                 return list;
             }
 
-            err = "No active Outlook mail window.";
+            err = "No valid Outlook window context.";
             return list;
         }
 
-        private static string ExtractBodyHtml(dynamic mail)
+        private static void ClearAllRecipients(dynamic mail)
         {
             try
             {
-                int fmt = OutlookController.GetMailBodyFormat((object)mail);
-                if (fmt == 2) // HTML
+                dynamic recips = mail.Recipients;
+                while (Convert.ToInt32(recips.Count) > 0)
                 {
-                    string html = Convert.ToString(mail.HTMLBody);
-                    if (!string.IsNullOrEmpty(html)) return html;
+                    recips.Remove(Convert.ToInt32(recips.Count));
                 }
-                string plain = Convert.ToString(mail.Body) ?? string.Empty;
-                return "<html><body><pre style=\"font-family:Calibri,Arial,sans-serif;white-space:pre-wrap;\">" +
-                       System.Net.WebUtility.HtmlEncode(plain) + "</pre></body></html>";
+                ComHelper.SafeRelease(recips);
             }
             catch
             {
-                return "<html><body></body></html>";
+                try { mail.To = string.Empty; mail.CC = string.Empty; mail.BCC = string.Empty; } catch { }
             }
         }
 
-        private static string PrependHtmlIntoBody(string existingHtml, string prependFragment)
+        private static string GetRecipientDisplayList(dynamic mail, int recipientType)
         {
-            if (string.IsNullOrEmpty(existingHtml))
-            {
-                return $"<html><body>{prependFragment}</body></html>";
-            }
-            int bodyIdx = existingHtml.IndexOf("<body", StringComparison.OrdinalIgnoreCase);
-            if (bodyIdx >= 0)
-            {
-                int closeBracket = existingHtml.IndexOf('>', bodyIdx);
-                if (closeBracket >= 0)
-                {
-                    return existingHtml.Insert(closeBracket + 1, prependFragment);
-                }
-            }
-            return prependFragment + existingHtml;
-        }
-
-        private static void CopyAttachments(dynamic sourceMail, dynamic destMail, out int copiedCount, out string warning)
-        {
-            copiedCount = 0;
-            warning = null;
-            int total = 0;
-            try { total = Convert.ToInt32(sourceMail.Attachments.Count); } catch { return; }
-            if (total == 0) return;
-
-            string tempDir = Path.Combine(Path.GetTempPath(), "OkelyOffice_Attach_" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(tempDir);
-            var failedNames = new List<string>();
-
+            var parts = new List<string>();
             try
             {
-                for (int i = 1; i <= total; i++)
+                dynamic recips = mail.Recipients;
+                int count = Convert.ToInt32(recips.Count);
+                for (int i = 1; i <= count; i++)
                 {
-                    dynamic att = sourceMail.Attachments[i];
-                    string fileName = "attachment_" + i;
-                    try { fileName = ExportNamingService.SanitizeFileNameComponent(Convert.ToString(att.FileName), fileName, 120); } catch { }
-
-                    string cid = null;
-                    bool isHidden = false;
-                    try { cid = Convert.ToString(att.PropertyAccessor.GetProperty(PrAttachContentId)); } catch { }
-                    try { isHidden = Convert.ToBoolean(att.PropertyAccessor.GetProperty(PrAttachHidden)); } catch { }
-
-                    string tmpPath = ExportNamingService.ResolveUniquePath(tempDir, fileName);
-                    try
-                    {
-                        att.SaveAsFile(tmpPath);
-                        dynamic added = destMail.Attachments.Add(tmpPath, 1, Type.Missing, fileName); // olByValue = 1
-                        if (!string.IsNullOrEmpty(cid))
-                        {
-                            try { added.PropertyAccessor.SetProperty(PrAttachContentId, cid); } catch { }
-                        }
-                        if (isHidden)
-                        {
-                            try { added.PropertyAccessor.SetProperty(PrAttachHidden, true); } catch { }
-                        }
-                        copiedCount++;
-                    }
-                    catch
-                    {
-                        failedNames.Add(fileName);
-                    }
+                    dynamic r = recips[i];
+                    if (Convert.ToInt32(r.Type) != recipientType) continue;
+                    string name = SafeGetString(() => Convert.ToString(r.Name));
+                    string addr = ResolveRecipientSmtp(r);
+                    string formatted = FormatDisplayAddress(name, addr);
+                    if (!string.IsNullOrWhiteSpace(formatted)) parts.Add(formatted);
                 }
             }
-            finally
-            {
-                try { Directory.Delete(tempDir, true); } catch { }
-            }
+            catch { }
 
-            if (failedNames.Count > 0)
+            if (parts.Count > 0) return string.Join("; ", parts);
+            return recipientType == OlTo
+                ? SafeGetString(() => Convert.ToString(mail.To))
+                : SafeGetString(() => Convert.ToString(mail.CC));
+        }
+
+        private static string ResolveRecipientSmtp(dynamic recipient)
+        {
+            try
             {
-                warning = "Some attachments could not be copied: " + string.Join(", ", failedNames);
+                dynamic entry = recipient.AddressEntry;
+                if (entry != null)
+                {
+                    if (string.Equals(SafeGetString(() => Convert.ToString(entry.Type)), "EX", StringComparison.OrdinalIgnoreCase))
+                    {
+                        dynamic exUser = null;
+                        try { exUser = entry.GetExchangeUser(); } catch { }
+                        if (exUser != null)
+                        {
+                            string smtp = SafeGetString(() => Convert.ToString(exUser.PrimarySmtpAddress));
+                            if (!string.IsNullOrWhiteSpace(smtp)) return smtp;
+                        }
+                        dynamic exDl = null;
+                        try { exDl = entry.GetExchangeDistributionList(); } catch { }
+                        if (exDl != null)
+                        {
+                            string smtp = SafeGetString(() => Convert.ToString(exDl.PrimarySmtpAddress));
+                            if (!string.IsNullOrWhiteSpace(smtp)) return smtp;
+                        }
+                    }
+                    string raw = SafeGetString(() => Convert.ToString(entry.Address));
+                    if (raw.IndexOf('@') > 0) return raw;
+                }
             }
+            catch { }
+            string fallback = SafeGetString(() => Convert.ToString(recipient.Address));
+            return fallback.IndexOf('@') > 0 ? fallback : string.Empty;
+        }
+
+        private static string FormatDisplayAddress(string name, string smtp)
+        {
+            string n = (name ?? string.Empty).Trim();
+            string a = (smtp ?? string.Empty).Trim();
+            if (n.Length == 0) return a;
+            if (a.Length == 0 || string.Equals(n, a, StringComparison.OrdinalIgnoreCase)) return n;
+            return $"{n} <{a}>";
+        }
+
+        private static string ReadLiveText(dynamic mail, dynamic wordEditor)
+        {
+            if (wordEditor != null)
+            {
+                try { return Convert.ToString(wordEditor.Content.Text) ?? string.Empty; } catch { }
+            }
+            return SafeGetString(() => Convert.ToString(mail.Body));
+        }
+
+        private static string NormaliseLineEndings(string text)
+        {
+            return (text ?? string.Empty).Replace("\r\n", "\n").Replace("\r", "\n").TrimEnd('\n');
+        }
+
+        private static string InjectHtmlIntoBody(string existingHtml, string headerHtml, string footerHtml)
+        {
+            string html = existingHtml ?? string.Empty;
+            Match bodyOpen = Regex.Match(html, "<body\\b[^>]*>", RegexOptions.IgnoreCase);
+            if (!bodyOpen.Success)
+            {
+                return "<html><body>" + headerHtml + html + footerHtml + "</body></html>";
+            }
+            html = html.Insert(bodyOpen.Index + bodyOpen.Length, headerHtml);
+            if (!string.IsNullOrEmpty(footerHtml))
+            {
+                int bodyClose = html.LastIndexOf("</body>", StringComparison.OrdinalIgnoreCase);
+                html = bodyClose >= 0 ? html.Insert(bodyClose, footerHtml) : html + footerHtml;
+            }
+            return html;
+        }
+
+        private static string SafeGetString(Func<string> getter)
+        {
+            try { return getter() ?? string.Empty; } catch { return string.Empty; }
+        }
+
+        private static int SafeGetInt(Func<int> getter)
+        {
+            try { return getter(); } catch { return 0; }
         }
     }
 }

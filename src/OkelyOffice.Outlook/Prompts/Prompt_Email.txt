@@ -1,0 +1,5 @@
+TASK: Draft a clear, concise reply to the email below.
+- Use clear business English (Australian spelling where appropriate).
+- Address each question or action item directly and keep every fact grounded in the supplied email context and attachments.
+- List any open questions, assumptions, or points requiring user confirmation separately before sending.
+- Keep the structure crisp: short paragraphs or numbered points, ready for human review.

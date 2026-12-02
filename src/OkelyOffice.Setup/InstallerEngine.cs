@@ -95,12 +95,26 @@ namespace OkelyOffice.Setup
                 report.Fail($".NET Framework 4.8 or later is required (Release={release?.ToString() ?? "missing"}).");
             }
 
-            // 2. Verify embedded Payload.zip integrity and every file's SHA-256 checksum in memory
+            // 2. Verify embedded Payload.zip structural integrity, path safety, and every file's SHA-256 checksum in memory
             try
             {
                 using (Stream zipStream = OpenEmbeddedPayloadZip())
                 using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Read))
                 {
+                    var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (ZipArchiveEntry rawEntry in archive.Entries)
+                    {
+                        string fn = rawEntry.FullName;
+                        if (fn.Contains("..") || fn.Contains("\\") || fn.Contains(":") || fn.StartsWith("/", StringComparison.Ordinal))
+                        {
+                            report.Fail($"Unsafe ZIP path in Payload.zip: {fn}");
+                        }
+                        if (!seenNames.Add(fn))
+                        {
+                            report.Fail($"Duplicate ZIP entry in Payload.zip: {fn}");
+                        }
+                    }
+
                     var entryMap = archive.Entries.ToDictionary(e => e.Name, StringComparer.OrdinalIgnoreCase);
                     foreach (PayloadFileEntry expected in manifest.Files)
                     {
@@ -128,11 +142,14 @@ namespace OkelyOffice.Setup
                             continue;
                         }
 
-                        // Scan binary in memory for leaked absolute user paths
-                        string ascii = Encoding.ASCII.GetString(bytes);
-                        string utf16 = Encoding.Unicode.GetString(bytes);
-                        if (ascii.IndexOf(@"C:\Users\", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                            utf16.IndexOf(@"C:\Users\", StringComparison.OrdinalIgnoreCase) >= 0)
+                        // Scan binary in Latin-1 + UTF-16LE (both even and odd byte offsets) for leaked absolute user paths
+                        string forbiddenPathMarker = "C:" + Path.DirectorySeparatorChar + "Users" + Path.DirectorySeparatorChar;
+                        string latin1 = Encoding.GetEncoding(28591).GetString(bytes);
+                        string utf16Even = Encoding.Unicode.GetString(bytes);
+                        string utf16Odd = bytes.Length > 1 ? Encoding.Unicode.GetString(bytes, 1, bytes.Length - 1) : string.Empty;
+                        if (latin1.IndexOf(forbiddenPathMarker, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            utf16Even.IndexOf(forbiddenPathMarker, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            utf16Odd.IndexOf(forbiddenPathMarker, StringComparison.OrdinalIgnoreCase) >= 0)
                         {
                             report.Fail($"Absolute development-machine path detected in {expected.FileName}.");
                             continue;
@@ -182,10 +199,14 @@ namespace OkelyOffice.Setup
             }
 
             PackageManifest manifest = LoadEmbeddedManifest();
-            Directory.CreateDirectory(targetDir);
+            MutationJournal journal = null;
 
             try
             {
+                journal = new MutationJournal(targetDir);
+                journal.EnsureDirectoryWithJournal(targetDir);
+                report.Log($"[OK] Mutation journal initialised: {journal.JournalFolder}");
+
                 using (Stream zipStream = OpenEmbeddedPayloadZip())
                 using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Read))
                 {
@@ -193,17 +214,14 @@ namespace OkelyOffice.Setup
                     {
                         ZipArchiveEntry entry = archive.GetEntry(pf.FileName);
                         string destPath = Path.Combine(targetDir, pf.FileName);
+                        byte[] bytes;
+                        using (var ms = new MemoryStream())
                         using (Stream src = entry.Open())
-                        using (FileStream dst = File.Create(destPath))
                         {
-                            src.CopyTo(dst);
+                            src.CopyTo(ms);
+                            bytes = ms.ToArray();
                         }
-                        string writtenHash = ComputeSha256Hex(File.ReadAllBytes(destPath));
-                        if (!string.Equals(writtenHash, pf.Sha256, StringComparison.OrdinalIgnoreCase))
-                        {
-                            report.Fail($"Post-write hash mismatch for {destPath}.");
-                            return report;
-                        }
+                        journal.WriteFileWithJournal(destPath, bytes, pf.Sha256);
                         report.Log($"[OK] Installed {destPath}");
                     }
                 }
@@ -213,9 +231,11 @@ namespace OkelyOffice.Setup
                 string selfDest = Path.Combine(targetDir, "OkelyOfficeSetup.exe");
                 if (!string.Equals(Path.GetFullPath(selfSrc), Path.GetFullPath(selfDest), StringComparison.OrdinalIgnoreCase))
                 {
-                    File.Copy(selfSrc, selfDest, overwrite: true);
+                    byte[] selfBytes = File.ReadAllBytes(selfSrc);
+                    journal.WriteFileWithJournal(selfDest, selfBytes, ComputeSha256Hex(selfBytes));
                 }
 
+                // Snapshot every HKCU subtree BEFORE modifying registry so rollback restores prior state cleanly
                 foreach (AddInRegistrationEntry entry in manifest.AddIns)
                 {
                     if (selectedHosts != null && selectedHosts.Count > 0 && !selectedHosts.Contains(entry.HostKey))
@@ -223,17 +243,46 @@ namespace OkelyOffice.Setup
                         report.Log($"[SKIP] Host not selected: {entry.HostKey}");
                         continue;
                     }
+
+                    journal.RecordHkcuKeyIntent(RegistryView.Registry64, @"Software\Classes\" + entry.ProgId);
+                    journal.RecordHkcuKeyIntent(RegistryView.Registry64, @"Software\Classes\CLSID\" + entry.Clsid);
+                    if (Environment.Is64BitOperatingSystem)
+                    {
+                        journal.RecordHkcuKeyIntent(RegistryView.Registry32, @"Software\Classes\" + entry.ProgId);
+                        journal.RecordHkcuKeyIntent(RegistryView.Registry32, @"Software\Classes\CLSID\" + entry.Clsid);
+                    }
+                    journal.RecordHkcuKeyIntent(RegistryView.Registry64, entry.OfficeSubKey);
+
                     ComRegistrar.RegisterAddIn(entry, targetDir, manifest.RuntimeVersion);
                     report.Log($"[OK] Registered COM Add-in for {entry.HostKey}: {entry.ProgId} ({entry.Clsid})");
                 }
 
+                journal.RecordHkcuKeyIntent(RegistryView.Registry64, @"Software\Microsoft\Windows\CurrentVersion\Uninstall\OkelyOffice");
                 ComRegistrar.WriteUninstallEntry(manifest.Version, targetDir, selfDest);
                 report.Log("[OK] Registered per-user Uninstall entry under HKCU.");
+
+                journal.Commit();
+                report.Log("[OK] Mutation journal committed cleanly.");
                 report.Success = true;
             }
             catch (Exception ex)
             {
                 report.Fail("Installation failed: " + ex.Message);
+                if (journal != null)
+                {
+                    List<string> rollbackErrors = journal.Rollback();
+                    if (rollbackErrors.Count == 0)
+                    {
+                        report.Log("[OK] Mutation journal rolled back all file and registry changes cleanly.");
+                    }
+                    else
+                    {
+                        foreach (string rbErr in rollbackErrors)
+                        {
+                            report.Fail("Rollback warning: " + rbErr);
+                        }
+                    }
+                }
             }
             return report;
         }

@@ -42,6 +42,17 @@ namespace OkelyOffice.PowerPoint
         public ProfileConfig Profile => _profile;
         public bool ColorTextMode => _colorText;
         public bool ColorFillMode => _colorFill;
+        public bool HasBrandProfile => _profile.HasBrandProfile;
+
+        public string GetProfileGroupLabel()
+        {
+            return string.IsNullOrWhiteSpace(_profile.Label) ? "Profile Colours" : _profile.Label;
+        }
+
+        public string GetSwatchLabel(string tag)
+        {
+            return Enum.TryParse(tag, true, out SwatchKind kind) ? _profile.GetSwatchLabel(kind) : tag;
+        }
 
         public void OnRibbonLoad(IRibbonUI ribbon) => _ribbon = ribbon;
         public void InvalidateRibbon() { try { _ribbon?.Invalidate(); } catch { } }

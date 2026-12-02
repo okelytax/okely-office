@@ -2,29 +2,49 @@
 <customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="OnRibbonLoad">
   <ribbon>
     <tabs>
-      <tab id="okelyOlComposeTab" label="Okely Office">
+      <!-- Mirrored core compose groups on built-in Message tab -->
+      <tab idMso="TabNewMailMessage">
+        <group id="grpComposeHomeDraftFmt" label="Okely Draft Formatting">
+          <button id="btnComposeHomePasteFmt" label="Paste &amp; Format" size="large" imageMso="Paste" onAction="OnDraftAction" tag="PasteFormat" getEnabled="GetDraftFormatEnabled" supertip="Paste onto a blank line and format text and tables." />
+          <button id="btnComposeHomeFormatSel" label="Format Selection" imageMso="FormatPainter" onAction="OnDraftAction" tag="FormatSelection" getEnabled="GetDraftFormatEnabled" supertip="Format selected draft text or the table at the cursor." />
+        </group>
+        <group id="grpComposeHomePrompts" label="Okely Prompts">
+          <button id="btnComposeHomeApproval" label="Approval" imageMso="MailForward" onAction="OnExportAction" tag="Approval" />
+          <button id="btnComposeHomeRespond" label="Respond" imageMso="Reply" onAction="OnExportAction" tag="Respond" />
+          <button id="btnComposeHomeReview" label="Review draft" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="ReviewDraft" />
+          <button id="btnComposeHomeChange" label="Change draft" imageMso="ReviewRejectChange" onAction="OnExportAction" tag="ChangeDraft" />
+        </group>
+        <group id="grpComposeHomeSave" label="Okely Save">
+          <button id="btnComposeHomeSaveEmail" label="Save Email" size="large" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" />
+          <button id="btnComposeHomeSaveSubj" label="Subject" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmailSubject" />
+          <button id="btnComposeHomeSaveFolder" label="Save Folder" imageMso="FileOpen" onAction="OnExportAction" tag="SaveFolder" getSupertip="GetSaveFolderSupertip" />
+        </group>
+      </tab>
+
+      <!-- Dedicated Okely Office compose tab -->
+      <tab id="okelyOlComposeTab" label="Okely Office" keytip="OO">
         <!-- Draft Formatting -->
         <group id="grpOlDraftFmt" label="Draft Formatting">
-          <button id="btnOlPasteFormat" label="Paste &amp; Format" size="large" imageMso="Paste" onAction="OnDraftAction" tag="PasteFormat" />
-          <button id="btnOlFormatSel" label="Format Selection" size="large" imageMso="FormatPainter" onAction="OnDraftAction" tag="FormatSelection" />
+          <button id="btnOlPasteFormat" label="Paste &amp; Format" keytip="PF" size="large" imageMso="Paste" onAction="OnDraftAction" tag="PasteFormat" getEnabled="GetDraftFormatEnabled" screentip="Paste &amp; Format" supertip="Paste onto a blank body line and format inserted text and tables with single spacing, blank separators, and clean table rules." />
+          <button id="btnOlFormatSel" label="Format Selection" keytip="FS" size="large" imageMso="FormatPainter" onAction="OnDraftAction" tag="FormatSelection" getEnabled="GetDraftFormatEnabled" screentip="Format Selection" supertip="Format selected draft body text or the table containing the cursor while leaving surrounding text untouched." />
         </group>
 
         <!-- Native Font Controls -->
         <group id="grpOlNativeFont" label="Font">
-          <comboBox idMso="Font" />
-          <comboBox idMso="FontSize" />
-          <button idMso="FontSizeIncreaseWord" />
-          <button idMso="FontSizeDecreaseWord" />
-          <menu idMso="ChangeCaseGallery" />
-          <button idMso="ClearFormatting" />
-          <toggleButton idMso="Bold" />
-          <toggleButton idMso="Italic" />
-          <splitButton idMso="UnderlineGallery" />
-          <toggleButton idMso="Strikethrough" />
-          <toggleButton idMso="Subscript" />
-          <toggleButton idMso="Superscript" />
-          <gallery idMso="TextHighlightColorPicker" />
-          <splitButton idMso="FontColorPicker" />
+          <control idMso="Font" />
+          <control idMso="FontSize" />
+          <control idMso="FontSizeIncreaseWord" />
+          <control idMso="FontSizeDecreaseWord" />
+          <control idMso="ChangeCaseGallery" />
+          <control idMso="ClearFormatting" />
+          <control idMso="Bold" />
+          <control idMso="Italic" />
+          <control idMso="UnderlineGallery" />
+          <control idMso="Strikethrough" />
+          <control idMso="Subscript" />
+          <control idMso="Superscript" />
+          <control idMso="TextHighlightColorPicker" />
+          <control idMso="FontColorPicker" />
           <dialogBoxLauncher>
             <button idMso="FontDialog" />
           </dialogBoxLauncher>
@@ -32,22 +52,22 @@
 
         <!-- Native Paragraph Controls + Okely Spacing/Indent -->
         <group id="grpOlNativePara" label="Paragraph">
-          <splitButton idMso="BulletsGalleryWord" />
-          <splitButton idMso="NumberingGalleryWord" />
-          <gallery idMso="MultilevelListGallery" />
-          <button idMso="IndentDecreaseWord" />
-          <button idMso="IndentIncreaseWord" />
-          <button idMso="SortDialog" />
-          <toggleButton idMso="ParagraphMarks" />
-          <toggleButton idMso="AlignLeft" />
-          <toggleButton idMso="AlignCenter" />
-          <toggleButton idMso="AlignRight" />
-          <toggleButton idMso="AlignJustify" />
-          <menu idMso="ParagraphSpacingGallery" />
-          <splitButton idMso="ShadingColorPicker" />
-          <splitButton idMso="BordersGallery" />
-          <button id="btnOlSpacing0" label="Spacing 0" onAction="OnEditorAction" tag="Spacing0" />
-          <button id="btnOlIndent0" label="Indent 0" onAction="OnEditorAction" tag="Indent0" />
+          <control idMso="BulletsGalleryWord" />
+          <control idMso="NumberingGalleryWord" />
+          <control idMso="MultilevelListGallery" />
+          <control idMso="IndentDecreaseWord" />
+          <control idMso="IndentIncreaseWord" />
+          <control idMso="SortDialogClassic" />
+          <control idMso="ParagraphMarks" />
+          <control idMso="AlignLeft" />
+          <control idMso="AlignCenter" />
+          <control idMso="AlignRight" />
+          <control idMso="AlignJustify" />
+          <control idMso="LineSpacingGallery" />
+          <control idMso="ShadingColorPicker" />
+          <control idMso="BordersSelectionGallery" />
+          <button id="btnOlSpacing0" label="Spacing 0" imageMso="LineSpacingGallery" onAction="OnEditorAction" tag="Spacing0" />
+          <button id="btnOlIndent0" label="Indent 0" imageMso="IndentDecreaseWord" onAction="OnEditorAction" tag="Indent0" />
           <dialogBoxLauncher>
             <button idMso="ParagraphDialog" />
           </dialogBoxLauncher>
@@ -55,72 +75,75 @@
 
         <!-- Margins & Table Layout -->
         <group id="grpOlMargins" label="Margins &amp; Table">
-          <button id="btnOlAll0" label="All 0" onAction="OnMarginAction" tag="All0" />
-          <button id="btnOlAll001" label="All 0.01" onAction="OnMarginAction" tag="All001" />
-          <button id="btnOlSetMargin" label="Set" onAction="OnMarginAction" tag="Set" />
-          <button id="btnOlTopInc" label="Top +0.01" onAction="OnMarginAction" tag="TopInc" />
-          <button id="btnOlBottomInc" label="Bottom +0.01" onAction="OnMarginAction" tag="BottomInc" />
-          <button id="btnOlLRInc" label="L/R +0.01" onAction="OnMarginAction" tag="LRInc" />
-          <button id="btnOlFixedLayout" label="Fixed layout" onAction="OnMarginAction" tag="FixedLayout" />
-          <button id="btnOlCellIndents0" label="Cell indents 0" onAction="OnMarginAction" tag="CellIndents0" />
+          <button id="btnOlAll0" label="All 0" imageMso="TableCellMarginsGallery" onAction="OnMarginAction" tag="All0" />
+          <button id="btnOlAll001" label="All 0.01" imageMso="TableCellMarginsGallery" onAction="OnMarginAction" tag="All001" />
+          <button id="btnOlSetMargin" label="Set" imageMso="TableCellCustomMarginsDialog" onAction="OnMarginAction" tag="Set" />
+          <button id="btnOlTopInc" label="Top +0.01" imageMso="ObjectNudgeUp" onAction="OnMarginAction" tag="TopInc" />
+          <button id="btnOlBottomInc" label="Bottom +0.01" imageMso="ObjectNudgeDown" onAction="OnMarginAction" tag="BottomInc" />
+          <button id="btnOlLRInc" label="L/R +0.01" imageMso="ObjectNudgeRight" onAction="OnMarginAction" tag="LRInc" />
+          <button id="btnOlFixedLayout" label="Fixed layout" imageMso="TableAutoFitFixedColumnWidth" onAction="OnMarginAction" tag="FixedLayout" supertip="Disable AutoFit on selected cells' containing tables without altering cell padding." />
+          <button id="btnOlCellIndents0" label="Cell indents 0" imageMso="IndentDecreaseWord" onAction="OnMarginAction" tag="CellIndents0" supertip="Clear plain-text indents inside selected table cells while preserving list indents and padding." />
         </group>
 
         <!-- Bullets & Fixed Positioning -->
         <group id="grpOlBullets" label="Bullets &amp; Position">
-          <button id="btnOlBulletReset" label="Reset 0/0.1" onAction="OnBulletAction" tag="Reset" />
-          <button id="btnOlMbInc" label="M&gt;B +0.1" onAction="OnBulletAction" tag="MbInc" />
-          <button id="btnOlMbDec" label="M&gt;B -0.1" onAction="OnBulletAction" tag="MbDec" />
-          <button id="btnOlBtInc" label="B&gt;T +0.1" onAction="OnBulletAction" tag="BtInc" />
-          <button id="btnOlBtDec" label="B&gt;T -0.1" onAction="OnBulletAction" tag="BtDec" />
-          <button id="btnOlBulletProfile" label="Profile default" onAction="OnBulletAction" tag="ProfileDefault" getEnabled="GetBulletProfileEnabled" />
-          <button id="btnOlBulletOff" label="Off" onAction="OnBulletAction" tag="Off" />
-          <button id="btnOlTopLeft" label="Top Left" onAction="OnAlignAction" tag="TopLeft" />
-          <button id="btnOlCentre" label="Centre" onAction="OnAlignAction" tag="Centre" />
-          <button id="btnOlTopRight" label="Top Right" onAction="OnAlignAction" tag="TopRight" />
+          <button id="btnOlBulletReset" label="Reset 0/0.1" imageMso="BulletsGalleryWord" onAction="OnBulletAction" tag="Reset" />
+          <button id="btnOlMbInc" label="M&gt;B +0.1" imageMso="IndentIncreaseWord" onAction="OnBulletAction" tag="MbInc" />
+          <button id="btnOlMbDec" label="M&gt;B -0.1" imageMso="IndentDecreaseWord" onAction="OnBulletAction" tag="MbDec" />
+          <button id="btnOlBtInc" label="B&gt;T +0.1" imageMso="LineSpacingGallery" onAction="OnBulletAction" tag="BtInc" />
+          <button id="btnOlBtDec" label="B&gt;T -0.1" imageMso="LineSpacingGallery" onAction="OnBulletAction" tag="BtDec" />
+          <button id="btnOlBulletProfile" label="Profile default" imageMso="BulletsGalleryWord" onAction="OnBulletAction" tag="ProfileDefault" getEnabled="GetBulletProfileEnabled" getVisible="GetBrandProfileVisible" />
+          <button id="btnOlBulletOff" label="Off" imageMso="ClearFormatting" onAction="OnBulletAction" tag="Off" />
+          <button id="btnOlTopLeft" label="Top Left" imageMso="AlignLeft" onAction="OnAlignAction" tag="TopLeft" />
+          <button id="btnOlCentre" label="Centre" imageMso="AlignCenter" onAction="OnAlignAction" tag="Centre" />
+          <button id="btnOlTopRight" label="Top Right" imageMso="AlignRight" onAction="OnAlignAction" tag="TopRight" />
         </group>
 
-        <!-- Profile Colours (11 controls) -->
-        <group id="grpOlComposeColors" label="Profile Colours">
-          <toggleButton id="btnOlColorText" label="Text" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" />
-          <toggleButton id="btnOlColorFill" label="Fill" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" />
-          <menu id="mnuOlComposeSwatches" label="Swatches">
-            <button id="btnOlPrimary" label="Primary" onAction="OnSwatchAction" tag="Primary" />
-            <button id="btnOlAccent" label="Accent" onAction="OnSwatchAction" tag="Accent" />
-            <button id="btnOlHighlight" label="Highlight" onAction="OnSwatchAction" tag="Highlight" />
-            <button id="btnOlDarkAccent" label="Dark accent" onAction="OnSwatchAction" tag="DarkAccent" />
-            <button id="btnOlLightAccent" label="Light accent" onAction="OnSwatchAction" tag="LightAccent" />
-            <button id="btnOlBrightAccent" label="Bright accent" onAction="OnSwatchAction" tag="BrightAccent" />
-            <button id="btnOlPositive" label="Positive" onAction="OnSwatchAction" tag="Positive" />
-            <button id="btnOlNegative" label="Negative" onAction="OnSwatchAction" tag="Negative" />
-            <button id="btnOlInk" label="Ink" onAction="OnSwatchAction" tag="Ink" />
-          </menu>
+        <!-- Brand Mode & Profile Colours (hidden until valid profile installed) -->
+        <group id="grpOlBrandMode" label="Brand Mode" getVisible="GetBrandProfileVisible">
+          <checkBox id="btnOlColorText" label="Text" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" />
+          <checkBox id="btnOlColorFill" label="Fill" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" />
+        </group>
+        <group id="grpOlComposeColors" getLabel="GetProfileGroupLabel" getVisible="GetBrandProfileVisible">
+          <button id="btnOlPrimary" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Primary" />
+          <button id="btnOlAccent" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Accent" />
+          <button id="btnOlHighlight" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Highlight" />
+          <button id="btnOlDarkAccent" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="DarkAccent" />
+          <button id="btnOlLightAccent" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="LightAccent" />
+          <button id="btnOlBrightAccent" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="BrightAccent" />
+          <button id="btnOlPositive" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Positive" />
+          <button id="btnOlNegative" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Negative" />
+          <button id="btnOlInk" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Ink" />
         </group>
 
         <!-- Table & Inspection -->
         <group id="grpOlTableTools" label="Table Tools">
-          <button id="btnOlCleanTable" label="Clean Table" onAction="OnEditorAction" tag="CleanTable" />
-          <button id="btnOlCopyTable" label="Copy Table" onAction="OnEditorAction" tag="CopyTable" />
-          <button id="btnOlPasteTable" label="Paste Table" onAction="OnEditorAction" tag="PasteTable" />
-          <button id="btnOlInspect" label="Inspect" onAction="OnEditorAction" tag="Inspect" />
+          <button id="btnOlCleanTable" label="Clean Table" imageMso="TableDeleteRowsAndColumnsMenu" onAction="OnEditorAction" tag="CleanTable" />
+          <button id="btnOlCopyTable" label="Copy Table" imageMso="FormatPainter" onAction="OnEditorAction" tag="CopyTable" />
+          <button id="btnOlPasteTable" label="Paste Table" imageMso="PasteSpecial" onAction="OnEditorAction" tag="PasteTable" />
+          <button id="btnOlInspect" label="Inspect" imageMso="Info" onAction="OnEditorAction" tag="Inspect" />
           <button id="btnOlComposeBuildInd" getLabel="GetBuildIndicatorLabel" enabled="false" />
         </group>
 
-        <!-- Prompts, Approval, Save, Time -->
+        <!-- Prompts, Approval, Save -->
         <group id="grpOlComposeActions" label="Draft &amp; Export">
-          <button id="btnOlApproval" label="Approval" onAction="OnExportAction" tag="Approval" />
-          <button id="btnOlReviewDraft" label="Review draft" onAction="OnExportAction" tag="ReviewDraft" />
-          <button id="btnOlChangeDraft" label="Change draft" onAction="OnExportAction" tag="ChangeDraft" />
-          <button id="btnOlComposeSave" label="Save Email" onAction="OnExportAction" tag="SaveEmail" />
-          <button id="btnOlComposeSaveSubj" label="Subject" onAction="OnExportAction" tag="SaveEmailSubject" />
-          <button id="btnOlComposeSaveFolder" label="Save Folder" onAction="OnExportAction" tag="SaveFolder" />
+          <button id="btnOlApproval" label="Approval" imageMso="MailForward" onAction="OnExportAction" tag="Approval" />
+          <button id="btnOlRespond" label="Respond" imageMso="Reply" onAction="OnExportAction" tag="Respond" />
+          <button id="btnOlReviewDraft" label="Review draft" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="ReviewDraft" />
+          <button id="btnOlChangeDraft" label="Change draft" imageMso="ReviewRejectChange" onAction="OnExportAction" tag="ChangeDraft" />
+          <checkBox id="chkOlBccGuard" label="Bcc 'donotsend'" getPressed="GetApprovalBccGuardPressed" onAction="OnApprovalBccGuardToggle" />
+          <button id="btnOlComposeSave" label="Save Email" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" />
+          <button id="btnOlComposeSaveSubj" label="Subject" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmailSubject" />
+          <button id="btnOlComposeSaveFolder" label="Save Folder" imageMso="FileOpen" onAction="OnExportAction" tag="SaveFolder" getSupertip="GetSaveFolderSupertip" />
         </group>
 
+        <!-- Time & About -->
         <group id="grpOlComposeTime" label="Time &amp; About">
-          <button id="btnOlComposeDate" label="Date" onAction="OnTimeAction" tag="Date" />
-          <button id="btnOlComposeTime" getLabel="GetTimeButtonLabel" onAction="OnTimeAction" tag="Time" />
-          <button id="btnOlComposeUtcFixed" label="UTC (fixed)" onAction="OnTimeAction" tag="UtcFixed" />
-          <toggleButton id="tglOlComposeZulu" label="Zulu time (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" />
-          <button id="btnOlComposeBuildInfo" label="Build info" onAction="OnTimeAction" tag="BuildInfo" />
+          <button id="btnOlComposeDate" label="Date" imageMso="DateAndTimeInsert" onAction="OnTimeAction" tag="Date" />
+          <button id="btnOlComposeTime" getLabel="GetTimeButtonLabel" imageMso="TimeInsert" onAction="OnTimeAction" tag="Time" />
+          <button id="btnOlComposeUtcFixed" label="UTC (fixed)" imageMso="TimeInsert" onAction="OnTimeAction" tag="UtcFixed" />
+          <checkBox id="tglOlComposeZulu" label="Zulu time (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" />
+          <button id="btnOlComposeBuildInfo" label="Build info" imageMso="Info" onAction="OnTimeAction" tag="BuildInfo" />
         </group>
       </tab>
     </tabs>

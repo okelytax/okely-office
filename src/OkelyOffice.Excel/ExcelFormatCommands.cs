@@ -430,9 +430,10 @@ namespace OkelyOffice.Excel
                     try { hasFilter = Convert.ToBoolean(targetRange.Worksheet.FilterMode); } catch { }
                 }
 
-                // Fast path when entire targetRange has uniform NumberFormat AND no worksheet filter is active
+                // Fast path when entire targetRange has uniform NumberFormat:
+                // Apply bulk first, then batch contiguous hidden-row blocks so filtered tables format quickly AND completely!
                 object uniformObj = targetRange.NumberFormat;
-                if (!hasFilter && uniformObj != null && !(uniformObj is DBNull))
+                if (uniformObj != null && !(uniformObj is DBNull))
                 {
                     string uFmt = Convert.ToString(uniformObj) ?? "General";
                     var uRes = transformer(uFmt);
@@ -441,7 +442,7 @@ namespace OkelyOffice.Excel
                         UiPrompts.ShowWarning("Okely Office - Number Format", uRes.Reason);
                         return;
                     }
-                    targetRange.NumberFormat = uRes.OutputFormat;
+                    AssignNumberFormatIncludingHiddenRows(targetRange, uRes.OutputFormat, hasFilter);
                     return;
                 }
 
@@ -479,6 +480,47 @@ namespace OkelyOffice.Excel
             {
                 UiPrompts.ShowInfo("Okely Office - Partial Format Update",
                     $"Updated {changed} cell(s); skipped {skipped} cell(s).\nReasons: {string.Join("; ", skipReasons)}");
+            }
+        }
+
+        private static void AssignNumberFormatIncludingHiddenRows(dynamic targetRange, string numberFormat, bool checkHiddenRows)
+        {
+            targetRange.NumberFormat = numberFormat;
+            if (!checkHiddenRows) return;
+
+            foreach (dynamic area in targetRange.Areas)
+            {
+                try
+                {
+                    long totalCells = Convert.ToInt64(area.CountLarge);
+                    if (totalCells <= 1) continue;
+                    dynamic visible = null;
+                    try { visible = area.SpecialCells(12); } catch { } // xlCellTypeVisible = 12
+                    if (visible != null && Convert.ToInt64(visible.CountLarge) >= totalCells) continue;
+
+                    int rowCount = Convert.ToInt32(area.Rows.Count);
+                    int colCount = Convert.ToInt32(area.Columns.Count);
+                    dynamic ws = area.Worksheet;
+                    int runStart = 0;
+                    for (int r = 1; r <= rowCount; r++)
+                    {
+                        bool hidden = Convert.ToBoolean(area.Rows[r].EntireRow.Hidden);
+                        if (hidden)
+                        {
+                            if (runStart == 0) runStart = r;
+                        }
+                        else if (runStart > 0)
+                        {
+                            ws.Range[area.Cells[runStart, 1], area.Cells[r - 1, colCount]].NumberFormat = numberFormat;
+                            runStart = 0;
+                        }
+                    }
+                    if (runStart > 0)
+                    {
+                        ws.Range[area.Cells[runStart, 1], area.Cells[rowCount, colCount]].NumberFormat = numberFormat;
+                    }
+                }
+                catch { }
             }
         }
 

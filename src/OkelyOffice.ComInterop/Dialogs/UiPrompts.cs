@@ -349,11 +349,26 @@ namespace OkelyOffice.ComInterop.Dialogs
             }
         }
 
-        public static List<string> PromptNamePicker(IReadOnlyList<DefinedNameSpec> names)
+        public static List<string> PromptNamePicker(IReadOnlyList<DefinedNameSpec> names, ISet<string> alreadyInstalledNames = null)
         {
             if (AutomationHook != null)
             {
                 return AutomationHook.PromptNamePicker(names);
+            }
+
+            // Compute dependencies locked in because dependent analysis functions are already installed in the workbook
+            var lockedByInstalled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (alreadyInstalledNames != null && alreadyInstalledNames.Count > 0)
+            {
+                foreach (string installed in alreadyInstalledNames)
+                {
+                    DefinedNameSpec spec = DefinedNameCatalog.FindByName(installed);
+                    if (spec == null) continue;
+                    foreach (string dep in spec.Dependencies)
+                    {
+                        lockedByInstalled.Add(dep);
+                    }
+                }
             }
 
             using (var form = new Form())
@@ -365,7 +380,9 @@ namespace OkelyOffice.ComInterop.Dialogs
 
                 var statusLabel = new Label
                 {
-                    Text = "Select names to install at workbook scope. Required dependencies are kept checked automatically.",
+                    Text = lockedByInstalled.Count > 0
+                        ? $"Select names to install at workbook scope. Required by existing workbook names: {string.Join(", ", lockedByInstalled)}."
+                        : "Select names to install at workbook scope. Required dependencies are kept checked automatically.",
                     Dock = DockStyle.Top,
                     Height = 36,
                     Padding = new Padding(10, 8, 10, 4)
@@ -416,12 +433,17 @@ namespace OkelyOffice.ComInterop.Dialogs
                     }
                     else
                     {
-                        // Block unchecking if another checked item depends on this one
+                        // Block unchecking if another checked item or already-installed workbook name depends on this one
                         var dependents = DefinedNameCatalog.FindSelectedDependents(toggledName, currentSelected);
                         if (dependents.Count > 0)
                         {
                             e.NewValue = CheckState.Checked;
                             statusLabel.Text = $"Cannot clear '{toggledName}' while required by: {string.Join(", ", dependents)}.";
+                        }
+                        else if (lockedByInstalled.Contains(toggledName))
+                        {
+                            e.NewValue = CheckState.Checked;
+                            statusLabel.Text = $"'{toggledName}' stays selected because an already-installed analysis function requires it.";
                         }
                     }
                 };
@@ -448,9 +470,14 @@ namespace OkelyOffice.ComInterop.Dialogs
                 btnNone.Click += (s, e) =>
                 {
                     suppressEvents = true;
-                    for (int i = 0; i < list.Items.Count; i++) list.SetItemChecked(i, false);
+                    for (int i = 0; i < list.Items.Count; i++)
+                    {
+                        list.SetItemChecked(i, lockedByInstalled.Contains(names[i].Name));
+                    }
                     suppressEvents = false;
-                    statusLabel.Text = "No names selected.";
+                    statusLabel.Text = lockedByInstalled.Count > 0
+                        ? $"Cleared optional names; retained required dependencies ({string.Join(", ", lockedByInstalled)})."
+                        : "No names selected.";
                 };
 
                 bottomPanel.Controls.AddRange(new Control[] { btnAll, btnNone, btnApply, btnCancel });

@@ -30,6 +30,7 @@
   <ItemGroup>
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="OutlookAddIn.cs" />
+    <Compile Include="OutlookExplorerEventsSink.cs" />
     <Compile Include="OutlookController.cs" />
     <Compile Include="OutlookDraftFormatter.cs" />
     <Compile Include="OutlookWordEditorCommands.cs" />
@@ -39,6 +40,18 @@
     <EmbeddedResource Include="Ribbon\MailComposeRibbon.xml" />
     <EmbeddedResource Include="Ribbon\MailReadRibbon.xml" />
     <EmbeddedResource Include="Ribbon\AppointmentRibbon.xml" />
+    <Content Include="Prompts\Prompt_Email.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Prompts\Prompt_Review_Draft.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Prompts\Prompt_Change_Draft.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Prompts\Prompt_Approval.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

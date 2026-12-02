@@ -10,6 +10,8 @@ namespace OkelyOffice.Word
     internal sealed class WordTableStyleSnapshot
     {
         public string StyleName { get; set; }
+        public string SourceDocumentPath { get; set; }
+        public object SourceDocument { get; set; }
         public float TopPaddingPt { get; set; }
         public float BottomPaddingPt { get; set; }
         public float LeftPaddingPt { get; set; }
@@ -367,10 +369,24 @@ namespace OkelyOffice.Word
 
             string styleName = null;
             try { styleName = Convert.ToString(tbl.Style.NameLocal); } catch { }
+            dynamic srcDoc = null;
+            string srcDocPath = null;
+            try
+            {
+                srcDoc = tbl.Range.Document;
+                string p = Convert.ToString(srcDoc.Path);
+                if (!string.IsNullOrEmpty(p))
+                {
+                    srcDocPath = Convert.ToString(srcDoc.FullName);
+                }
+            }
+            catch { }
 
             _tableSnapshot = new WordTableStyleSnapshot
             {
                 StyleName = styleName,
+                SourceDocumentPath = srcDocPath,
+                SourceDocument = srcDoc,
                 TopPaddingPt = Convert.ToSingle(tbl.TopPadding),
                 BottomPaddingPt = Convert.ToSingle(tbl.BottomPadding),
                 LeftPaddingPt = Convert.ToSingle(tbl.LeftPadding),
@@ -385,7 +401,7 @@ namespace OkelyOffice.Word
                 UiPrompts.ShowWarning("Okely Office - Paste Table", "No table formatting snapshot has been copied yet. Use Copy Table first.");
                 return;
             }
-            if (!_ctrl.TryGetSelection(out dynamic sel, out _)) return;
+            if (!_ctrl.TryGetSelection(out dynamic sel, out dynamic targetDoc)) return;
             if (!TryResolveSingleContainingTable(sel, out dynamic tbl))
             {
                 UiPrompts.ShowWarning("Okely Office - Paste Table", "Select or place the caret inside a target table to paste formatting.");
@@ -397,8 +413,37 @@ namespace OkelyOffice.Word
             {
                 if (!string.IsNullOrEmpty(_tableSnapshot.StyleName))
                 {
-                    try { tbl.Style = _tableSnapshot.StyleName; }
-                    catch { warning = $"Table style '{_tableSnapshot.StyleName}' was not available in the target document; applied padding only."; }
+                    bool styleApplied = false;
+                    try
+                    {
+                        tbl.Style = _tableSnapshot.StyleName;
+                        styleApplied = true;
+                    }
+                    catch { }
+
+                    // Cross-document transfer: if style is missing in targetDoc, try OrganizerCopy from saved source doc
+                    if (!styleApplied)
+                    {
+                        try
+                        {
+                            string srcPath = _tableSnapshot.SourceDocumentPath;
+                            string dstPath = Convert.ToString(targetDoc.FullName);
+                            if (!string.IsNullOrEmpty(srcPath) && System.IO.File.Exists(srcPath) &&
+                                !string.IsNullOrEmpty(Convert.ToString(targetDoc.Path)) &&
+                                !string.Equals(srcPath, dstPath, StringComparison.OrdinalIgnoreCase))
+                            {
+                                _ctrl.App.OrganizerCopy(srcPath, dstPath, _tableSnapshot.StyleName, 3); // wdOrganizerObjectStyles = 3
+                                tbl.Style = _tableSnapshot.StyleName;
+                                styleApplied = true;
+                            }
+                        }
+                        catch { }
+                    }
+
+                    if (!styleApplied)
+                    {
+                        warning = $"Table style '{_tableSnapshot.StyleName}' was not available in the target document; applied padding only.";
+                    }
                 }
                 tbl.TopPadding = _tableSnapshot.TopPaddingPt;
                 tbl.BottomPadding = _tableSnapshot.BottomPaddingPt;

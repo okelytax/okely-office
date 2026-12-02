@@ -172,5 +172,42 @@ namespace OkelyOffice.Tests
             Assert.AreEqual("'O''Brien Summary'!A1:B10", ReferenceFormatter.FormatSheetCellReference("O'Brien Summary", new[] { "$A$1:$B$10" }, asFormula: false));
             Assert.AreEqual("='Model Sheet'!C2,'Model Sheet'!E4:F8", ReferenceFormatter.FormatSheetCellReference("Model Sheet", new[] { "$C$2", "$E$4:$F$8" }, asFormula: true));
         }
+
+        [Test]
+        public static void TaxReviewCatalogContains63ValidRegexesCoveringKeyAustralianTaxTerms()
+        {
+            Assert.AreEqual(63, TaxReviewCatalog.DefaultRows.Count);
+            foreach (var row in TaxReviewCatalog.DefaultRows)
+            {
+                Assert.IsTrue(!string.IsNullOrWhiteSpace(row.Category));
+                Assert.IsTrue(!string.IsNullOrWhiteSpace(row.SearchRoot));
+                Assert.IsTrue(!string.IsNullOrWhiteSpace(row.RegexPattern));
+                Assert.IsTrue(!string.IsNullOrWhiteSpace(row.Reason));
+                var rx = new System.Text.RegularExpressions.Regex(row.RegexPattern, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                Assert.NotNull(rx);
+            }
+
+            string sample = "AASB 16 ROU lease depreciation, FBT meal entertainment, TOFA unrealised FX, and black-hole s40-880 costs";
+            var matchedRoots = TaxReviewCatalog.DefaultRows
+                .Where(r => System.Text.RegularExpressions.Regex.IsMatch(sample, r.RegexPattern, System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                .Select(r => r.SearchRoot)
+                .ToList();
+
+            Assert.IsTrue(matchedRoots.Contains("AASB 16"));
+            Assert.IsTrue(matchedRoots.Contains("Right of Use"));
+            Assert.IsTrue(matchedRoots.Contains("Depreciation"));
+            Assert.IsTrue(matchedRoots.Contains("Fringe Benefit"));
+            Assert.IsTrue(matchedRoots.Contains("TOFA"));
+            Assert.IsTrue(matchedRoots.Contains("Unrealised"));
+            Assert.IsTrue(matchedRoots.Contains("FX"));
+            Assert.IsTrue(matchedRoots.Contains("Blackhole expenditure / Business Related costs"));
+
+            // Verify zero-base movement labels and structured table usage in DefinedNameCatalog
+            string pctFormula = DefinedNameCatalog.FindByName("Okely_Percent_Change").Formula;
+            Assert.Contains("Positive from Zero", pctFormula);
+            Assert.Contains("Zero from Positive", pctFormula);
+            string taxFormula = DefinedNameCatalog.TaxReviewFunction.Formula;
+            Assert.Contains("Okely_Tax_Analysis_Rules[#Data]", taxFormula);
+        }
     }
 }

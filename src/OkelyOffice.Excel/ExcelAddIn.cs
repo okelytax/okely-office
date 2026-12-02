@@ -64,7 +64,6 @@ namespace OkelyOffice.Excel
             _application = Application;
             try
             {
-                // Expose automation bridge for isolated integration tests and diagnostics
                 dynamic addIn = AddInInst;
                 addIn.Object = this;
             }
@@ -114,6 +113,7 @@ namespace OkelyOffice.Excel
         public void OnRibbonLoad(IRibbonUI ribbonUI) => Controller.OnRibbonLoad(ribbonUI);
 
         public string GetScopeSelectedId(IRibbonControl control) => Controller.GetScopeSelectedId();
+        public string GetScopeMenuLabel(IRibbonControl control) => Controller.GetScopeMenuLabel();
         public void OnScopeDropDownAction(IRibbonControl control, string selectedId, int selectedIndex) => Controller.SetScopeById(selectedId);
         public bool GetMoreScopeSelectionPressed(IRibbonControl control) => Controller.GetScopeSelectedId() == "scopeSelection";
         public bool GetMoreScopeTablePressed(IRibbonControl control) => Controller.GetScopeSelectedId() == "scopeTableColumn";
@@ -143,6 +143,9 @@ namespace OkelyOffice.Excel
         public void OnModelRoleAction(IRibbonControl control) => Controller.ApplyModelRole(control.Tag);
         public bool GetProfileQuickStylesPressed(IRibbonControl control) => Controller.ProfileQuickStylesActive;
         public bool GetProfileQuickStylesEnabled(IRibbonControl control) => Controller.HasValidProfileQuickStyles;
+        public bool GetBrandProfileVisible(IRibbonControl control) => Controller.HasBrandProfile;
+        public string GetProfileGroupLabel(IRibbonControl control) => Controller.GetProfileGroupLabel();
+        public string GetSwatchLabel(IRibbonControl control) => Controller.GetSwatchLabel(control.Tag);
         public void OnProfileQuickStylesToggle(IRibbonControl control, bool pressed) => Controller.ToggleProfileQuickStyles(pressed);
         public bool GetShowStyleShortcutsPressed(IRibbonControl control) => Controller.ShowSeparateStyleShortcuts;
         public bool GetShowStyleShortcutsVisible(IRibbonControl control) => Controller.ShowSeparateStyleShortcuts;

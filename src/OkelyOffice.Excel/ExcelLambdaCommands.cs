@@ -40,11 +40,12 @@ namespace OkelyOffice.Excel
             if (wb == null) return;
 
             var pickerSpecs = DefinedNameCatalog.PickerNames;
-            List<string> chosen = UiPrompts.PromptNamePicker(pickerSpecs);
+            var existingMap = SnapshotExistingWorkbookNames(wb);
+            var existingSet = new HashSet<string>(existingMap.Keys, StringComparer.OrdinalIgnoreCase);
+            List<string> chosen = UiPrompts.PromptNamePicker(pickerSpecs, existingSet);
             if (chosen == null || chosen.Count == 0) return;
 
             var ordered = DefinedNameCatalog.ResolveInstallOrder(chosen);
-            var existingMap = SnapshotExistingWorkbookNames(wb);
             var collisions = ordered.Where(s => existingMap.ContainsKey(s.Name)).Select(s => s.Name).ToList();
 
             if (collisions.Count > 0)
@@ -164,6 +165,43 @@ namespace OkelyOffice.Excel
                     }
                     return;
                 }
+
+                // Append any missing default catalogue terms while preserving user edits and custom rows
+                try
+                {
+                    dynamic existingTable = null;
+                    foreach (dynamic lo in targetSheet.ListObjects)
+                    {
+                        if (string.Equals(Convert.ToString(lo.Name), "Okely_Tax_Analysis_Rules", StringComparison.OrdinalIgnoreCase))
+                        {
+                            existingTable = lo;
+                            break;
+                        }
+                    }
+                    if (existingTable != null)
+                    {
+                        var presentRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        if (existingTable.DataBodyRange != null)
+                        {
+                            foreach (dynamic cell in existingTable.ListColumns[2].DataBodyRange.Cells)
+                            {
+                                string v = (Convert.ToString(cell.Value2) ?? string.Empty).Trim();
+                                if (v.Length > 0) presentRoots.Add(v);
+                            }
+                        }
+                        foreach (TaxReviewRuleRow rule in TaxReviewCatalog.DefaultRows)
+                        {
+                            if (presentRoots.Contains(rule.SearchRoot)) continue;
+                            dynamic newRow = existingTable.ListRows.Add();
+                            newRow.Range.Cells[1, 1].Value2 = rule.Category;
+                            newRow.Range.Cells[1, 2].Value2 = rule.SearchRoot;
+                            newRow.Range.Cells[1, 3].Value2 = rule.RegexPattern;
+                            newRow.Range.Cells[1, 4].Value2 = rule.Reason;
+                            presentRoots.Add(rule.SearchRoot);
+                        }
+                    }
+                }
+                catch { }
             }
             else
             {
@@ -174,20 +212,22 @@ namespace OkelyOffice.Excel
                     targetSheet.Cells[1, c].Value2 = expectedHeaders[c - 1];
                     targetSheet.Cells[1, c].Font.Bold = true;
                 }
-                // Populate strictly neutral synthetic placeholder examples (no pre-supplied tax positions!)
-                targetSheet.Cells[2, 1].Value2 = "Sample Category A";
-                targetSheet.Cells[2, 2].Value2 = "sample keyword";
-                targetSheet.Cells[2, 3].Value2 = @"\bsample\s+keyword\b";
-                targetSheet.Cells[2, 4].Value2 = "Neutral synthetic example rule for review workflow.";
 
-                targetSheet.Cells[3, 1].Value2 = "Sample Category B";
-                targetSheet.Cells[3, 2].Value2 = "example phrase";
-                targetSheet.Cells[3, 3].Value2 = @"\bexample\s+phrase\b";
-                targetSheet.Cells[3, 4].Value2 = "Neutral synthetic example rule for user judgement.";
+                var rows = TaxReviewCatalog.DefaultRows;
+                object[,] grid = new object[rows.Count, 4];
+                for (int i = 0; i < rows.Count; i++)
+                {
+                    grid[i, 0] = rows[i].Category;
+                    grid[i, 1] = rows[i].SearchRoot;
+                    grid[i, 2] = rows[i].RegexPattern;
+                    grid[i, 3] = rows[i].Reason;
+                }
+                int lastRow = rows.Count + 1;
+                targetSheet.Range[$"A2:D{lastRow}"].Value2 = grid;
 
                 try
                 {
-                    dynamic tblRange = targetSheet.Range["A1:D3"];
+                    dynamic tblRange = targetSheet.Range[$"A1:D{lastRow}"];
                     dynamic lo = targetSheet.ListObjects.Add(1, tblRange, Type.Missing, 1); // xlSrcRange=1, xlYes=1
                     lo.Name = "Okely_Tax_Analysis_Rules";
                     targetSheet.Columns["A:D"].AutoFit();

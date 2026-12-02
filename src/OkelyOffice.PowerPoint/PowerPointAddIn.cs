@@ -101,6 +101,9 @@ namespace OkelyOffice.PowerPoint
         public void OnColorTextToggle(IRibbonControl control, bool pressed) => Controller.SetColorTextMode(pressed);
         public bool GetColorFillPressed(IRibbonControl control) => Controller.ColorFillMode;
         public void OnColorFillToggle(IRibbonControl control, bool pressed) => Controller.SetColorFillMode(pressed);
+        public bool GetBrandProfileVisible(IRibbonControl control) => Controller.HasBrandProfile;
+        public string GetProfileGroupLabel(IRibbonControl control) => Controller.GetProfileGroupLabel();
+        public string GetSwatchLabel(IRibbonControl control) => Controller.GetSwatchLabel(control.Tag);
         public void OnSwatchAction(IRibbonControl control) => Controller.ApplySwatch(control.Tag);
 
         public void OnToolAction(IRibbonControl control) => Controller.ExecuteToolAction(control.Tag);

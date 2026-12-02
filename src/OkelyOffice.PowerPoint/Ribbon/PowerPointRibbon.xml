@@ -2,81 +2,83 @@
 <customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="OnRibbonLoad">
   <ribbon>
     <tabs>
-      <!-- Mirrored Profile Colours on PowerPoint Home tab sharing identical state -->
+      <!-- Mirrored Profile Colours on PowerPoint Home tab (hidden until a valid external profile is installed) -->
       <tab idMso="TabHome">
-        <group id="okelyPptHomeColors" label="Okely Colours">
-          <toggleButton id="pptHomeColorText" label="Text" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" />
-          <toggleButton id="pptHomeColorFill" label="Fill" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" />
-          <menu id="pptHomeSwatches" label="Swatches">
-            <button id="pptHomePrimary" label="Primary" onAction="OnSwatchAction" tag="Primary" />
-            <button id="pptHomeAccent" label="Accent" onAction="OnSwatchAction" tag="Accent" />
-            <button id="pptHomeHighlight" label="Highlight" onAction="OnSwatchAction" tag="Highlight" />
-            <button id="pptHomeDarkAccent" label="Dark accent" onAction="OnSwatchAction" tag="DarkAccent" />
-            <button id="pptHomeLightAccent" label="Light accent" onAction="OnSwatchAction" tag="LightAccent" />
-            <button id="pptHomeBrightAccent" label="Bright accent" onAction="OnSwatchAction" tag="BrightAccent" />
-            <button id="pptHomePositive" label="Positive" onAction="OnSwatchAction" tag="Positive" />
-            <button id="pptHomeNegative" label="Negative" onAction="OnSwatchAction" tag="Negative" />
-            <button id="pptHomeInk" label="Ink" onAction="OnSwatchAction" tag="Ink" />
+        <group id="okelyPptHomeColors" getLabel="GetProfileGroupLabel" getVisible="GetBrandProfileVisible">
+          <checkBox id="pptHomeColorText" label="Text" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" />
+          <checkBox id="pptHomeColorFill" label="Fill" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" />
+          <menu id="pptHomeSwatches" label="Swatches" imageMso="ShapeFillColorPicker">
+            <button id="pptHomePrimary" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Primary" />
+            <button id="pptHomeAccent" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Accent" />
+            <button id="pptHomeHighlight" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Highlight" />
+            <button id="pptHomeDarkAccent" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="DarkAccent" />
+            <button id="pptHomeLightAccent" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="LightAccent" />
+            <button id="pptHomeBrightAccent" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="BrightAccent" />
+            <button id="pptHomePositive" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Positive" />
+            <button id="pptHomeNegative" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Negative" />
+            <button id="pptHomeInk" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Ink" />
           </menu>
         </group>
       </tab>
 
       <!-- Dedicated Okely Office tab -->
-      <tab id="okelyPptTab" label="Okely Office">
+      <tab id="okelyPptTab" label="Okely Office" keytip="OO">
         <!-- Margins -->
         <group id="grpPptMargins" label="Margins">
-          <button id="btnPptAll0" label="All 0" onAction="OnMarginAction" tag="All0" />
-          <button id="btnPptAll001" label="All 0.01" onAction="OnMarginAction" tag="All001" />
-          <button id="btnPptSetMargin" label="Set" onAction="OnMarginAction" tag="Set" />
-          <button id="btnPptTopInc" label="Top +0.01" onAction="OnMarginAction" tag="TopInc" />
-          <button id="btnPptBottomInc" label="Bottom +0.01" onAction="OnMarginAction" tag="BottomInc" />
-          <button id="btnPptLRInc" label="L/R +0.01" onAction="OnMarginAction" tag="LRInc" />
+          <button id="btnPptAll0" label="All 0" keytip="M0" imageMso="TableCellMarginsGallery" onAction="OnMarginAction" tag="All0" screentip="All margins 0 cm" supertip="Set all four margins of selected shapes or table cells to 0 cm." />
+          <button id="btnPptAll001" label="All 0.01" keytip="M1" imageMso="TableCellMarginsGallery" onAction="OnMarginAction" tag="All001" screentip="All margins 0.01 cm" supertip="Set all four margins of selected shapes or table cells to 0.01 cm." />
+          <button id="btnPptSetMargin" label="Set" keytip="MS" imageMso="TableCellCustomMarginsDialog" onAction="OnMarginAction" tag="Set" screentip="Set custom margins" supertip="Prompt for a centimetre value and apply it to all four sides." />
+          <button id="btnPptTopInc" label="Top +0.01" imageMso="ObjectNudgeUp" onAction="OnMarginAction" tag="TopInc" supertip="Increase top text margin by 0.01 cm." />
+          <button id="btnPptBottomInc" label="Bottom +0.01" imageMso="ObjectNudgeDown" onAction="OnMarginAction" tag="BottomInc" supertip="Increase bottom text margin by 0.01 cm." />
+          <button id="btnPptLRInc" label="L/R +0.01" imageMso="ObjectNudgeRight" onAction="OnMarginAction" tag="LRInc" supertip="Increase left and right text margins by 0.01 cm." />
         </group>
 
         <!-- Bullets -->
         <group id="grpPptBullets" label="Bullets">
-          <button id="btnPptBulletReset" label="Reset 0/0.10" onAction="OnBulletAction" tag="Reset" />
-          <button id="btnPptBulletInc" label="Bullet +0.10" onAction="OnBulletAction" tag="BulletInc" />
-          <button id="btnPptBulletDec" label="Bullet -0.10" onAction="OnBulletAction" tag="BulletDec" />
-          <button id="btnPptGapInc" label="Gap +0.10" onAction="OnBulletAction" tag="GapInc" />
-          <button id="btnPptGapDec" label="Gap -0.10" onAction="OnBulletAction" tag="GapDec" />
-          <button id="btnPptBulletOff" label="Off" onAction="OnBulletAction" tag="Off" />
+          <button id="btnPptBulletReset" label="Reset 0/0.10" keytip="BR" imageMso="BulletsGallery" onAction="OnBulletAction" tag="Reset" screentip="Reset bullet geometry" supertip="Set bullet marker to 0 cm and gap-to-text to 0.10 cm." />
+          <button id="btnPptBulletInc" label="Bullet +0.10" imageMso="IndentIncrease" onAction="OnBulletAction" tag="BulletInc" supertip="Move bullet right by 0.10 cm while preserving gap to text." />
+          <button id="btnPptBulletDec" label="Bullet -0.10" imageMso="IndentDecrease" onAction="OnBulletAction" tag="BulletDec" supertip="Move bullet left by 0.10 cm while preserving gap to text." />
+          <button id="btnPptGapInc" label="Gap +0.10" imageMso="LineSpacingGallery" onAction="OnBulletAction" tag="GapInc" supertip="Increase bullet-to-text gap by 0.10 cm." />
+          <button id="btnPptGapDec" label="Gap -0.10" imageMso="LineSpacingGallery" onAction="OnBulletAction" tag="GapDec" supertip="Decrease bullet-to-text gap by 0.10 cm." />
+          <button id="btnPptBulletOff" label="Off" keytip="BO" imageMso="ClearFormatting" onAction="OnBulletAction" tag="Off" supertip="Turn bullets off on selected paragraphs while keeping indents." />
         </group>
 
         <!-- Paragraph and alignment -->
         <group id="grpPptAlign" label="Paragraph &amp; Alignment">
-          <button id="btnPptSpacing0" label="Spacing 0" onAction="OnAlignAction" tag="Spacing0" />
-          <button id="btnPptTopLeft" label="Top Left" onAction="OnAlignAction" tag="TopLeft" />
-          <button id="btnPptCentre" label="Centre" onAction="OnAlignAction" tag="Centre" />
-          <button id="btnPptTopRight" label="Top Right" onAction="OnAlignAction" tag="TopRight" />
+          <button id="btnPptSpacing0" label="Spacing 0" keytip="PS" imageMso="LineSpacingGallery" onAction="OnAlignAction" tag="Spacing0" screentip="Spacing 0" supertip="Set space before/after to 0 pt and single line spacing." />
+          <button id="btnPptTopLeft" label="Top Left" keytip="AL" imageMso="AlignLeft" onAction="OnAlignAction" tag="TopLeft" screentip="Top Left (cycles vertical)" supertip="Left-align text and cycle vertical anchor starting at Top." />
+          <button id="btnPptCentre" label="Centre" keytip="AC" imageMso="AlignCenter" onAction="OnAlignAction" tag="Centre" screentip="Centre (cycles vertical)" supertip="Centre-align text and cycle vertical anchor starting at Middle." />
+          <button id="btnPptTopRight" label="Top Right" keytip="AR" imageMso="AlignRight" onAction="OnAlignAction" tag="TopRight" screentip="Top Right (cycles vertical)" supertip="Right-align text and cycle vertical anchor starting at Top." />
         </group>
 
-        <!-- Profile Colours (11 controls) -->
-        <group id="grpPptColors" label="Profile Colours">
-          <toggleButton id="btnPptColorText" label="Text" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" />
-          <toggleButton id="btnPptColorFill" label="Fill" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" />
-          <button id="btnPptSwatchPrimary" label="Primary" onAction="OnSwatchAction" tag="Primary" />
-          <button id="btnPptSwatchAccent" label="Accent" onAction="OnSwatchAction" tag="Accent" />
-          <button id="btnPptSwatchHighlight" label="Highlight" onAction="OnSwatchAction" tag="Highlight" />
-          <button id="btnPptSwatchDarkAccent" label="Dark accent" onAction="OnSwatchAction" tag="DarkAccent" />
-          <button id="btnPptSwatchLightAccent" label="Light accent" onAction="OnSwatchAction" tag="LightAccent" />
-          <button id="btnPptSwatchBrightAccent" label="Bright accent" onAction="OnSwatchAction" tag="BrightAccent" />
-          <button id="btnPptSwatchPositive" label="Positive" onAction="OnSwatchAction" tag="Positive" />
-          <button id="btnPptSwatchNegative" label="Negative" onAction="OnSwatchAction" tag="Negative" />
-          <button id="btnPptSwatchInk" label="Ink" onAction="OnSwatchAction" tag="Ink" />
+        <!-- Brand Mode & Profile Colours (hidden until a valid external profile is installed) -->
+        <group id="grpPptBrandMode" label="Brand Mode" getVisible="GetBrandProfileVisible">
+          <checkBox id="btnPptColorText" label="Text" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" screentip="Brand text" supertip="Apply swatch to text. Tick Text and Fill together for swatch fill with automatic contrast text." />
+          <checkBox id="btnPptColorFill" label="Fill" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" screentip="Brand fill" supertip="Apply swatch to shape or table-cell fill. Tick Text and Fill together for automatic contrast text." />
+        </group>
+        <group id="grpPptColors" getLabel="GetProfileGroupLabel" getVisible="GetBrandProfileVisible">
+          <button id="btnPptSwatchPrimary" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Primary" />
+          <button id="btnPptSwatchAccent" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Accent" />
+          <button id="btnPptSwatchHighlight" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Highlight" />
+          <button id="btnPptSwatchDarkAccent" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="DarkAccent" />
+          <button id="btnPptSwatchLightAccent" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="LightAccent" />
+          <button id="btnPptSwatchBrightAccent" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="BrightAccent" />
+          <button id="btnPptSwatchPositive" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Positive" />
+          <button id="btnPptSwatchNegative" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Negative" />
+          <button id="btnPptSwatchInk" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Ink" />
         </group>
 
         <!-- Tools -->
         <group id="grpPptTools" label="Tools">
-          <button id="btnPptDate" label="Date" onAction="OnToolAction" tag="Date" />
-          <button id="btnPptTime" label="Time" onAction="OnToolAction" tag="Time" />
-          <button id="btnPptCleanTable" label="Clean Table" onAction="OnToolAction" tag="CleanTable" />
-          <button id="btnPptCopyTable" label="Copy Table" onAction="OnToolAction" tag="CopyTable" />
-          <button id="btnPptPasteTable" label="Paste Table" onAction="OnToolAction" tag="PasteTable" />
-          <button id="btnPptPane" label="Pane" onAction="OnToolAction" tag="Pane" />
-          <button id="btnPptInspect" label="Inspect" onAction="OnToolAction" tag="Inspect" />
+          <button id="btnPptDate" label="Date" imageMso="DateAndTimeInsert" onAction="OnToolAction" tag="Date" supertip="Copy today's Perth date (YYYY-MM-DD) to the clipboard." />
+          <button id="btnPptTime" label="Time" imageMso="TimeInsert" onAction="OnToolAction" tag="Time" supertip="Copy current Perth timestamp (+08:00) to the clipboard." />
+          <button id="btnPptCleanTable" label="Clean Table" keytip="CT" imageMso="TableDeleteRowsAndColumnsMenu" onAction="OnToolAction" tag="CleanTable" screentip="Clean Table" supertip="Clean every cell of a selected table (including the final cell) or only selected cells; leaves neighbouring tables untouched." />
+          <button id="btnPptCopyTable" label="Copy Table" imageMso="FormatPainter" onAction="OnToolAction" tag="CopyTable" screentip="Copy Table style" supertip="Capture the current table's styling and padding." />
+          <button id="btnPptPasteTable" label="Paste Table" imageMso="PasteSpecial" onAction="OnToolAction" tag="PasteTable" screentip="Paste Table style" supertip="Apply the copied table styling and padding to target tables." />
+          <button id="btnPptPane" label="Pane" imageMso="FormatObjectTaskPane" onAction="OnToolAction" tag="Pane" supertip="Open the PowerPoint Format Shape pane." />
+          <button id="btnPptInspect" label="Inspect" imageMso="Info" onAction="OnToolAction" tag="Inspect" supertip="Inspect current selection formatting details." />
           <button id="btnPptBuildIndicator" getLabel="GetBuildIndicatorLabel" enabled="false" />
-          <button id="btnPptBuildInfo" label="Build info" onAction="OnToolAction" tag="BuildInfo" />
+          <button id="btnPptBuildInfo" label="Build info" imageMso="Info" onAction="OnToolAction" tag="BuildInfo" />
         </group>
       </tab>
     </tabs>

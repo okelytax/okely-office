@@ -34,6 +34,17 @@ namespace OkelyOffice.Word
         public dynamic App => _app;
         public ProfileConfig Profile => _profile;
         public bool HasValidBulletPreset => _profile.HasValidBulletPreset;
+        public bool HasBrandProfile => _profile.HasBrandProfile;
+
+        public string GetProfileGroupLabel()
+        {
+            return string.IsNullOrWhiteSpace(_profile.Label) ? "Profile Colours" : _profile.Label;
+        }
+
+        public string GetSwatchLabel(string tag)
+        {
+            return Enum.TryParse(tag, true, out SwatchKind kind) ? _profile.GetSwatchLabel(kind) : tag;
+        }
         public bool ColorTextMode => _colorText;
         public bool ColorFillMode => _colorFill;
 
@@ -336,25 +347,46 @@ namespace OkelyOffice.Word
                 return;
             }
 
-            // Collect all field result/code spans inside fullRange so we split strictly around them!
+            // Collect all field spans inside or enclosing fullRange so Word fields are NEVER overwritten!
+            // Checking story-level Fields catches selections that fall strictly inside a field's Result/Code!
             var fieldSpans = new List<Tuple<int, int>>();
             int fieldSkippedCount = 0;
+            bool selectionInsideField = false;
             try
             {
-                foreach (dynamic fld in fullRange.Fields)
+                dynamic storyFields = null;
+                try { storyFields = doc.StoryRanges[Convert.ToInt32(fullRange.StoryType)].Fields; } catch { }
+                dynamic fieldsToCheck = storyFields ?? fullRange.Fields;
+                foreach (dynamic fld in fieldsToCheck)
                 {
-                    int fStart = Convert.ToInt32(fld.Code.Start) - 1; // include opening field char
-                    int fEnd = Convert.ToInt32(fld.Result.End) + 1;   // include closing field char
-                    fStart = Math.Max(origStart, fStart);
-                    fEnd = Math.Min(origEnd, fEnd);
-                    if (fEnd > fStart)
+                    try
                     {
-                        fieldSpans.Add(Tuple.Create(fStart, fEnd));
-                        fieldSkippedCount++;
+                        int fStart = Convert.ToInt32(fld.Code.Start) - 1;
+                        int fEnd = Convert.ToInt32(fld.Result.End) + 1;
+                        if (fEnd <= origStart || fStart >= origEnd) continue;
+                        if (fStart <= origStart && fEnd >= origEnd)
+                        {
+                            selectionInsideField = true;
+                        }
+                        int clampedStart = Math.Max(origStart, fStart);
+                        int clampedEnd = Math.Min(origEnd, fEnd);
+                        if (clampedEnd > clampedStart)
+                        {
+                            fieldSpans.Add(Tuple.Create(clampedStart, clampedEnd));
+                            fieldSkippedCount++;
+                        }
                     }
+                    catch { }
                 }
             }
             catch { }
+
+            if (selectionInsideField && fieldSpans.Count > 0 && fieldSpans[0].Item1 <= origStart && fieldSpans[0].Item2 >= origEnd)
+            {
+                UiPrompts.ShowWarning("Okely Office - Convert",
+                    "The selection is inside a Word field. Select ordinary document text separately; field values are not converted.");
+                return;
+            }
 
             fieldSpans.Sort((a, b) => a.Item1.CompareTo(b.Item1));
 

@@ -69,7 +69,15 @@ namespace OkelyOffice.IntegrationTests
 
                 string xml = Convert.ToString(addInObj.GetRibbonXml());
                 IntegrationContext.ValidateRibbonXml(xml);
-                ctx.Pass("Excel", "Ribbon XML valid with contextMenus", $"{xml.Length} chars");
+                bool hasAll9Menus = xml.Contains("ContextMenuCell") && xml.Contains("ContextMenuCellLayout") &&
+                    xml.Contains("ContextMenuRow") && xml.Contains("ContextMenuRowLayout") &&
+                    xml.Contains("ContextMenuColumn") && xml.Contains("ContextMenuColumnLayout") &&
+                    xml.Contains("ContextMenuListRange") && xml.Contains("ContextMenuListRangeLayout") &&
+                    xml.Contains("ContextMenuPivotTable");
+                ctx.Check("Excel", "Ribbon XML valid with all 9 contextMenus, Home insertAfterMso, keytips, and profile visibility",
+                    hasAll9Menus && xml.Contains("insertAfterMso=\"GroupNumber\"") && xml.Contains("keytip=\"OO\"") && xml.Contains("GetBrandProfileVisible"),
+                    "Missing expected context menus, Home placement, keytips, or profile visibility attributes.",
+                    $"{xml.Length} chars");
 
                 wb = app.Workbooks.Add();
                 dynamic ws = wb.Worksheets[1];
@@ -167,10 +175,12 @@ namespace OkelyOffice.IntegrationTests
                 ws.Range["A16"].Formula2 = "=Okely_TestThreshold(100, 0, 50, 0.1, \"DIFF\", \"ANY\")"; // Conclusive TRUE via amount test even though pct is from-zero!
                 ws.Range["A17"].Formula2 = "=Okely_TestThreshold(100, 0, 500, 0.1, \"DIFF\", \"BOTH\")"; // Conclusive FALSE via amount test!
                 ws.Range["A18"].Formula2 = "=Okely_SignificantMovement(100, 0, 50, 0.1, \"DIFF\", \"PERCENT\")"; // Indeterminate -> Review from zero!
-                ws.Range["A19"].Formula2 = "=Okely_Tax_Analysis_SearchTerms(\"Contains sample keyword item\", , , 500, 100, 50, 0.1)";
+                ws.Range["A19"].Formula2 = "=Okely_Tax_Analysis_SearchTerms(\"AASB 16 lease depreciation adjustment\", , , 500, 100, 50, 0.1)";
                 ws.Range["A20"].Value2 = "Widget * Special";
                 ws.Range["B20"].Value2 = "MatchedLiteralWildcard";
                 ws.Range["A21"].Formula2 = "=Okely_SearchContains(\"*\", A20:A20, B20:B20)"; // Wildcard treated literally!
+                ws.Range["A22"].Formula2 = "=Okely_Percent_Change(100, 0)";
+                ws.Range["A23"].Formula2 = "=Okely_Percent_Change(0, 100)";
                 app.CalculateFullRebuild();
 
                 ctx.Check("Excel", "Live Excel LAMBDA evaluation: _BasisPoint & Okely_Tax_Amount(110,10%)=10",
@@ -186,12 +196,54 @@ namespace OkelyOffice.IntegrationTests
                     Convert.ToString(ws.Range["A21"].Value2) == "MatchedLiteralWildcard",
                     $"A12={ws.Range["A12"].Value2}, A13={ws.Range["A13"].Value2}, A14={ws.Range["A14"].Value2}, A15={ws.Range["A15"].Value2}, A21={ws.Range["A21"].Value2}");
 
-                ctx.Check("Excel", "Live Excel LAMBDA evaluation: Materiality conclusive/indeterminate & Tax Review",
+                string taxResult = Convert.ToString(ws.Range["A19"].Value2);
+                int taxRuleRows = Convert.ToInt32(wb.Worksheets["Okely_Tax_Analysis"].ListObjects["Okely_Tax_Analysis_Rules"].ListRows.Count);
+                ctx.Check("Excel", "Live Excel LAMBDA evaluation: Materiality, Zero-base labels & 63-row Tax Review",
                     Convert.ToBoolean(ws.Range["A16"].Value2) == true &&
                     Convert.ToBoolean(ws.Range["A17"].Value2) == false &&
                     Convert.ToString(ws.Range["A18"].Value2) == "Review from zero" &&
-                    Convert.ToString(ws.Range["A19"].Value2).Contains("Sample Category A"),
-                    $"A16={ws.Range["A16"].Value2}, A17={ws.Range["A17"].Value2}, A18={ws.Range["A18"].Value2}, A19={ws.Range["A19"].Value2}");
+                    Convert.ToString(ws.Range["A22"].Value2) == "Positive from Zero" &&
+                    Convert.ToString(ws.Range["A23"].Value2) == "Zero from Positive" &&
+                    taxRuleRows == 63 &&
+                    taxResult.Contains("Depreciation") && taxResult.Contains("Lease") && taxResult.Contains("AASB 16"),
+                    $"A16={ws.Range["A16"].Value2}, A17={ws.Range["A17"].Value2}, A18={ws.Range["A18"].Value2}, A19={taxResult}, A22={ws.Range["A22"].Value2}, A23={ws.Range["A23"].Value2}, Rows={taxRuleRows}");
+
+                // 7b. Native Excel IconSetCondition (Flags) and 3-stop ColorScale + text-movement rules!
+                ws.Range["E2"].Value2 = 15;
+                ws.Range["E3"].Value2 = 0;
+                ws.Range["E4"].Value2 = -15;
+                ws.Range["E5"].Value2 = "Positive from Zero";
+                ws.Range["E2:E5"].Select();
+                addInObj.InvokeCommand("Conditional", "Flags");
+                bool hasNativeIconSet = false;
+                for (int fcIdx = 1; fcIdx <= Convert.ToInt32(ws.Range["E2:E5"].FormatConditions.Count); fcIdx++)
+                {
+                    if (Convert.ToInt32(ws.Range["E2:E5"].FormatConditions[fcIdx].Type) == 6) hasNativeIconSet = true; // xlIconSets = 6
+                }
+                addInObj.InvokeCommand("Conditional", "ColorScale");
+                bool hasNativeColorScale = false;
+                bool hasNilRule = false;
+                for (int fcIdx = 1; fcIdx <= Convert.ToInt32(ws.Range["E2:E5"].FormatConditions.Count); fcIdx++)
+                {
+                    dynamic fc = ws.Range["E2:E5"].FormatConditions[fcIdx];
+                    int t = Convert.ToInt32(fc.Type);
+                    if (t == 3) hasNativeColorScale = true; // xlColorScale = 3
+                    if (t == 2 && Convert.ToString(fc.Formula1).Contains("OKELY_CF_SCALE_NIL")) hasNilRule = true;
+                }
+                ctx.Check("Excel", "Native Excel IconSet Flags (xlIconSets) & 3-stop ColorScale (xlColorScale + nil stop rule)",
+                    hasNativeIconSet && hasNativeColorScale && hasNilRule,
+                    $"IconSet={hasNativeIconSet}, ColorScale={hasNativeColorScale}, NilRule={hasNilRule}");
+
+                // 7c. Excel Default Appearance uses temp workbook Normal & preserves number format; prefix persisted in CustomDocumentProperties
+                ws.Range["B2"].Select();
+                string numFmtBeforeDefault = Convert.ToString(ws.Range["B2"].NumberFormat);
+                addInObj.InvokeCommand("ExcelDefaultAppearance", "");
+                string prefixProp = Convert.ToString(wb.CustomDocumentProperties["OkelyModelStylePrefix"].Value);
+                ctx.Check("Excel", "ExcelDefaultAppearance creates Okely Excel Default style preserving number format & persists A_ prefix property",
+                    HasStyle(wb, "Okely Excel Default") &&
+                    Convert.ToString(ws.Range["B2"].NumberFormat) == numFmtBeforeDefault &&
+                    prefixProp == "A_",
+                    $"HasDefaultStyle={HasStyle(wb, "Okely Excel Default")}, NumFmt={ws.Range["B2"].NumberFormat}, PrefixProp={prefixProp}");
 
                 // 8. Copy quoted sheet reference with embedded apostrophe
                 ws.Range["B2:C3"].Select();
@@ -201,12 +253,19 @@ namespace OkelyOffice.IntegrationTests
                     clip == "='O''Brien Summary'!B2:C3",
                     $"Clipboard was '{clip}'");
 
-                // 9. Alignment + Gridlines toggle
+                // 9. Alignment + Gridlines toggle preserving hidden worksheet visibility
+                dynamic hiddenWs = wb.Worksheets.Add();
+                hiddenWs.Name = "HiddenSheet";
+                hiddenWs.Visible = 0; // xlSheetHidden
+                ws.Activate();
                 addInObj.InvokeCommand("Tool", "Gridlines");
                 bool gridAfter1 = Convert.ToBoolean(app.ActiveWindow.DisplayGridlines);
                 addInObj.InvokeCommand("Tool", "Gridlines");
                 bool gridAfter2 = Convert.ToBoolean(app.ActiveWindow.DisplayGridlines);
-                ctx.Check("Excel", "Gridlines toggle flips cleanly", gridAfter1 != gridAfter2, $"g1={gridAfter1}, g2={gridAfter2}");
+                int hiddenStillHidden = Convert.ToInt32(hiddenWs.Visible);
+                ctx.Check("Excel", "Gridlines toggle flips cleanly and preserves hidden worksheet visibility",
+                    gridAfter1 != gridAfter2 && hiddenStillHidden == 0,
+                    $"g1={gridAfter1}, g2={gridAfter2}, hiddenVis={hiddenStillHidden}");
             }
             catch (Exception ex)
             {

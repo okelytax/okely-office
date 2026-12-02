@@ -113,10 +113,13 @@ namespace OkelyOffice.IntegrationTests
                     valCode == 0 && !Directory.Exists(installDir),
                     $"Exit={valCode}, DirCreated={Directory.Exists(installDir)}, Out={valOut}");
 
-                // 2. Install into disposable folder
+                // 1b. Direct MutationJournal file + HKCU registry rollback verification (isolated temp dir + disposable HKCU test key)
+                RunMutationJournalRollbackTest(ctx);
+
+                // 2. Install into disposable folder (verifies MutationJournal committed cleanly)
                 int instCode = RunProcess(ctx.SetupExePath, $"--install --install-dir \"{installDir}\"", out string instOut);
-                ctx.Check("Setup", "Per-user install into disposable folder",
-                    instCode == 0 && Directory.Exists(installDir),
+                ctx.Check("Setup", "Per-user install into disposable folder with committed MutationJournal",
+                    instCode == 0 && Directory.Exists(installDir) && instOut.Contains("Mutation journal committed cleanly"),
                     $"Exit={instCode}, Out={instOut}");
 
                 if (instCode == 0)
@@ -146,6 +149,79 @@ namespace OkelyOffice.IntegrationTests
             Console.WriteLine("-------------------------------------------------------------------------");
             Console.WriteLine($"Desktop Office Integration Tests: {ctx.Passed} passed, {ctx.Failed} failed, {ctx.Skipped} skipped.");
             return ctx.Failed == 0 ? 0 : 1;
+        }
+
+        private static void RunMutationJournalRollbackTest(IntegrationContext ctx)
+        {
+            string rbDir = Path.Combine(ctx.WorkDir, "rb_target");
+            string rbJournalDir = Path.Combine(ctx.WorkDir, "rb_journals");
+            string testSubKey = @"Software\OkelyOffice_RollbackTest_" + Guid.NewGuid().ToString("N");
+            Directory.CreateDirectory(rbDir);
+            string existingFile = Path.Combine(rbDir, "existing.txt");
+            string newFile = Path.Combine(rbDir, "newfile.txt");
+            File.WriteAllText(existingFile, "ORIGINAL_CONTENT");
+
+            try
+            {
+                using (RegistryKey hkcu = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry64))
+                using (RegistryKey k = hkcu.CreateSubKey(testSubKey, writable: true))
+                {
+                    k.SetValue("OriginalVal", "KeepMe", RegistryValueKind.String);
+                }
+
+                var asm = System.Reflection.Assembly.Load(File.ReadAllBytes(ctx.SetupExePath));
+                Type journalType = asm.GetType("OkelyOffice.Setup.MutationJournal");
+                object journal = Activator.CreateInstance(journalType, new object[] { rbDir, rbJournalDir });
+
+                var writeMethod = journalType.GetMethod("WriteFileWithJournal");
+                var regMethod = journalType.GetMethod("RecordHkcuKeyIntent");
+                var rollbackMethod = journalType.GetMethod("Rollback");
+
+                writeMethod.Invoke(journal, new object[] { existingFile, System.Text.Encoding.UTF8.GetBytes("OVERWRITTEN"), "" });
+                writeMethod.Invoke(journal, new object[] { newFile, System.Text.Encoding.UTF8.GetBytes("BRAND_NEW"), "" });
+                regMethod.Invoke(journal, new object[] { RegistryView.Registry64, testSubKey });
+
+                using (RegistryKey hkcu = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry64))
+                using (RegistryKey k = hkcu.OpenSubKey(testSubKey, writable: true))
+                {
+                    k.SetValue("OriginalVal", "Mutated", RegistryValueKind.String);
+                    k.SetValue("ExtraVal", 42, RegistryValueKind.DWord);
+                }
+
+                var rbErrors = (List<string>)rollbackMethod.Invoke(journal, null);
+                string restoredContent = File.ReadAllText(existingFile);
+                bool newFileDeleted = !File.Exists(newFile);
+                string restoredReg = null;
+                bool extraGone = false;
+                using (RegistryKey hkcu = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry64))
+                using (RegistryKey k = hkcu.OpenSubKey(testSubKey, writable: false))
+                {
+                    if (k != null)
+                    {
+                        restoredReg = Convert.ToString(k.GetValue("OriginalVal"));
+                        extraGone = k.GetValue("ExtraVal") == null;
+                    }
+                }
+
+                ctx.Check("Setup", "MutationJournal rolls back overwritten files, deletes new files, and restores HKCU registry snapshot",
+                    rbErrors.Count == 0 && restoredContent == "ORIGINAL_CONTENT" && newFileDeleted && restoredReg == "KeepMe" && extraGone,
+                    $"Errors={rbErrors.Count}, Content='{restoredContent}', NewDel={newFileDeleted}, Reg='{restoredReg}', ExtraGone={extraGone}");
+            }
+            catch (Exception ex)
+            {
+                ctx.Fail("Setup", "MutationJournal rollback test", (ex.InnerException ?? ex).Message);
+            }
+            finally
+            {
+                try
+                {
+                    using (RegistryKey hkcu = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry64))
+                    {
+                        hkcu.DeleteSubKeyTree(testSubKey, throwOnMissingSubKey: false);
+                    }
+                }
+                catch { }
+            }
         }
 
         private static int RunProcess(string exe, string arguments, out string output)

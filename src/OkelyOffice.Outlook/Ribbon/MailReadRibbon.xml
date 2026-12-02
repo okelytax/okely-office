@@ -2,27 +2,47 @@
 <customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="OnRibbonLoad">
   <ribbon>
     <tabs>
-      <!-- Reading window: NO editing controls on sent or received mail! -->
-      <tab id="okelyOlReadTab" label="Okely Office">
+      <!-- Built-in Reading Window Message tab: NO editing controls on sent/received mail -->
+      <tab idMso="TabReadMessage">
+        <group id="grpReadHomePrompts" label="Okely Prompts">
+          <button id="btnReadHomeApproval" label="Approval" imageMso="MailForward" onAction="OnExportAction" tag="Approval" supertip="Prepare a separate unsent approval draft forwarding this email with proposed To/Cc in the body." />
+          <button id="btnReadHomeRespond" label="Respond" imageMso="Reply" onAction="OnExportAction" tag="Respond" supertip="Export one Unicode .msg containing the editable response task brief and embedded attachments." />
+        </group>
+        <group id="grpReadHomeSave" label="Okely Save Email">
+          <button id="btnReadHomeSaveEmail" label="Save Email" size="large" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" />
+          <button id="btnReadHomeSaveSubject" label="Subject" size="large" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmailSubject" />
+          <button id="btnReadHomeSaveFolder" label="Save Folder" imageMso="FileOpen" onAction="OnExportAction" tag="SaveFolder" getSupertip="GetSaveFolderSupertip" />
+        </group>
+        <group id="grpReadHomeCopy" label="Okely Copy Details">
+          <button id="btnReadHomeEmailTime" label="Email time" imageMso="TimeInsert" onAction="OnCopyDetailAction" tag="ItemTime" />
+          <button id="btnReadHomeSenderDay" label="Sender + day" imageMso="ContactPictureMenu" onAction="OnCopyDetailAction" tag="PersonDay" />
+          <button id="btnReadHomeSenderTime" label="Sender + time" imageMso="AppointmentColorDialog" onAction="OnCopyDetailAction" tag="PersonTime" />
+          <checkBox id="chkReadHomeZulu" label="Zulu time (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" />
+        </group>
+      </tab>
+
+      <!-- Dedicated Okely Office tab in Reading Window -->
+      <tab id="okelyOlReadTab" label="Okely Office" keytip="OO">
         <group id="grpReadPrompts" label="Prompts">
+          <button id="btnReadApproval" label="Approval" imageMso="MailForward" onAction="OnExportAction" tag="Approval" />
           <button id="btnReadRespond" label="Respond" size="large" imageMso="Reply" onAction="OnExportAction" tag="Respond" />
         </group>
         <group id="grpReadSave" label="Save Email">
           <button id="btnReadSaveEmail" label="Save Email" size="large" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" />
-          <button id="btnReadSaveSubject" label="Subject" onAction="OnExportAction" tag="SaveEmailSubject" />
-          <button id="btnReadSaveFolder" label="Save Folder" onAction="OnExportAction" tag="SaveFolder" />
+          <button id="btnReadSaveSubject" label="Subject" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmailSubject" />
+          <button id="btnReadSaveFolder" label="Save Folder" imageMso="FileOpen" onAction="OnExportAction" tag="SaveFolder" getSupertip="GetSaveFolderSupertip" />
         </group>
         <group id="grpReadCopyDetails" label="Copy Details">
-          <button id="btnReadEmailTime" label="Email time" onAction="OnCopyDetailAction" tag="ItemTime" />
-          <button id="btnReadSenderDay" label="Sender + day" onAction="OnCopyDetailAction" tag="PersonDay" />
-          <button id="btnReadSenderTime" label="Sender + time" onAction="OnCopyDetailAction" tag="PersonTime" />
+          <button id="btnReadEmailTime" label="Email time" imageMso="TimeInsert" onAction="OnCopyDetailAction" tag="ItemTime" />
+          <button id="btnReadSenderDay" label="Sender + day" imageMso="ContactPictureMenu" onAction="OnCopyDetailAction" tag="PersonDay" />
+          <button id="btnReadSenderTime" label="Sender + time" imageMso="AppointmentColorDialog" onAction="OnCopyDetailAction" tag="PersonTime" />
         </group>
         <group id="grpReadTime" label="Current Time &amp; About">
-          <button id="btnReadDate" label="Date" onAction="OnTimeAction" tag="Date" />
-          <button id="btnReadTime" getLabel="GetTimeButtonLabel" onAction="OnTimeAction" tag="Time" />
-          <button id="btnReadUtcFixed" label="UTC (fixed)" onAction="OnTimeAction" tag="UtcFixed" />
-          <toggleButton id="tglReadZulu" label="Zulu time (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" />
-          <button id="btnReadBuildInfo" label="Build info" onAction="OnTimeAction" tag="BuildInfo" />
+          <button id="btnReadDate" label="Date" imageMso="DateAndTimeInsert" onAction="OnTimeAction" tag="Date" />
+          <button id="btnReadTime" getLabel="GetTimeButtonLabel" imageMso="TimeInsert" onAction="OnTimeAction" tag="Time" />
+          <button id="btnReadUtcFixed" label="UTC (fixed)" imageMso="TimeInsert" onAction="OnTimeAction" tag="UtcFixed" />
+          <checkBox id="tglReadZulu" label="Zulu time (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" />
+          <button id="btnReadBuildInfo" label="Build info" imageMso="Info" onAction="OnTimeAction" tag="BuildInfo" />
         </group>
       </tab>
     </tabs>
