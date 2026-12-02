@@ -1,0 +1,113 @@
+using System;
+using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using OkelyOffice.ComInterop;
+
+namespace OkelyOffice.Word
+{
+    /// <summary>
+    /// Application-level COM Add-in for Desktop Word (ProgId: OkelyOffice.WordAddIn).
+    /// Delivers all Word Ribbon formatting, bullet geometry, table cleanup, and field-safe conversion
+    /// natively with zero .dotm macro-enabled template dependency.
+    /// </summary>
+    [ComVisible(true)]
+    [Guid("E110C3A1-7B2D-4C8E-9A11-000200000002")]
+    [ProgId("OkelyOffice.WordAddIn")]
+    [ClassInterface(ClassInterfaceType.AutoDual)]
+    public class WordAddIn : IDTExtensibility2, IRibbonExtensibility
+    {
+        private static bool _resolverHooked;
+        private object _application;
+        private object _controllerObj;
+
+        static WordAddIn()
+        {
+            EnsureResolver();
+        }
+
+        private static void EnsureResolver()
+        {
+            if (_resolverHooked) return;
+            _resolverHooked = true;
+            string loc = typeof(WordAddIn).Assembly.Location;
+            if (string.IsNullOrEmpty(loc)) return;
+            string baseDir = Path.GetDirectoryName(loc);
+            AppDomain.CurrentDomain.AssemblyResolve += (sender, args) =>
+            {
+                if (string.IsNullOrEmpty(baseDir)) return null;
+                try
+                {
+                    string name = new AssemblyName(args.Name).Name;
+                    string path = Path.Combine(baseDir, name + ".dll");
+                    if (File.Exists(path)) return Assembly.LoadFrom(path);
+                }
+                catch { }
+                return null;
+            };
+        }
+
+        private WordController Controller
+        {
+            get
+            {
+                if (_controllerObj == null)
+                {
+                    _controllerObj = new WordController(_application);
+                }
+                return (WordController)_controllerObj;
+            }
+        }
+
+        public void OnConnection(object Application, ext_ConnectMode ConnectMode, object AddInInst, ref Array custom)
+        {
+            EnsureResolver();
+            _application = Application;
+            try
+            {
+                dynamic addIn = AddInInst;
+                addIn.Object = this;
+            }
+            catch { }
+        }
+
+        public void OnStartupComplete(ref Array custom) { }
+        public void OnAddInsUpdate(ref Array custom) { }
+        public void OnBeginShutdown(ref Array custom) { }
+
+        public void OnDisconnection(ext_DisconnectMode RemoveMode, ref Array custom)
+        {
+            _controllerObj = null;
+            ComHelper.SafeRelease(_application);
+            _application = null;
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        public string GetCustomUI(string RibbonID)
+        {
+            return ComHelper.ReadEmbeddedResource(typeof(WordAddIn).Assembly, "WordRibbon.xml");
+        }
+
+        // ---- Automation entry points for desktop integration tests ----
+        public string InvokeCommand(string commandId, string arg = "") => Controller.InvokeCommandForAutomation(commandId, arg);
+        public string GetRibbonXml() => GetCustomUI("Microsoft.Word.Document");
+
+        // ---- Ribbon Callbacks ----
+        public void OnRibbonLoad(IRibbonUI ribbon) => Controller.OnRibbonLoad(ribbon);
+        public void OnParagraphAction(IRibbonControl control) => Controller.ExecuteParagraphAction(control.Tag);
+        public void OnMarginAction(IRibbonControl control) => Controller.ExecuteMarginAction(control.Tag);
+        public void OnBulletAction(IRibbonControl control) => Controller.ExecuteBulletAction(control.Tag);
+        public bool GetBulletProfileEnabled(IRibbonControl control) => Controller.HasValidBulletPreset;
+        public void OnAlignAction(IRibbonControl control) => Controller.ExecuteAlignmentAction(control.Tag);
+
+        public bool GetColorTextPressed(IRibbonControl control) => Controller.ColorTextMode;
+        public void OnColorTextToggle(IRibbonControl control, bool pressed) => Controller.SetColorTextMode(pressed);
+        public bool GetColorFillPressed(IRibbonControl control) => Controller.ColorFillMode;
+        public void OnColorFillToggle(IRibbonControl control, bool pressed) => Controller.SetColorFillMode(pressed);
+        public void OnSwatchAction(IRibbonControl control) => Controller.ApplySwatch(control.Tag);
+
+        public void OnToolAction(IRibbonControl control) => Controller.ExecuteToolAction(control.Tag);
+        public string GetBuildIndicatorLabel(IRibbonControl control) => Controller.GetBuildIndicatorLabel();
+    }
+}

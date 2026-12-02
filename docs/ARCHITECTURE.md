@@ -1,0 +1,58 @@
+# Okely Office Architecture
+
+## 1. Architectural Choice
+
+Okely Office is implemented as four **application-level native COM Add-ins** (`IDTExtensibility2` + `IRibbonExtensibility`) targeting `.NET Framework 4.8` (`AnyCPU`), backed by two shared internal libraries:
+
+| Project | Role | Office COM Dependency |
+|---|---|---|
+| `OkelyOffice.Core` | Pure business logic: multi-section Excel number-format parser/transformer, 25 `A_` model & 26 `Z_` finance style catalogs, 29+1 Excel defined-name catalog & formula transformer, Perth/UTC civil-time service, neutral palette & WCAG contrast engine, cm-to-pt & bullet geometry, host-specific alignment state machines, currency-amount converter, Outlook paragraph separator planner, smart numeric-column classifier, Unicode export naming, and neutral prompt templates. | **None** (100% unit-testable) |
+| `OkelyOffice.ComInterop` | Zero-PIA COM interface definitions (`IDTExtensibility2`, `IRibbonExtensibility`, `IRibbonUI`, `IRibbonControl`), sibling `AssemblyResolve` bootstrapper, STA Unicode clipboard helper, `SHGetKnownFolderPath(FOLDERID_Downloads)` resolver, and shared WinForms dialogs with a non-interactive automation hook for tests. | Minimal Win32 / COM interfaces |
+| `OkelyOffice.Excel` | Desktop Excel COM add-in (`ProgId: OkelyOffice.ExcelAddIn`), RibbonX with mirrored `TabHome` groups and native `<contextMenus>`, workbook styles, conditional formats, Lambda Library manager, and reversible compact context-menu mode. | Late-bound Excel COM |
+| `OkelyOffice.Word` | Application-level Desktop Word COM add-in (`ProgId: OkelyOffice.WordAddIn`), RibbonX, `UndoRecord` grouping, table/text-box margins, bullet geometry, field-splitting currency conversion, and table cleanup/copy/paste. | Late-bound Word COM |
+| `OkelyOffice.PowerPoint` | Desktop PowerPoint COM add-in (`ProgId: OkelyOffice.PowerPointAddIn`), RibbonX with mirrored `TabHome` colours, `TextFrame2`/`TextRange2` cell and shape resolution, full-table iteration (1..Rows × 1..Columns), `StartNewUndoEntry`, and snapshot copy/paste. | Late-bound PowerPoint COM |
+| `OkelyOffice.Outlook` | Classic Desktop Outlook COM add-in (`ProgId: OkelyOffice.OutlookAddIn`), four surface-specific RibbonX definitions (`Explorer`, `Mail.Compose`, `Mail.Read`, `Appointment`), `WordEditor` draft formatting, Unicode `.msg` export, unsent approval draft builder, and store-aware Copy Details. | Late-bound Outlook + WordEditor COM |
+| `OkelyOffice.Setup` | Single-file Windows installer (`OkelyOfficeSetup.exe`) embedding `Payload.zip` and SHA-256 `manifest.json`, providing GUI, `--validate` (read-only), `--install`, `--uninstall`, and `--status`. | None |
+
+## 2. Why Native `.NET Framework 4.8` COM Add-ins (and Not Office.js, VSTO, or `.dotm`)
+
+### Why Not Office.js Web Add-ins?
+Office.js lacks the desktop APIs required across all four hosts:
+- **Classic Outlook:** Office.js cannot access `Inspector.WordEditor` or `Explorer.ActiveInlineResponseWordEditor` (`Word.Document`) for native `UndoRecord` grouping, paragraph/list/sign-off/table border/cell padding/bullet manipulation; cannot embed native Word `idMso` Ribbon controls; cannot export native Unicode `.msg` files (`olMSGUnicode`) with inline attachments to a local session Downloads folder; cannot read store-aware Sent Items folder status across shared stores; and cannot open a separate unsent Approval draft preserving inline CID attachments.
+- **Word:** Office.js cannot expose native Word formatting panes, full `ListTemplate.ListLevels` hanging-indent geometry, or field-splitting surgical edits grouped in one `UndoRecord`.
+- **PowerPoint:** Office.js cannot control `TextFrame2` cell padding/insets, ruler bullet marker vs gap distances, cell borders, or slide-thumbnail bulk selection.
+- **Excel:** Office.js cannot integrate `<contextMenus>` on Cell/Row/Column/List/PivotTable, toggle `DisplayGridlines`/`DisplayPageBreaks` across views, control `Workbook.Styles` `Include*` granularity reliably alongside native `CellStylesGallery`, or toggle `CommandBars` compact mode.
+
+### Why Application-Level Word COM Add-in (No `.dotm` Required)?
+The Word COM add-in (`OkelyOffice.WordAddIn`) satisfies **100% of the Word specification** without any macro-enabled `.dotm` template:
+- No `STARTUP\*.dotm` file, no `Normal.dotm` edits, and no VBA Trust Center macro prompts.
+- Full access to `Selection`, `Range`, `Paragraphs`, `Tables`, `Cells`, `ListGalleries`, `ListTemplates`, `Fields`, `Shapes`, `TextFrame`, `CommandBars.ExecuteMso`, and `Application.UndoRecord`.
+- Shares `OkelyOffice.Core` and `OkelyOffice.ComInterop` directly with the other three hosts.
+
+### Classic Outlook API Verification
+Before selecting this architecture, each Classic Outlook capability was verified against the official Classic Outlook COM Object Model:
+- **Multi-window isolation:** Every Ribbon callback passes `IRibbonControl.Context`, yielding the exact invoking `Inspector` (`Class == 35`) or `Explorer` (`Class == 34`). Independent windows never cross-contaminate.
+- **Compose & Inline Reply editors:** `Inspector.WordEditor` (when `EditorType == olEditorWord`) and `Explorer.ActiveInlineResponseWordEditor` expose the live `Word.Document` editor, supporting `UndoRecord`, `PasteAndFormat`, `Tables`, `Borders`, `ListFormat`, `Hyperlinks`, and `Shading`.
+- **Native Font & Paragraph controls:** Classic Outlook RibbonX supports official `idMso` controls (`Font`, `FontSize`, `Bold`, `Italic`, `UnderlineGallery`, `BulletsGalleryWord`, `NumberingGalleryWord`, `MultilevelListGallery`, `ParagraphMarks`, `FontDialog`, `ParagraphDialog`, etc.) with native checked/mixed states.
+- **Unicode `.msg` export & attachments:** `MailItem.SaveAs(path, olMSGUnicode)` preserves Unicode subjects, HTML bodies, and regular + inline attachments inside one `.msg` file. Copying attachments into Approval/Prompt drafts preserves inline CIDs via MAPI `PropertyAccessor` (`PR_ATTACH_CONTENT_ID` `0x3712001F` and `PR_ATTACHMENT_HIDDEN` `0x7FFE000B`).
+- **Store-aware Sent detection & Calendar rules:** `Parent.Store.GetDefaultFolder(olFolderSentMail).EntryID` identifies sent-folder copies accurately across primary and shared stores; `AppointmentItem.RecurrenceState` distinguishes recurring series masters (`olApptMaster == 1`, rejected) from specific occurrences (`olApptOccurrence == 2`, `olApptException == 3`, accepted).
+- **Outlook Resiliency compliance:** `OnConnection` performs zero heavy I/O (< 50 ms) and lazily initializes the controller so Classic Outlook never flags the add-in as slow.
+
+### Why Not VSTO?
+Pure managed COM Add-ins (`IDTExtensibility2` + `IRibbonExtensibility`) registered in `HKCU\Software\Classes\CLSID` (both 64-bit and 32-bit registry views) eliminate:
+- The external VSTO 2010 Runtime prerequisite.
+- ClickOnce manifest signing / deployment trust prompts.
+- Visual Studio Office Developer Tools build-machine dependencies.
+- PIA version coupling (since interfaces are embedded directly and Office calls are late-bound).
+
+## 3. What Users Need to Install
+
+1. **Windows 10 (1903+) or Windows 11** (includes `.NET Framework 4.8` out of the box).
+2. **Desktop Microsoft Office for Windows** (Microsoft 365, Office 2024, 2021, or 2019 — 64-bit or 32-bit; Classic Outlook for Outlook features).
+3. Run **`OkelyOfficeSetup.exe`** (per-user install, no administrator elevation required).
+
+## 4. Clean-Room & Deterministic Build Guarantees
+
+- `Directory.Build.props` enables `<Deterministic>true</Deterministic>`, `<PathMap>` remapping workspace paths to `/okely-office/`, and strips debug symbols (`<DebugType>none</DebugType>`) in Release builds so compiled binaries contain zero local machine paths.
+- Isolated settings live strictly in `%LOCALAPPDATA%\OkelyOffice\settings.json` (overridable via `OKELY_OFFICE_DATA_DIR` for disposable test runs).
+- `scripts\validate.ps1` audits tracked source files, compiled binaries, archives, and any Office XML metadata parts for personal identifiers, company branding, tenant IDs, sensitivity labels, secrets, and absolute development paths.

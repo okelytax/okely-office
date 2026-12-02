@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <PropertyGroup>
+    <ProjectGuid>{A1000004-4E5B-4C7A-9F11-100000000004}</ProjectGuid>
+    <OutputType>Library</OutputType>
+    <AppDesignerFolder>Properties</AppDesignerFolder>
+    <RootNamespace>OkelyOffice.Word</RootNamespace>
+    <AssemblyName>OkelyOffice.Word</AssemblyName>
+    <OutputPath>bin\$(Configuration)\</OutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Xml" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\OkelyOffice.Core\OkelyOffice.Core.csproj">
+      <Project>{A1000001-4E5B-4C7A-9F11-100000000001}</Project>
+      <Name>OkelyOffice.Core</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\OkelyOffice.ComInterop\OkelyOffice.ComInterop.csproj">
+      <Project>{A1000002-4E5B-4C7A-9F11-100000000002}</Project>
+      <Name>OkelyOffice.ComInterop</Name>
+    </ProjectReference>
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="WordAddIn.cs" />
+    <Compile Include="WordController.cs" />
+    <Compile Include="WordTableAndBulletCommands.cs" />
+    <EmbeddedResource Include="Ribbon\WordRibbon.xml" />
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>

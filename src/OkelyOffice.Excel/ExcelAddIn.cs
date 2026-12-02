@@ -1,0 +1,173 @@
+using System;
+using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using OkelyOffice.ComInterop;
+
+namespace OkelyOffice.Excel
+{
+    /// <summary>
+    /// COM Add-in entry point for Desktop Excel (ProgId: OkelyOffice.ExcelAddIn).
+    /// Hooks AssemblyResolve before touching OkelyOffice.Core types so sibling DLLs resolve cleanly from install dir.
+    /// </summary>
+    [ComVisible(true)]
+    [Guid("E110C3A1-7B2D-4C8E-9A11-000100000001")]
+    [ProgId("OkelyOffice.ExcelAddIn")]
+    [ClassInterface(ClassInterfaceType.AutoDual)]
+    public class ExcelAddIn : IDTExtensibility2, IRibbonExtensibility
+    {
+        private static bool _resolverHooked;
+        private object _application;
+        private object _controllerObj;
+
+        static ExcelAddIn()
+        {
+            EnsureResolver();
+        }
+
+        private static void EnsureResolver()
+        {
+            if (_resolverHooked) return;
+            _resolverHooked = true;
+            string loc = typeof(ExcelAddIn).Assembly.Location;
+            if (string.IsNullOrEmpty(loc)) return;
+            string baseDir = Path.GetDirectoryName(loc);
+            AppDomain.CurrentDomain.AssemblyResolve += (sender, args) =>
+            {
+                if (string.IsNullOrEmpty(baseDir)) return null;
+                try
+                {
+                    string name = new AssemblyName(args.Name).Name;
+                    string path = Path.Combine(baseDir, name + ".dll");
+                    if (File.Exists(path)) return Assembly.LoadFrom(path);
+                }
+                catch { }
+                return null;
+            };
+        }
+
+        private ExcelController Controller
+        {
+            get
+            {
+                if (_controllerObj == null)
+                {
+                    _controllerObj = new ExcelController(_application);
+                }
+                return (ExcelController)_controllerObj;
+            }
+        }
+
+        public void OnConnection(object Application, ext_ConnectMode ConnectMode, object AddInInst, ref Array custom)
+        {
+            EnsureResolver();
+            _application = Application;
+            try
+            {
+                // Expose automation bridge for isolated integration tests and diagnostics
+                dynamic addIn = AddInInst;
+                addIn.Object = this;
+            }
+            catch { }
+        }
+
+        public void OnStartupComplete(ref Array custom)
+        {
+            Controller.InitializeHostHooks();
+        }
+
+        public void OnAddInsUpdate(ref Array custom) { }
+
+        public void OnBeginShutdown(ref Array custom)
+        {
+            if (_controllerObj != null)
+            {
+                ((ExcelController)_controllerObj).CleanupHostHooks();
+            }
+        }
+
+        public void OnDisconnection(ext_DisconnectMode RemoveMode, ref Array custom)
+        {
+            if (_controllerObj != null)
+            {
+                ((ExcelController)_controllerObj).CleanupHostHooks();
+                _controllerObj = null;
+            }
+            ComHelper.SafeRelease(_application);
+            _application = null;
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        public string GetCustomUI(string RibbonID)
+        {
+            return ComHelper.ReadEmbeddedResource(typeof(ExcelAddIn).Assembly, "ExcelRibbon.xml");
+        }
+
+        // ---- Automation entry points for desktop integration tests ----
+        public string InvokeCommand(string commandId, string arg = "") => Controller.InvokeCommandForAutomation(commandId, arg);
+        public string GetRibbonXml() => GetCustomUI("Microsoft.Excel.Workbook");
+        public string GetDiagnostics() => Controller.GetDiagnosticsJson();
+        public string GetLastNotification() => OkelyOffice.ComInterop.Dialogs.UiPrompts.LastNotification ?? string.Empty;
+
+        // ---- Ribbon Callbacks ----
+        public void OnRibbonLoad(IRibbonUI ribbonUI) => Controller.OnRibbonLoad(ribbonUI);
+
+        public string GetScopeSelectedId(IRibbonControl control) => Controller.GetScopeSelectedId();
+        public void OnScopeDropDownAction(IRibbonControl control, string selectedId, int selectedIndex) => Controller.SetScopeById(selectedId);
+        public bool GetMoreScopeSelectionPressed(IRibbonControl control) => Controller.GetScopeSelectedId() == "scopeSelection";
+        public bool GetMoreScopeTablePressed(IRibbonControl control) => Controller.GetScopeSelectedId() == "scopeTableColumn";
+        public bool GetMoreScopePivotPressed(IRibbonControl control) => Controller.GetScopeSelectedId() == "scopePivotValueField";
+        public bool GetTableColumnScopeEnabled(IRibbonControl control) => Controller.IsTableColumnScopeAvailable();
+        public bool GetPivotScopeEnabled(IRibbonControl control) => Controller.IsPivotScopeAvailable();
+        public bool GetScopeTargetEnabled(IRibbonControl control) => Controller.IsActiveScopeTargetValid();
+        public void OnMoreScopeToggle(IRibbonControl control, bool pressed) { if (pressed) Controller.SetScopeByTag(control.Tag); }
+
+        public string GetThousandsLabel(IRibbonControl control) => Controller.GetScaleButtonLabel(1);
+        public string GetMillionsLabel(IRibbonControl control) => Controller.GetScaleButtonLabel(2);
+        public string GetBillionsLabel(IRibbonControl control) => Controller.GetScaleButtonLabel(3);
+        public string GetTrillionsLabel(IRibbonControl control) => Controller.GetScaleButtonLabel(4);
+        public string GetDecimalsLabel(IRibbonControl control) => Controller.GetDecimalsButtonLabel();
+        public string GetZerosMenuLabel(IRibbonControl control) => Controller.GetZerosMenuLabel();
+        public string GetZeroMixedLabel(IRibbonControl control) => Controller.GetZeroMixedLabel();
+
+        public void OnFormatAction(IRibbonControl control) => Controller.ExecuteFormatAction(control.Tag);
+        public void OnZeroAction(IRibbonControl control) => Controller.ExecuteZeroAction(control.Tag);
+
+        public bool GetReplaceMatchingPressed(IRibbonControl control) => Controller.ReplaceMatchingFormats;
+        public void OnReplaceMatchingToggle(IRibbonControl control, bool pressed) => Controller.SetReplaceMatchingFormats(pressed);
+        public bool GetReplaceAllSheetsPressed(IRibbonControl control) => Controller.ReplaceAllSheets;
+        public void OnReplaceAllSheetsToggle(IRibbonControl control, bool pressed) => Controller.SetReplaceAllSheets(pressed);
+
+        public void OnStyleAction(IRibbonControl control) => Controller.ExecuteStyleAction(control.Tag);
+        public void OnModelRoleAction(IRibbonControl control) => Controller.ApplyModelRole(control.Tag);
+        public bool GetProfileQuickStylesPressed(IRibbonControl control) => Controller.ProfileQuickStylesActive;
+        public bool GetProfileQuickStylesEnabled(IRibbonControl control) => Controller.HasValidProfileQuickStyles;
+        public void OnProfileQuickStylesToggle(IRibbonControl control, bool pressed) => Controller.ToggleProfileQuickStyles(pressed);
+        public bool GetShowStyleShortcutsPressed(IRibbonControl control) => Controller.ShowSeparateStyleShortcuts;
+        public bool GetShowStyleShortcutsVisible(IRibbonControl control) => Controller.ShowSeparateStyleShortcuts;
+        public void OnShowStyleShortcutsToggle(IRibbonControl control, bool pressed) => Controller.SetShowSeparateStyleShortcuts(pressed);
+
+        public bool GetWrapTextPressed(IRibbonControl control) => Controller.WrapText;
+        public void OnWrapTextToggle(IRibbonControl control, bool pressed) => Controller.SetWrapText(pressed);
+        public void OnAlignAction(IRibbonControl control) => Controller.ExecuteAlignmentAction(control.Tag);
+
+        public bool GetColorTextPressed(IRibbonControl control) => Controller.ColorTextMode;
+        public void OnColorTextToggle(IRibbonControl control, bool pressed) => Controller.SetColorTextMode(pressed);
+        public bool GetColorFillPressed(IRibbonControl control) => Controller.ColorFillMode;
+        public void OnColorFillToggle(IRibbonControl control, bool pressed) => Controller.SetColorFillMode(pressed);
+        public void OnSwatchAction(IRibbonControl control) => Controller.ApplySwatch(control.Tag);
+
+        public void OnConditionalAction(IRibbonControl control) => Controller.ExecuteConditionalFormat(control.Tag);
+        public void OnLambdaAction(IRibbonControl control) => Controller.ExecuteLambdaAction(control.Tag);
+
+        public bool GetZuluPressed(IRibbonControl control) => Controller.ZuluUtc;
+        public void OnZuluToggle(IRibbonControl control, bool pressed) => Controller.SetZuluUtc(pressed);
+        public string GetCopyTimeLabel(IRibbonControl control) => Controller.ZuluUtc ? "Time (UTC)" : "Time (Perth)";
+        public bool GetCopyLinkRangeEnabled(IRibbonControl control) => Controller.IsCopyLinkToRangeEnabled();
+        public bool GetFullRightClickPressed(IRibbonControl control) => Controller.FullRightClickMenus;
+        public void OnFullRightClickToggle(IRibbonControl control, bool pressed) => Controller.SetFullRightClickMenus(pressed);
+        public string GetBuildIndicatorLabel(IRibbonControl control) => Controller.GetBuildIndicatorLabel();
+        public void OnToolAction(IRibbonControl control) => Controller.ExecuteToolAction(control.Tag);
+    }
+}

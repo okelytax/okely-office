@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="OnRibbonLoad">
+  <ribbon>
+    <tabs>
+      <tab id="okelyWordTab" label="Okely Office">
+        <!-- Paragraph -->
+        <group id="grpWordParagraph" label="Paragraph">
+          <button id="btnWordSpacing0" label="Spacing 0" onAction="OnParagraphAction" tag="Spacing0" />
+          <button id="btnWordIndent0" label="Indent 0" onAction="OnParagraphAction" tag="Indent0" />
+        </group>
+
+        <!-- Margins (cell padding / text-box inset) -->
+        <group id="grpWordMargins" label="Margins">
+          <button id="btnWordAll0" label="All 0" onAction="OnMarginAction" tag="All0" />
+          <button id="btnWordAll001" label="All 0.01" onAction="OnMarginAction" tag="All001" />
+          <button id="btnWordSetMargin" label="Set" onAction="OnMarginAction" tag="Set" />
+          <button id="btnWordTopInc" label="Top +0.01" onAction="OnMarginAction" tag="TopInc" />
+          <button id="btnWordBottomInc" label="Bottom +0.01" onAction="OnMarginAction" tag="BottomInc" />
+          <button id="btnWordLRInc" label="L/R +0.01" onAction="OnMarginAction" tag="LRInc" />
+        </group>
+
+        <!-- Bullets -->
+        <group id="grpWordBullets" label="Bullets">
+          <button id="btnWordBulletReset" label="Reset 0/0.1" onAction="OnBulletAction" tag="Reset" />
+          <button id="btnWordMbInc" label="M&gt;B +0.1" onAction="OnBulletAction" tag="MbInc" />
+          <button id="btnWordMbDec" label="M&gt;B -0.1" onAction="OnBulletAction" tag="MbDec" />
+          <button id="btnWordBtInc" label="B&gt;T +0.1" onAction="OnBulletAction" tag="BtInc" />
+          <button id="btnWordBtDec" label="B&gt;T -0.1" onAction="OnBulletAction" tag="BtDec" />
+          <button id="btnWordBulletProfile" label="Profile default" onAction="OnBulletAction" tag="ProfileDefault" getEnabled="GetBulletProfileEnabled" />
+          <button id="btnWordBulletOff" label="Off" onAction="OnBulletAction" tag="Off" />
+        </group>
+
+        <!-- Alignment -->
+        <group id="grpWordAlignment" label="Alignment">
+          <button id="btnWordTopLeft" label="Top Left" onAction="OnAlignAction" tag="TopLeft" />
+          <button id="btnWordCentre" label="Centre" onAction="OnAlignAction" tag="Centre" />
+          <button id="btnWordTopRight" label="Top Right" onAction="OnAlignAction" tag="TopRight" />
+        </group>
+
+        <!-- Profile Colours (11 controls) -->
+        <group id="grpWordColors" label="Profile Colours">
+          <toggleButton id="btnWordColorText" label="Text" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" />
+          <toggleButton id="btnWordColorFill" label="Fill" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" />
+          <button id="btnWordSwatchPrimary" label="Primary" onAction="OnSwatchAction" tag="Primary" />
+          <button id="btnWordSwatchAccent" label="Accent" onAction="OnSwatchAction" tag="Accent" />
+          <button id="btnWordSwatchHighlight" label="Highlight" onAction="OnSwatchAction" tag="Highlight" />
+          <button id="btnWordSwatchDarkAccent" label="Dark accent" onAction="OnSwatchAction" tag="DarkAccent" />
+          <button id="btnWordSwatchLightAccent" label="Light accent" onAction="OnSwatchAction" tag="LightAccent" />
+          <button id="btnWordSwatchBrightAccent" label="Bright accent" onAction="OnSwatchAction" tag="BrightAccent" />
+          <button id="btnWordSwatchPositive" label="Positive" onAction="OnSwatchAction" tag="Positive" />
+          <button id="btnWordSwatchNegative" label="Negative" onAction="OnSwatchAction" tag="Negative" />
+          <button id="btnWordSwatchInk" label="Ink" onAction="OnSwatchAction" tag="Ink" />
+        </group>
+
+        <!-- Tools -->
+        <group id="grpWordTools" label="Tools">
+          <button id="btnWordConvert" label="Convert" onAction="OnToolAction" tag="Convert" />
+          <button id="btnWordDate" label="Date" onAction="OnToolAction" tag="Date" />
+          <button id="btnWordTime" label="Time" onAction="OnToolAction" tag="Time" />
+          <button id="btnWordCleanTable" label="Clean Table" onAction="OnToolAction" tag="CleanTable" />
+          <button id="btnWordCopyTable" label="Copy Table" onAction="OnToolAction" tag="CopyTable" />
+          <button id="btnWordPasteTable" label="Paste Table" onAction="OnToolAction" tag="PasteTable" />
+          <button id="btnWordPane" label="Pane" onAction="OnToolAction" tag="Pane" />
+          <button id="btnWordInspect" label="Inspect" onAction="OnToolAction" tag="Inspect" />
+          <button id="btnWordBuildIndicator" getLabel="GetBuildIndicatorLabel" enabled="false" />
+          <button id="btnWordBuildInfo" label="Build info" onAction="OnToolAction" tag="BuildInfo" />
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>

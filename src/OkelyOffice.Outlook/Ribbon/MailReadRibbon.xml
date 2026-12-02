@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="OnRibbonLoad">
+  <ribbon>
+    <tabs>
+      <!-- Reading window: NO editing controls on sent or received mail! -->
+      <tab id="okelyOlReadTab" label="Okely Office">
+        <group id="grpReadPrompts" label="Prompts">
+          <button id="btnReadRespond" label="Respond" size="large" imageMso="Reply" onAction="OnExportAction" tag="Respond" />
+        </group>
+        <group id="grpReadSave" label="Save Email">
+          <button id="btnReadSaveEmail" label="Save Email" size="large" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" />
+          <button id="btnReadSaveSubject" label="Subject" onAction="OnExportAction" tag="SaveEmailSubject" />
+          <button id="btnReadSaveFolder" label="Save Folder" onAction="OnExportAction" tag="SaveFolder" />
+        </group>
+        <group id="grpReadCopyDetails" label="Copy Details">
+          <button id="btnReadEmailTime" label="Email time" onAction="OnCopyDetailAction" tag="ItemTime" />
+          <button id="btnReadSenderDay" label="Sender + day" onAction="OnCopyDetailAction" tag="PersonDay" />
+          <button id="btnReadSenderTime" label="Sender + time" onAction="OnCopyDetailAction" tag="PersonTime" />
+        </group>
+        <group id="grpReadTime" label="Current Time &amp; About">
+          <button id="btnReadDate" label="Date" onAction="OnTimeAction" tag="Date" />
+          <button id="btnReadTime" getLabel="GetTimeButtonLabel" onAction="OnTimeAction" tag="Time" />
+          <button id="btnReadUtcFixed" label="UTC (fixed)" onAction="OnTimeAction" tag="UtcFixed" />
+          <toggleButton id="tglReadZulu" label="Zulu time (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" />
+          <button id="btnReadBuildInfo" label="Build info" onAction="OnTimeAction" tag="BuildInfo" />
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>

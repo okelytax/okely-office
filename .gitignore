@@ -1,0 +1,27 @@
+# Build artifacts and outputs
+bin/
+obj/
+dist/
+artifacts/
+TestResults/
+*.user
+*.suo
+*.cache
+*.pdb
+*.log
+
+# Temporary test and disposable profile folders
+tmp/
+.tmp/
+*.tmp
+*.bak
+
+# IDE files
+.vs/
+.vscode/
+.idea/
+
+# OS files
+Thumbs.db
+Desktop.ini
+.DS_Store

@@ -1,0 +1,221 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace OkelyOffice.Core
+{
+    public enum SwatchKind
+    {
+        Primary,
+        Accent,
+        Highlight,
+        DarkAccent,
+        LightAccent,
+        BrightAccent,
+        Positive,
+        Negative,
+        Ink
+    }
+
+    public sealed class ColorApplicationResult
+    {
+        public bool Applied { get; set; }
+        public string Message { get; set; }
+        public Color? TextColor { get; set; }
+        public Color? FillColor { get; set; }
+        public int? TextOleColor => TextColor.HasValue ? ColorPalette.ToOleColor(TextColor.Value) : (int?)null;
+        public int? FillOleColor => FillColor.HasValue ? ColorPalette.ToOleColor(FillColor.Value) : (int?)null;
+    }
+
+    /// <summary>
+    /// Neutral default colour palette and WCAG contrast helper for the 11 Profile Colours controls.
+    /// </summary>
+    public sealed class ColorPalette
+    {
+        private static readonly Regex HexRegex = new Regex("^#?[0-9A-Fa-f]{6}$", RegexOptions.Compiled);
+
+        public string Primary { get; set; } = "#1E3A5F";
+        public string Accent { get; set; } = "#2B6CB0";
+        public string Highlight { get; set; } = "#FEF3C7";
+        public string DarkAccent { get; set; } = "#1A202C";
+        public string LightAccent { get; set; } = "#EDF2F7";
+        public string BrightAccent { get; set; } = "#0D9488";
+        public string Positive { get; set; } = "#166534";
+        public string Negative { get; set; } = "#991B1B";
+        public string Ink { get; set; } = "#111827";
+
+        public static ColorPalette CreateNeutralDefault()
+        {
+            return new ColorPalette();
+        }
+
+        public string GetHex(SwatchKind kind)
+        {
+            switch (kind)
+            {
+                case SwatchKind.Primary: return Primary;
+                case SwatchKind.Accent: return Accent;
+                case SwatchKind.Highlight: return Highlight;
+                case SwatchKind.DarkAccent: return DarkAccent;
+                case SwatchKind.LightAccent: return LightAccent;
+                case SwatchKind.BrightAccent: return BrightAccent;
+                case SwatchKind.Positive: return Positive;
+                case SwatchKind.Negative: return Negative;
+                case SwatchKind.Ink: return Ink;
+                default: throw new ArgumentOutOfRangeException(nameof(kind));
+            }
+        }
+
+        public Color GetColor(SwatchKind kind)
+        {
+            if (TryParseHex(GetHex(kind), out Color color))
+            {
+                return color;
+            }
+            ColorPalette fallback = CreateNeutralDefault();
+            TryParseHex(fallback.GetHex(kind), out color);
+            return color;
+        }
+
+        public static bool TryParseHex(string hex, out Color color)
+        {
+            color = Color.Empty;
+            if (string.IsNullOrWhiteSpace(hex))
+            {
+                return false;
+            }
+            string trimmed = hex.Trim();
+            if (!HexRegex.IsMatch(trimmed))
+            {
+                return false;
+            }
+            if (trimmed.StartsWith("#", StringComparison.Ordinal))
+            {
+                trimmed = trimmed.Substring(1);
+            }
+            int r = int.Parse(trimmed.Substring(0, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            int g = int.Parse(trimmed.Substring(2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            int b = int.Parse(trimmed.Substring(4, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            color = Color.FromArgb(r, g, b);
+            return true;
+        }
+
+        public static string ToHex(Color color)
+        {
+            return $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+        }
+
+        /// <summary>
+        /// Office COM APIs (Excel, Word, PowerPoint, Outlook WordEditor) use OLE BGR 0x00BBGGRR integers.
+        /// </summary>
+        public static int ToOleColor(Color color)
+        {
+            return color.R | (color.G << 8) | (color.B << 16);
+        }
+
+        public static Color FromOleColor(int oleColor)
+        {
+            int r = oleColor & 0xFF;
+            int g = (oleColor >> 8) & 0xFF;
+            int b = (oleColor >> 16) & 0xFF;
+            return Color.FromArgb(r, g, b);
+        }
+
+        public static double RelativeLuminance(Color color)
+        {
+            double r = LinearizeChannel(color.R / 255.0);
+            double g = LinearizeChannel(color.G / 255.0);
+            double b = LinearizeChannel(color.B / 255.0);
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        }
+
+        public static double ContrastRatio(Color a, Color b)
+        {
+            double l1 = RelativeLuminance(a);
+            double l2 = RelativeLuminance(b);
+            double lighter = Math.Max(l1, l2);
+            double darker = Math.Min(l1, l2);
+            return (lighter + 0.05) / (darker + 0.05);
+        }
+
+        /// <summary>
+        /// Picks high-contrast foreground text colour (#FFFFFF or Ink/dark charcoal) for a chosen fill colour.
+        /// </summary>
+        public Color ChooseContrastingTextColor(Color fill)
+        {
+            Color light = Color.FromArgb(255, 255, 255);
+            Color dark = TryParseHex(Ink, out Color inkColor) && RelativeLuminance(inkColor) < 0.15
+                ? inkColor
+                : Color.FromArgb(17, 24, 39);
+
+            double contrastLight = ContrastRatio(fill, light);
+            double contrastDark = ContrastRatio(fill, dark);
+            return contrastLight >= contrastDark ? light : dark;
+        }
+
+        /// <summary>
+        /// Computes the exact Text and/or Fill colour to apply for a swatch given the independent Text/Fill toggles.
+        /// </summary>
+        public ColorApplicationResult ResolveApplication(SwatchKind kind, bool applyText, bool applyFill)
+        {
+            if (!applyText && !applyFill)
+            {
+                return new ColorApplicationResult
+                {
+                    Applied = false,
+                    Message = "Select Text, Fill, or both before applying a colour swatch."
+                };
+            }
+
+            Color swatch = GetColor(kind);
+            if (applyText && applyFill)
+            {
+                return new ColorApplicationResult
+                {
+                    Applied = true,
+                    FillColor = swatch,
+                    TextColor = ChooseContrastingTextColor(swatch),
+                    Message = $"Applied {kind} fill with contrasting text."
+                };
+            }
+            if (applyFill)
+            {
+                return new ColorApplicationResult
+                {
+                    Applied = true,
+                    FillColor = swatch,
+                    TextColor = null,
+                    Message = $"Applied {kind} fill."
+                };
+            }
+            return new ColorApplicationResult
+            {
+                Applied = true,
+                FillColor = null,
+                TextColor = swatch,
+                Message = $"Applied {kind} text colour."
+            };
+        }
+
+        public IList<string> Validate()
+        {
+            var errors = new List<string>();
+            foreach (SwatchKind kind in Enum.GetValues(typeof(SwatchKind)))
+            {
+                string hex = GetHex(kind);
+                if (!TryParseHex(hex, out _))
+                {
+                    errors.Add($"Invalid hex colour for {kind}: '{hex ?? "(null)"}'. Expected #RRGGBB.");
+                }
+            }
+            return errors;
+        }
+
+        private static double LinearizeChannel(double c)
+        {
+            return c <= 0.03928 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
+        }
+    }
+}

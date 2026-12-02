@@ -1,0 +1,535 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using OkelyOffice.ComInterop;
+using OkelyOffice.ComInterop.Dialogs;
+using OkelyOffice.Core;
+using OkelyOffice.Core.Outlook;
+
+namespace OkelyOffice.Outlook
+{
+    /// <summary>
+    /// Implements Paste &amp; Format and Format Selection for editable HTML/RTF Classic Outlook drafts
+    /// via Inspector.WordEditor / Explorer.ActiveInlineResponseWordEditor with single-Undo grouping,
+    /// idempotent blank-paragraph separation, list/sign-off/hyperlink preservation, and smart executive table styling.
+    /// </summary>
+    internal sealed class OutlookDraftFormatter
+    {
+        private readonly OutlookController _ctrl;
+
+        public OutlookDraftFormatter(OutlookController ctrl)
+        {
+            _ctrl = ctrl;
+        }
+
+        public void Execute(string tag, object context)
+        {
+            if (!_ctrl.TryResolveEditableDraft(context, out EditableDraftContext ctx, out string reason))
+            {
+                UiPrompts.ShowWarning("Okely Office - Draft Formatting", reason);
+                return;
+            }
+
+            if (tag == "PasteFormat")
+            {
+                RunPasteAndFormat(ctx);
+            }
+            else if (tag == "FormatSelection")
+            {
+                RunFormatSelection(ctx);
+            }
+        }
+
+        private void RunPasteAndFormat(EditableDraftContext ctx)
+        {
+            dynamic doc = ctx.WordDocument;
+            dynamic sel = doc.Application.Selection;
+
+            // Require caret on a blank body line (collapsed selection on an empty paragraph)
+            int start = Convert.ToInt32(sel.Start);
+            int end = Convert.ToInt32(sel.End);
+            if (end != start)
+            {
+                UiPrompts.ShowWarning("Okely Office - Paste & Format",
+                    "Place the caret on an empty body line before using Paste & Format.");
+                return;
+            }
+
+            string currentParaText = string.Empty;
+            try { currentParaText = Convert.ToString(sel.Paragraphs[1].Range.Text) ?? string.Empty; } catch { }
+            if (!DraftParagraphAnalyzer.IsBlankText(currentParaText))
+            {
+                UiPrompts.ShowWarning("Okely Office - Paste & Format",
+                    "Paste & Format requires a blank body line so existing draft text is never altered.");
+                return;
+            }
+
+            if (!ClipboardHelper.HasAnyPasteableContent(out bool hasRich, out bool hasPlain))
+            {
+                UiPrompts.ShowWarning("Okely Office - Paste & Format", "Clipboard does not contain pasteable text or rich content.");
+                return;
+            }
+
+            // Capture destination font family BEFORE pasting (unless profile overrides)
+            string destFont = _ctrl.Profile.PreferredFontFamily;
+            if (string.IsNullOrWhiteSpace(destFont))
+            {
+                try { destFont = Convert.ToString(sel.Font.Name); } catch { }
+                if (string.IsNullOrWhiteSpace(destFont)) destFont = "Calibri";
+            }
+            float bodySizePt = (float)(_ctrl.Profile.PreferredBodyFontSizePt ?? 11.0);
+
+            RunWithUndo((object)doc, "Okely Paste & Format", () =>
+            {
+                int beforeLen = Convert.ToInt32(doc.Content.End);
+                int insertStart = Convert.ToInt32(sel.Start);
+
+                if (hasRich)
+                {
+                    try
+                    {
+                        sel.PasteAndFormat(16); // wdFormatOriginalFormatting = 16 (preserves hyperlinks, lists, emphasis, tables)
+                    }
+                    catch
+                    {
+                        sel.Paste();
+                    }
+                }
+                else
+                {
+                    sel.PasteAndFormat(22); // wdFormatPlainText = 22
+                }
+
+                int afterLen = Convert.ToInt32(doc.Content.End);
+                int insertEnd = Math.Min(afterLen - 1, Math.Max(insertStart, insertStart + (afterLen - beforeLen)));
+                if (insertEnd > insertStart)
+                {
+                    dynamic insertedRange = doc.Range(insertStart, insertEnd);
+                    FormatRangeCore(doc, insertedRange, applyFontFamily: destFont, bodySizePt: bodySizePt);
+                }
+            });
+        }
+
+        public string FormatWordDocumentDirect(object wordDocObj)
+        {
+            try
+            {
+                dynamic doc = wordDocObj;
+                dynamic sel = doc.Application.Selection;
+                int start = Convert.ToInt32(sel.Start);
+                int end = Convert.ToInt32(sel.End);
+                string overrideFont = _ctrl.Profile.IsExternalProfileLoaded ? _ctrl.Profile.PreferredFontFamily : null;
+                float bodySizePt = (float)(_ctrl.Profile.PreferredBodyFontSizePt ?? 11.0);
+                RunWithUndo((object)doc, "Okely Format Selection", () =>
+                {
+                    dynamic targetRange = doc.Range(start, end);
+                    FormatRangeCore(doc, targetRange, applyFontFamily: overrideFont, bodySizePt: bodySizePt);
+                });
+                return "OK";
+            }
+            catch (Exception ex)
+            {
+                return "ERROR:" + ex.Message;
+            }
+        }
+
+        private void RunFormatSelection(EditableDraftContext ctx)
+        {
+            dynamic doc = ctx.WordDocument;
+            dynamic sel = doc.Application.Selection;
+            int start = Convert.ToInt32(sel.Start);
+            int end = Convert.ToInt32(sel.End);
+
+            string overrideFont = _ctrl.Profile.IsExternalProfileLoaded ? _ctrl.Profile.PreferredFontFamily : null;
+            float bodySizePt = (float)(_ctrl.Profile.PreferredBodyFontSizePt ?? 11.0);
+
+            // Caret with no selection inside a table -> format that current table only!
+            if (start == end)
+            {
+                bool inTable = false;
+                try { inTable = Convert.ToBoolean(sel.Information[12]); } catch { } // wdWithInTable = 12
+                if (inTable && Convert.ToInt32(sel.Tables.Count) >= 1)
+                {
+                    dynamic tbl = sel.Tables[1];
+                    RunWithUndo((object)doc, "Okely Format Table", () =>
+                    {
+                        FormatTable(tbl, overrideFont, bodySizePt);
+                    });
+                    return;
+                }
+
+                UiPrompts.ShowInfo("Okely Office - Format Selection",
+                    "Select draft body text to format, or place the caret inside a table to format that table. Existing draft content was left unchanged.");
+                return;
+            }
+
+            RunWithUndo((object)doc, "Okely Format Selection", () =>
+            {
+                dynamic targetRange = doc.Range(start, end);
+                FormatRangeCore(doc, targetRange, applyFontFamily: overrideFont, bodySizePt: bodySizePt);
+            });
+        }
+
+        private void FormatRangeCore(dynamic doc, dynamic targetRange, string applyFontFamily, float bodySizePt)
+        {
+            int rangeStart = Convert.ToInt32(targetRange.Start);
+            int rangeEnd = Convert.ToInt32(targetRange.End);
+
+            // 1. Format every table intersecting the target range
+            var seenTables = new List<dynamic>();
+            var tableBounds = new List<Tuple<int, int>>();
+            try
+            {
+                foreach (dynamic tbl in targetRange.Tables)
+                {
+                    seenTables.Add(tbl);
+                    tableBounds.Add(Tuple.Create(Convert.ToInt32(tbl.Range.Start), Convert.ToInt32(tbl.Range.End)));
+                    FormatTable(tbl, applyFontFamily, bodySizePt);
+                }
+            }
+            catch { }
+
+            // 2. Format top-level body & list paragraphs inside targetRange (preserving hyperlinks, bold/italic, lists!)
+            var blocks = new List<DraftBlockInfo>();
+            var blockRanges = new List<Tuple<int, int>>(); // doc start/end for each logical block
+
+            int pCount = Convert.ToInt32(targetRange.Paragraphs.Count);
+            int lastTableIdx = -1;
+
+            for (int i = 1; i <= pCount; i++)
+            {
+                dynamic para = targetRange.Paragraphs[i];
+                dynamic pRange = para.Range;
+                int pStart = Convert.ToInt32(pRange.Start);
+                int pEnd = Convert.ToInt32(pRange.End);
+
+                // Check if paragraph belongs to one of the tables
+                int tblIdx = FindContainingTableIndex(pStart, tableBounds);
+                if (tblIdx >= 0)
+                {
+                    if (tblIdx != lastTableIdx)
+                    {
+                        lastTableIdx = tblIdx;
+                        blocks.Add(new DraftBlockInfo
+                        {
+                            Index = blocks.Count,
+                            Kind = DraftBlockKind.Table,
+                            Text = "[Table]"
+                        });
+                        blockRanges.Add(tableBounds[tblIdx]);
+                    }
+                    continue;
+                }
+                lastTableIdx = -1;
+
+                // Top-level paragraph: set single spacing, 0 pt before/after, neutral font size, optional font family
+                dynamic pf = para.Format;
+                pf.SpaceBefore = 0f;
+                pf.SpaceAfter = 0f;
+                pf.SpaceBeforeAuto = 0;
+                pf.SpaceAfterAuto = 0;
+                pf.LineSpacingRule = 0; // wdLineSpaceSingle
+
+                ApplyFontPreservingEmphasisAndLinks(pRange, applyFontFamily, bodySizePt);
+
+                string text = Convert.ToString(pRange.Text) ?? string.Empty;
+                int listType = 0;
+                string listId = null;
+                try
+                {
+                    listType = Convert.ToInt32(pRange.ListFormat.ListType);
+                    if (listType != 0)
+                    {
+                        // Group adjacent items sharing the same list object/type
+                        listId = listType.ToString() + ":" + Convert.ToString(pRange.ListFormat.ListLevelNumber);
+                    }
+                }
+                catch { }
+
+                DraftBlockKind kind = DraftParagraphAnalyzer.IsBlankText(text)
+                    ? DraftBlockKind.Blank
+                    : listType != 0
+                        ? DraftBlockKind.ListItem
+                        : DraftBlockKind.BodyText;
+
+                blocks.Add(new DraftBlockInfo
+                {
+                    Index = blocks.Count,
+                    Kind = kind,
+                    Text = text,
+                    ListId = listId
+                });
+                blockRanges.Add(Tuple.Create(pStart, pEnd));
+            }
+
+            // 3. Plan idempotent blank-paragraph separators and apply from END to START so offsets remain valid!
+            DraftSeparatorPlan plan = DraftParagraphAnalyzer.PlanSeparators(blocks);
+            var actions = new List<Tuple<int, string>>(); // blockIndex, "INSERT" or "REMOVE"
+            foreach (int idx in plan.InsertBlankAfterIndices) actions.Add(Tuple.Create(idx, "INSERT"));
+            foreach (int idx in plan.RemoveBlankIndices) actions.Add(Tuple.Create(idx, "REMOVE"));
+
+            // Sort descending by block index (if same index, REMOVE before INSERT isn't possible since blanks aren't in InsertAfter)
+            actions.Sort((a, b) => b.Item1.CompareTo(a.Item1));
+
+            foreach (var act in actions)
+            {
+                int idx = act.Item1;
+                var bounds = blockRanges[idx];
+
+                if (act.Item2 == "REMOVE")
+                {
+                    try
+                    {
+                        dynamic delRange = doc.Range(bounds.Item1, bounds.Item2);
+                        delRange.Delete();
+                    }
+                    catch { }
+                }
+                else if (act.Item2 == "INSERT")
+                {
+                    try
+                    {
+                        // Critical Word Object Model rule:
+                        // If block[idx] is a paragraph immediately followed by a Table, bounds.Item2 == table.Range.Start,
+                        // and InsertBefore("\r") at table.Range.Start inserts INSIDE cell (1,1) instead of before the table!
+                        // Inserting "\r" at bounds.Item2 - 1 (just before the preceding paragraph's own \r) stays strictly
+                        // outside the table and creates a genuine top-level blank paragraph before the table.
+                        int maxEnd = Math.Max(0, Convert.ToInt32(doc.Content.End) - 1);
+                        int newBlankStart;
+                        if (blocks[idx].Kind == DraftBlockKind.Table)
+                        {
+                            int insertPos = Math.Min(bounds.Item2, maxEnd);
+                            dynamic pt = doc.Range(insertPos, insertPos);
+                            pt.InsertBefore("\r");
+                            newBlankStart = insertPos;
+                        }
+                        else
+                        {
+                            int beforeParaMark = Math.Max(0, Math.Min(bounds.Item2 - 1, maxEnd));
+                            dynamic pt = doc.Range(beforeParaMark, beforeParaMark);
+                            pt.InsertAfter("\r");
+                            newBlankStart = beforeParaMark + 1;
+                        }
+
+                        int newEnd = Math.Min(newBlankStart + 1, Convert.ToInt32(doc.Content.End));
+                        dynamic newBlank = doc.Range(newBlankStart, newEnd);
+                        try
+                        {
+                            object lf = newBlank.ListFormat;
+                            lf.GetType().InvokeMember("RemoveNumbers", System.Reflection.BindingFlags.InvokeMethod, null, lf, null);
+                        }
+                        catch { }
+                        newBlank.ParagraphFormat.SpaceBefore = 0f;
+                        newBlank.ParagraphFormat.SpaceAfter = 0f;
+                        newBlank.ParagraphFormat.LineSpacingRule = 0;
+                        newBlank.ParagraphFormat.LeftIndent = 0f;
+                        newBlank.ParagraphFormat.FirstLineIndent = 0f;
+                    }
+                    catch { }
+                }
+            }
+        }
+
+        private void FormatTable(dynamic tbl, string applyFontFamily, float bodySizePt)
+        {
+            int rowCount = Convert.ToInt32(tbl.Rows.Count);
+            int colCount = Convert.ToInt32(tbl.Columns.Count);
+            if (rowCount == 0 || colCount == 0) return;
+
+            Color headerFill = _ctrl.Profile.Palette.GetColor(SwatchKind.Primary);
+            Color headerText = _ctrl.Profile.Palette.ChooseContrastingTextColor(headerFill);
+            int headerFillOle = ColorPalette.ToOleColor(headerFill);
+            int headerTextOle = ColorPalette.ToOleColor(headerText);
+            int innerBorderOle = ColorPalette.ToOleColor(Color.FromArgb(203, 213, 225)); // neutral slate-300
+            int headerRuleOle = ColorPalette.ToOleColor(headerFill);
+
+            // Borders: open outer edges (Top, Bottom, Left, Right = None), thin 0.5 pt internal horizontal & vertical rules!
+            // wdBorderTop=-1, wdBorderLeft=-2, wdBorderBottom=-3, wdBorderRight=-4, wdBorderHorizontal=-5, wdBorderVertical=-6
+            // wdLineStyleNone=0, wdLineStyleSingle=1, wdLineWidth050pt=4, wdLineWidth100pt=8
+            try
+            {
+                tbl.Borders[-1].LineStyle = 0;
+                tbl.Borders[-2].LineStyle = 0;
+                tbl.Borders[-3].LineStyle = 0;
+                tbl.Borders[-4].LineStyle = 0;
+
+                tbl.Borders[-5].LineStyle = 1;
+                tbl.Borders[-5].LineWidth = 4; // 0.5 pt
+                tbl.Borders[-5].Color = innerBorderOle;
+
+                tbl.Borders[-6].LineStyle = 1;
+                tbl.Borders[-6].LineWidth = 4; // 0.5 pt
+                tbl.Borders[-6].Color = innerBorderOle;
+            }
+            catch { }
+
+            // Read column values to classify numeric vs identifier/mixed columns cleanly
+            var rightAlignCols = new HashSet<int>();
+            bool uniformGrid = IsUniformGrid(tbl, rowCount, colCount);
+            if (uniformGrid && rowCount >= 2)
+            {
+                for (int c = 1; c <= colCount; c++)
+                {
+                    string header = string.Empty;
+                    try { header = Convert.ToString(tbl.Cell(1, c).Range.Text) ?? string.Empty; } catch { }
+                    var dataVals = new List<string>();
+                    for (int r = 2; r <= rowCount; r++)
+                    {
+                        try { dataVals.Add(Convert.ToString(tbl.Cell(r, c).Range.Text) ?? string.Empty); } catch { }
+                    }
+                    var decision = NumericColumnAnalyzer.ClassifyColumn(c, header, dataVals);
+                    if (decision.ShouldRightAlign)
+                    {
+                        rightAlignCols.Add(c);
+                    }
+                }
+            }
+
+            // Style header row (row 1)
+            try
+            {
+                dynamic headerRow = tbl.Rows[1];
+                headerRow.HeadingFormat = -1;
+                foreach (dynamic cell in headerRow.Cells)
+                {
+                    cell.Shading.Texture = 0;
+                    cell.Shading.BackgroundPatternColor = headerFillOle;
+                    cell.Borders[-3].LineStyle = 1;
+                    cell.Borders[-3].LineWidth = 8; // 1.0 pt header separator
+                    cell.Borders[-3].Color = headerRuleOle;
+
+                    dynamic r = cell.Range;
+                    ApplyCellParagraphAndFont(r, applyFontFamily, bodySizePt, makeBold: true, fontColorOle: headerTextOle);
+
+                    if (uniformGrid)
+                    {
+                        int colIdx = Convert.ToInt32(cell.ColumnIndex);
+                        if (rightAlignCols.Contains(colIdx))
+                        {
+                            r.ParagraphFormat.Alignment = 2; // wdAlignParagraphRight
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            // Style data rows (row 2..N): preserve content, leading zeros, non-numeric alignment, hyperlinks!
+            for (int rIdx = 2; rIdx <= rowCount; rIdx++)
+            {
+                try
+                {
+                    dynamic row = tbl.Rows[rIdx];
+                    foreach (dynamic cell in row.Cells)
+                    {
+                        dynamic rng = cell.Range;
+                        ApplyCellParagraphAndFont(rng, applyFontFamily, bodySizePt, makeBold: false, fontColorOle: null);
+
+                        if (uniformGrid)
+                        {
+                            int colIdx = Convert.ToInt32(cell.ColumnIndex);
+                            if (rightAlignCols.Contains(colIdx))
+                            {
+                                rng.ParagraphFormat.Alignment = 2; // wdAlignParagraphRight
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+        }
+
+        private static bool IsUniformGrid(dynamic tbl, int rowCount, int colCount)
+        {
+            try
+            {
+                for (int r = 1; r <= rowCount; r++)
+                {
+                    if (Convert.ToInt32(tbl.Rows[r].Cells.Count) != colCount) return false;
+                }
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static void ApplyCellParagraphAndFont(dynamic range, string applyFontFamily, float bodySizePt, bool makeBold, int? fontColorOle)
+        {
+            foreach (dynamic para in range.Paragraphs)
+            {
+                dynamic pf = para.Format;
+                pf.SpaceBefore = 0f;
+                pf.SpaceAfter = 0f;
+                pf.SpaceBeforeAuto = 0;
+                pf.SpaceAfterAuto = 0;
+                pf.LineSpacingRule = 0; // wdLineSpaceSingle
+            }
+
+            if (!string.IsNullOrWhiteSpace(applyFontFamily))
+            {
+                range.Font.Name = applyFontFamily;
+            }
+            range.Font.Size = bodySizePt;
+            if (makeBold)
+            {
+                range.Font.Bold = -1;
+            }
+            if (fontColorOle.HasValue)
+            {
+                range.Font.Color = fontColorOle.Value;
+            }
+        }
+
+        private static void ApplyFontPreservingEmphasisAndLinks(dynamic pRange, string applyFontFamily, float bodySizePt)
+        {
+            // Setting Name & Size on the paragraph range preserves Bold, Italic, Underline, and Hyperlink fields & targets!
+            if (!string.IsNullOrWhiteSpace(applyFontFamily))
+            {
+                pRange.Font.Name = applyFontFamily;
+            }
+            pRange.Font.Size = bodySizePt;
+        }
+
+        private static int FindContainingTableIndex(int pos, List<Tuple<int, int>> tableBounds)
+        {
+            for (int i = 0; i < tableBounds.Count; i++)
+            {
+                if (pos >= tableBounds[i].Item1 && pos < tableBounds[i].Item2)
+                {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        private static void RunWithUndo(object docObj, string name, Action action)
+        {
+            dynamic doc = docObj;
+            dynamic undo = null;
+            bool started = false;
+            try
+            {
+                undo = doc.Application.UndoRecord;
+                if (undo != null)
+                {
+                    undo.StartCustomRecord(name);
+                    started = true;
+                }
+            }
+            catch { }
+
+            try
+            {
+                action();
+            }
+            finally
+            {
+                if (started && undo != null)
+                {
+                    try { undo.EndCustomRecord(); } catch { }
+                }
+            }
+        }
+    }
+}

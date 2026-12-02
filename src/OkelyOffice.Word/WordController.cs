@@ -1,0 +1,553 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using OkelyOffice.ComInterop;
+using OkelyOffice.ComInterop.Dialogs;
+using OkelyOffice.Core;
+
+namespace OkelyOffice.Word
+{
+    /// <summary>
+    /// Coordinates all Word Ribbon commands on the active document selection,
+    /// wrapping multi-step operations in native Word UndoRecord blocks.
+    /// </summary>
+    internal sealed class WordController
+    {
+        private readonly dynamic _app;
+        private readonly SettingsStore _settingsStore;
+        private readonly ProfileConfig _profile;
+        private readonly AlignmentCycleEngine _alignmentCycle = new AlignmentCycleEngine(OfficeHostKind.Word);
+        private readonly WordTableAndBulletCommands _tableAndBullet;
+
+        private IRibbonUI _ribbon;
+        private bool _colorText = true;
+        private bool _colorFill = false;
+
+        public WordController(object application)
+        {
+            _app = application;
+            _settingsStore = new SettingsStore();
+            _profile = _settingsStore.LoadActiveProfile();
+            _tableAndBullet = new WordTableAndBulletCommands(this);
+        }
+
+        public dynamic App => _app;
+        public ProfileConfig Profile => _profile;
+        public bool HasValidBulletPreset => _profile.HasValidBulletPreset;
+        public bool ColorTextMode => _colorText;
+        public bool ColorFillMode => _colorFill;
+
+        public void OnRibbonLoad(IRibbonUI ribbon) => _ribbon = ribbon;
+        public void InvalidateRibbon() { try { _ribbon?.Invalidate(); } catch { } }
+        public string GetBuildIndicatorLabel() => BuildMetadata.FormatIndicatorLabel("Build");
+
+        public void SetColorTextMode(bool pressed) { _colorText = pressed; InvalidateRibbon(); }
+        public void SetColorFillMode(bool pressed) { _colorFill = pressed; InvalidateRibbon(); }
+
+        public bool TryGetSelection(out dynamic selection, out dynamic document)
+        {
+            selection = null;
+            document = null;
+            try
+            {
+                if (_app == null || Convert.ToInt32(_app.Documents.Count) == 0) return false;
+                dynamic win = _app.ActiveWindow;
+                if (win == null) return false;
+                selection = win.Selection;
+                document = win.Document;
+                return selection != null && document != null;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public void RunWithUndo(string recordName, Action action)
+        {
+            dynamic undo = null;
+            bool started = false;
+            try
+            {
+                undo = _app.UndoRecord;
+                if (undo != null)
+                {
+                    undo.StartCustomRecord(recordName);
+                    started = true;
+                }
+            }
+            catch { }
+
+            try
+            {
+                action();
+            }
+            finally
+            {
+                if (started && undo != null)
+                {
+                    try { undo.EndCustomRecord(); } catch { }
+                }
+            }
+        }
+
+        // ---- Paragraph ----
+
+        public void ExecuteParagraphAction(string tag)
+        {
+            if (!TryGetSelection(out dynamic sel, out _))
+            {
+                UiPrompts.ShowWarning("Okely Office - Word", "Open a document and place the selection first.");
+                return;
+            }
+
+            RunWithUndo("Okely " + tag, () =>
+            {
+                if (TryGetSelectedTextShapes((object)sel, out List<dynamic> shapes))
+                {
+                    foreach (dynamic shp in shapes)
+                    {
+                        ApplyParagraphSpacingOrIndent(shp.TextFrame.TextRange.Paragraphs, clearIndents: tag == "Indent0");
+                    }
+                    return;
+                }
+
+                ApplyParagraphSpacingOrIndent(sel.Paragraphs, clearIndents: tag == "Indent0");
+            });
+        }
+
+        private static void ApplyParagraphSpacingOrIndent(dynamic paragraphs, bool clearIndents)
+        {
+            foreach (dynamic para in paragraphs)
+            {
+                dynamic pf = para.Format;
+                pf.SpaceBefore = 0f;
+                pf.SpaceAfter = 0f;
+                pf.SpaceBeforeAuto = 0;
+                pf.SpaceAfterAuto = 0;
+                pf.LineSpacingRule = 0; // wdLineSpaceSingle
+                if (clearIndents)
+                {
+                    pf.LeftIndent = 0f;
+                    pf.RightIndent = 0f;
+                    pf.FirstLineIndent = 0f;
+                }
+            }
+        }
+
+        // ---- Margins / Bullets / Tables ----
+
+        public void ExecuteMarginAction(string tag) => _tableAndBullet.ExecuteMarginAction(tag);
+        public void ExecuteBulletAction(string tag) => _tableAndBullet.ExecuteBulletAction(tag);
+
+        // ---- Alignment ----
+
+        public void ExecuteAlignmentAction(string tag)
+        {
+            if (!TryGetSelection(out dynamic sel, out _))
+            {
+                UiPrompts.ShowWarning("Okely Office - Word", "Open a document and place the selection first.");
+                return;
+            }
+
+            string targetKey = BuildSelectionTargetKey(sel);
+            AlignmentButtonKind btn = tag == "TopLeft"
+                ? AlignmentButtonKind.TopLeft
+                : tag == "Centre"
+                    ? AlignmentButtonKind.Centre
+                    : AlignmentButtonKind.TopRight;
+
+            AlignmentDecision dec = _alignmentCycle.Next(btn, targetKey);
+            int wdAlignH = dec.Horizontal == HorizontalAlign.Left ? 0 // wdAlignParagraphLeft
+                         : dec.Horizontal == HorizontalAlign.Center ? 1 // wdAlignParagraphCenter
+                         : 2; // wdAlignParagraphRight
+            int wdCellV = dec.Vertical == VerticalAlign.Top ? 0 // wdCellAlignVerticalTop
+                        : dec.Vertical == VerticalAlign.Middle ? 1 // wdCellAlignVerticalCenter
+                        : 3; // wdCellAlignVerticalBottom
+            int msoAnchor = dec.Vertical == VerticalAlign.Top ? 1 // msoAnchorTop
+                          : dec.Vertical == VerticalAlign.Middle ? 3 // msoAnchorMiddle
+                          : 4; // msoAnchorBottom
+
+            RunWithUndo("Okely Alignment", () =>
+            {
+                if (TryGetSelectedTextShapes((object)sel, out List<dynamic> shapes))
+                {
+                    foreach (dynamic shp in shapes)
+                    {
+                        shp.TextFrame.TextRange.ParagraphFormat.Alignment = wdAlignH;
+                        try { shp.TextFrame.VerticalAnchor = msoAnchor; } catch { }
+                    }
+                    return;
+                }
+
+                if (_tableAndBullet.TryResolveTargetCells((object)sel, out List<dynamic> cells))
+                {
+                    foreach (dynamic cell in cells)
+                    {
+                        cell.Range.ParagraphFormat.Alignment = wdAlignH;
+                        cell.VerticalAlignment = wdCellV;
+                    }
+                    return;
+                }
+
+                // Ordinary paragraphs: horizontal alignment only
+                sel.ParagraphFormat.Alignment = wdAlignH;
+            });
+        }
+
+        // ---- Profile Colours (11 controls) ----
+
+        public void ApplySwatch(string swatchTag)
+        {
+            if (!Enum.TryParse(swatchTag, true, out SwatchKind kind)) return;
+            ColorApplicationResult res = _profile.Palette.ResolveApplication(kind, _colorText, _colorFill);
+            if (!res.Applied)
+            {
+                UiPrompts.ShowInfo("Okely Office - Profile Colours", res.Message);
+                return;
+            }
+
+            if (!TryGetSelection(out dynamic sel, out _))
+            {
+                UiPrompts.ShowWarning("Okely Office - Profile Colours", "Open a document and select a target first.");
+                return;
+            }
+
+            RunWithUndo("Okely Profile Colour", () =>
+            {
+                if (TryGetSelectedTextShapes((object)sel, out List<dynamic> shapes))
+                {
+                    foreach (dynamic shp in shapes)
+                    {
+                        if (res.FillOleColor.HasValue)
+                        {
+                            shp.Fill.Visible = -1;
+                            shp.Fill.Solid();
+                            shp.Fill.ForeColor.RGB = res.FillOleColor.Value;
+                        }
+                        if (res.TextOleColor.HasValue)
+                        {
+                            shp.TextFrame.TextRange.Font.Color = res.TextOleColor.Value;
+                        }
+                    }
+                    return;
+                }
+
+                if (_tableAndBullet.TryResolveTargetCells((object)sel, out List<dynamic> cells))
+                {
+                    foreach (dynamic cell in cells)
+                    {
+                        if (res.FillOleColor.HasValue)
+                        {
+                            cell.Shading.Texture = 0; // wdTextureNone
+                            cell.Shading.BackgroundPatternColor = res.FillOleColor.Value;
+                        }
+                        if (res.TextOleColor.HasValue)
+                        {
+                            cell.Range.Font.Color = res.TextOleColor.Value;
+                        }
+                    }
+                    return;
+                }
+
+                // Ordinary text selection: color ONLY selected text without disturbing surrounding objects
+                if (res.FillOleColor.HasValue)
+                {
+                    sel.Range.Shading.Texture = 0;
+                    sel.Range.Shading.BackgroundPatternColor = res.FillOleColor.Value;
+                }
+                if (res.TextOleColor.HasValue)
+                {
+                    sel.Range.Font.Color = res.TextOleColor.Value;
+                }
+            });
+        }
+
+        // ---- Tools ----
+
+        public void ExecuteToolAction(string tag)
+        {
+            switch (tag)
+            {
+                case "Convert":
+                    RunConvertCurrencyAmounts();
+                    break;
+                case "Date":
+                    CopyTextWithFeedback(TimeService.FormatPerthDate(TimeService.NowUtc));
+                    break;
+                case "Time":
+                    CopyTextWithFeedback(TimeService.FormatPerthTimestamp(TimeService.NowUtc));
+                    break;
+                case "CleanTable":
+                    _tableAndBullet.CleanTable();
+                    break;
+                case "CopyTable":
+                    _tableAndBullet.CopyTable();
+                    break;
+                case "PasteTable":
+                    _tableAndBullet.PasteTable();
+                    break;
+                case "Pane":
+                    OpenNativeFormatPane();
+                    break;
+                case "Inspect":
+                    _tableAndBullet.InspectSelection();
+                    break;
+                case "BuildInfo":
+                    UiPrompts.ShowInfo("Okely Office - Build Info",
+                        BuildMetadata.FormatBuildInfoText("Microsoft Word (Desktop Windows)", "Microsoft 365, Office 2024, Office 2021, Office 2019"));
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// Splits the selected Word range around any Word Fields (so field codes/results remain 100% untouched),
+        /// previews converted and skipped currency-labelled amounts, and applies only upon confirmation inside one UndoRecord.
+        /// </summary>
+        private void RunConvertCurrencyAmounts()
+        {
+            if (!TryGetSelection(out dynamic sel, out dynamic doc))
+            {
+                UiPrompts.ShowWarning("Okely Office - Convert", "Select text to convert first.");
+                return;
+            }
+
+            // Capture selection bounds BEFORE showing dialogs!
+            int origStart = Convert.ToInt32(sel.Range.Start);
+            int origEnd = Convert.ToInt32(sel.Range.End);
+            if (origEnd <= origStart)
+            {
+                UiPrompts.ShowWarning("Okely Office - Convert", "Select text containing currency amounts before running Convert.");
+                return;
+            }
+
+            ConvertAmountsOptions opts = UiPrompts.PromptConvertAmounts(showPlainGeneralOptIn: false);
+            if (!opts.Confirmed) return;
+
+            // Verify target document/range is still available
+            dynamic fullRange;
+            try
+            {
+                fullRange = doc.Range(origStart, origEnd);
+            }
+            catch
+            {
+                UiPrompts.ShowWarning("Okely Office - Convert", "The originally selected range is no longer available.");
+                return;
+            }
+
+            // Collect all field result/code spans inside fullRange so we split strictly around them!
+            var fieldSpans = new List<Tuple<int, int>>();
+            int fieldSkippedCount = 0;
+            try
+            {
+                foreach (dynamic fld in fullRange.Fields)
+                {
+                    int fStart = Convert.ToInt32(fld.Code.Start) - 1; // include opening field char
+                    int fEnd = Convert.ToInt32(fld.Result.End) + 1;   // include closing field char
+                    fStart = Math.Max(origStart, fStart);
+                    fEnd = Math.Min(origEnd, fEnd);
+                    if (fEnd > fStart)
+                    {
+                        fieldSpans.Add(Tuple.Create(fStart, fEnd));
+                        fieldSkippedCount++;
+                    }
+                }
+            }
+            catch { }
+
+            fieldSpans.Sort((a, b) => a.Item1.CompareTo(b.Item1));
+
+            // Build non-field sub-ranges
+            var safeSegments = new List<Tuple<int, int>>();
+            int cursor = origStart;
+            foreach (var fs in fieldSpans)
+            {
+                if (fs.Item1 > cursor)
+                {
+                    safeSegments.Add(Tuple.Create(cursor, fs.Item1));
+                }
+                cursor = Math.Max(cursor, fs.Item2);
+            }
+            if (cursor < origEnd)
+            {
+                safeSegments.Add(Tuple.Create(cursor, origEnd));
+            }
+
+            // Compute token-level surgical edits across all non-field segments
+            int totalConverted = 0;
+            int totalSkipped = fieldSkippedCount;
+            var detail = new StringBuilder();
+            if (fieldSkippedCount > 0)
+            {
+                detail.AppendLine($"Protected {fieldSkippedCount} Word field(s) by splitting selection around fields.");
+            }
+
+            var plannedEdits = new List<Tuple<int, int, string, string>>(); // segStart, segEnd, origSeg, newSeg
+            foreach (var seg in safeSegments)
+            {
+                dynamic segRange = doc.Range(seg.Item1, seg.Item2);
+                string segText = Convert.ToString(segRange.Text) ?? string.Empty;
+                var prev = CurrencyAmountConverter.PreviewTextConversion(segText, opts.ScaleUnit, opts.Decimals, $"Chars {seg.Item1}-{seg.Item2}");
+                totalConverted += prev.ConvertedCount;
+                totalSkipped += prev.SkippedCount;
+                foreach (var ch in prev.Changes)
+                {
+                    if (ch.Converted)
+                    {
+                        detail.AppendLine($"  [CONVERT] {ch.Original}  -->  {ch.Replacement}");
+                    }
+                    else
+                    {
+                        detail.AppendLine($"  [SKIP]    {ch.Original}  ({ch.Reason})");
+                    }
+                }
+                if (prev.ConvertedCount > 0 && !string.Equals(segText, prev.ResultText, StringComparison.Ordinal))
+                {
+                    plannedEdits.Add(Tuple.Create(seg.Item1, seg.Item2, segText, prev.ResultText));
+                }
+            }
+
+            if (totalConverted == 0)
+            {
+                UiPrompts.ShowInfo("Okely Office - Convert",
+                    $"No eligible currency-labelled amounts found to convert ({totalSkipped} item(s) skipped).");
+                return;
+            }
+
+            string summary = $"Converted amounts: {totalConverted} | Skipped tokens/fields: {totalSkipped}\n" +
+                             "Apply replacements? (Grouped into one Word Undo action.)";
+            if (!UiPrompts.ShowPreviewConfirm("Okely Office - Preview Convert", summary, detail.ToString()))
+            {
+                return;
+            }
+
+            // Apply edits from END to START so character offsets stay exact and surrounding runs/fields are preserved!
+            RunWithUndo("Okely Convert Amounts", () =>
+            {
+                for (int i = plannedEdits.Count - 1; i >= 0; i--)
+                {
+                    var edit = plannedEdits[i];
+                    dynamic segRange = doc.Range(edit.Item1, edit.Item2);
+                    // Surgical Find-and-Replace inside segRange preserves character formatting on untouched words!
+                    var preview = CurrencyAmountConverter.PreviewTextConversion(edit.Item3, opts.ScaleUnit, opts.Decimals);
+                    foreach (var change in preview.Changes)
+                    {
+                        if (!change.Converted) continue;
+                        dynamic findRange = doc.Range(edit.Item1, edit.Item2);
+                        dynamic find = findRange.Find;
+                        find.ClearFormatting();
+                        find.Replacement.ClearFormatting();
+                        find.Text = change.Original;
+                        find.Replacement.Text = change.Replacement;
+                        find.Forward = true;
+                        find.Wrap = 0; // wdFindStop
+                        find.MatchCase = true;
+                        find.MatchWildcards = false;
+                        find.Execute(Replace: 1); // wdReplaceOne
+                    }
+                }
+            });
+        }
+
+        private void OpenNativeFormatPane()
+        {
+            if (!TryGetSelection(out dynamic sel, out _)) return;
+            try
+            {
+                if (TryGetSelectedTextShapes((object)sel, out _))
+                {
+                    if (ComHelper.TryExecuteMso(_app.CommandBars, "ObjectFormatDialog")) return;
+                }
+                if (_tableAndBullet.TryResolveTargetCells((object)sel, out _))
+                {
+                    if (ComHelper.TryExecuteMso(_app.CommandBars, "TableProperties")) return;
+                }
+                if (!ComHelper.TryExecuteMso(_app.CommandBars, "ObjectFormatDialog"))
+                {
+                    _app.Dialogs[175].Show(); // wdDialogFormatParagraph fallback
+                }
+            }
+            catch
+            {
+                UiPrompts.ShowInfo("Okely Office - Pane", "Native formatting pane is unavailable for the current selection.");
+            }
+        }
+
+        public bool TryGetSelectedTextShapes(object selObj, out List<dynamic> shapes)
+        {
+            dynamic sel = selObj;
+            shapes = new List<dynamic>();
+            try
+            {
+                // wdSelectionShape = 8, wdSelectionInlineShape = 7, or caret inside a shape's StoryType == wdTextFrameStory (5)
+                int selType = Convert.ToInt32(sel.Type);
+                if (selType == 8 && sel.ShapeRange != null && Convert.ToInt32(sel.ShapeRange.Count) > 0)
+                {
+                    foreach (dynamic shp in sel.ShapeRange)
+                    {
+                        try
+                        {
+                            if (Convert.ToInt32(shp.TextFrame.HasText) != 0 || shp.TextFrame != null)
+                            {
+                                shapes.Add(shp);
+                            }
+                        }
+                        catch { }
+                    }
+                    return shapes.Count > 0;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private string BuildSelectionTargetKey(dynamic sel)
+        {
+            try
+            {
+                return $"{sel.Document.Name}|{sel.StoryType}|{sel.Start}|{sel.End}";
+            }
+            catch
+            {
+                return "unknown";
+            }
+        }
+
+        private static void CopyTextWithFeedback(string text)
+        {
+            if (!ClipboardHelper.TrySetUnicodeText(text, out string err))
+            {
+                UiPrompts.ShowError("Okely Office - Clipboard", err);
+            }
+        }
+
+        // ---- Automation bridge for desktop integration tests ----
+
+        public string InvokeCommandForAutomation(string commandId, string arg)
+        {
+            try
+            {
+                switch (commandId)
+                {
+                    case "Paragraph": ExecuteParagraphAction(arg); return "OK";
+                    case "Margin": ExecuteMarginAction(arg); return "OK";
+                    case "Bullet": ExecuteBulletAction(arg); return "OK";
+                    case "Align": ExecuteAlignmentAction(arg); return "OK";
+                    case "SetColorModes":
+                        var p = arg.Split(',');
+                        _colorText = bool.Parse(p[0]);
+                        _colorFill = bool.Parse(p[1]);
+                        return "OK";
+                    case "Swatch": ApplySwatch(arg); return "OK";
+                    case "Tool": ExecuteToolAction(arg); return "OK";
+                    default: return "UNKNOWN:" + commandId;
+                }
+            }
+            catch (Exception ex)
+            {
+                return "ERROR:" + ex.Message;
+            }
+        }
+    }
+}

@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="OnRibbonLoad">
+  <ribbon>
+    <tabs>
+      <!-- Mirrored Profile Colours on PowerPoint Home tab sharing identical state -->
+      <tab idMso="TabHome">
+        <group id="okelyPptHomeColors" label="Okely Colours">
+          <toggleButton id="pptHomeColorText" label="Text" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" />
+          <toggleButton id="pptHomeColorFill" label="Fill" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" />
+          <menu id="pptHomeSwatches" label="Swatches">
+            <button id="pptHomePrimary" label="Primary" onAction="OnSwatchAction" tag="Primary" />
+            <button id="pptHomeAccent" label="Accent" onAction="OnSwatchAction" tag="Accent" />
+            <button id="pptHomeHighlight" label="Highlight" onAction="OnSwatchAction" tag="Highlight" />
+            <button id="pptHomeDarkAccent" label="Dark accent" onAction="OnSwatchAction" tag="DarkAccent" />
+            <button id="pptHomeLightAccent" label="Light accent" onAction="OnSwatchAction" tag="LightAccent" />
+            <button id="pptHomeBrightAccent" label="Bright accent" onAction="OnSwatchAction" tag="BrightAccent" />
+            <button id="pptHomePositive" label="Positive" onAction="OnSwatchAction" tag="Positive" />
+            <button id="pptHomeNegative" label="Negative" onAction="OnSwatchAction" tag="Negative" />
+            <button id="pptHomeInk" label="Ink" onAction="OnSwatchAction" tag="Ink" />
+          </menu>
+        </group>
+      </tab>
+
+      <!-- Dedicated Okely Office tab -->
+      <tab id="okelyPptTab" label="Okely Office">
+        <!-- Margins -->
+        <group id="grpPptMargins" label="Margins">
+          <button id="btnPptAll0" label="All 0" onAction="OnMarginAction" tag="All0" />
+          <button id="btnPptAll001" label="All 0.01" onAction="OnMarginAction" tag="All001" />
+          <button id="btnPptSetMargin" label="Set" onAction="OnMarginAction" tag="Set" />
+          <button id="btnPptTopInc" label="Top +0.01" onAction="OnMarginAction" tag="TopInc" />
+          <button id="btnPptBottomInc" label="Bottom +0.01" onAction="OnMarginAction" tag="BottomInc" />
+          <button id="btnPptLRInc" label="L/R +0.01" onAction="OnMarginAction" tag="LRInc" />
+        </group>
+
+        <!-- Bullets -->
+        <group id="grpPptBullets" label="Bullets">
+          <button id="btnPptBulletReset" label="Reset 0/0.10" onAction="OnBulletAction" tag="Reset" />
+          <button id="btnPptBulletInc" label="Bullet +0.10" onAction="OnBulletAction" tag="BulletInc" />
+          <button id="btnPptBulletDec" label="Bullet -0.10" onAction="OnBulletAction" tag="BulletDec" />
+          <button id="btnPptGapInc" label="Gap +0.10" onAction="OnBulletAction" tag="GapInc" />
+          <button id="btnPptGapDec" label="Gap -0.10" onAction="OnBulletAction" tag="GapDec" />
+          <button id="btnPptBulletOff" label="Off" onAction="OnBulletAction" tag="Off" />
+        </group>
+
+        <!-- Paragraph and alignment -->
+        <group id="grpPptAlign" label="Paragraph &amp; Alignment">
+          <button id="btnPptSpacing0" label="Spacing 0" onAction="OnAlignAction" tag="Spacing0" />
+          <button id="btnPptTopLeft" label="Top Left" onAction="OnAlignAction" tag="TopLeft" />
+          <button id="btnPptCentre" label="Centre" onAction="OnAlignAction" tag="Centre" />
+          <button id="btnPptTopRight" label="Top Right" onAction="OnAlignAction" tag="TopRight" />
+        </group>
+
+        <!-- Profile Colours (11 controls) -->
+        <group id="grpPptColors" label="Profile Colours">
+          <toggleButton id="btnPptColorText" label="Text" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" />
+          <toggleButton id="btnPptColorFill" label="Fill" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" />
+          <button id="btnPptSwatchPrimary" label="Primary" onAction="OnSwatchAction" tag="Primary" />
+          <button id="btnPptSwatchAccent" label="Accent" onAction="OnSwatchAction" tag="Accent" />
+          <button id="btnPptSwatchHighlight" label="Highlight" onAction="OnSwatchAction" tag="Highlight" />
+          <button id="btnPptSwatchDarkAccent" label="Dark accent" onAction="OnSwatchAction" tag="DarkAccent" />
+          <button id="btnPptSwatchLightAccent" label="Light accent" onAction="OnSwatchAction" tag="LightAccent" />
+          <button id="btnPptSwatchBrightAccent" label="Bright accent" onAction="OnSwatchAction" tag="BrightAccent" />
+          <button id="btnPptSwatchPositive" label="Positive" onAction="OnSwatchAction" tag="Positive" />
+          <button id="btnPptSwatchNegative" label="Negative" onAction="OnSwatchAction" tag="Negative" />
+          <button id="btnPptSwatchInk" label="Ink" onAction="OnSwatchAction" tag="Ink" />
+        </group>
+
+        <!-- Tools -->
+        <group id="grpPptTools" label="Tools">
+          <button id="btnPptDate" label="Date" onAction="OnToolAction" tag="Date" />
+          <button id="btnPptTime" label="Time" onAction="OnToolAction" tag="Time" />
+          <button id="btnPptCleanTable" label="Clean Table" onAction="OnToolAction" tag="CleanTable" />
+          <button id="btnPptCopyTable" label="Copy Table" onAction="OnToolAction" tag="CopyTable" />
+          <button id="btnPptPasteTable" label="Paste Table" onAction="OnToolAction" tag="PasteTable" />
+          <button id="btnPptPane" label="Pane" onAction="OnToolAction" tag="Pane" />
+          <button id="btnPptInspect" label="Inspect" onAction="OnToolAction" tag="Inspect" />
+          <button id="btnPptBuildIndicator" getLabel="GetBuildIndicatorLabel" enabled="false" />
+          <button id="btnPptBuildInfo" label="Build info" onAction="OnToolAction" tag="BuildInfo" />
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>

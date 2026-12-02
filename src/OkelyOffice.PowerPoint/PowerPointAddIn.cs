@@ -1,0 +1,109 @@
+using System;
+using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using OkelyOffice.ComInterop;
+
+namespace OkelyOffice.PowerPoint
+{
+    /// <summary>
+    /// COM Add-in entry point for Desktop PowerPoint (ProgId: OkelyOffice.PowerPointAddIn).
+    /// </summary>
+    [ComVisible(true)]
+    [Guid("E110C3A1-7B2D-4C8E-9A11-000300000003")]
+    [ProgId("OkelyOffice.PowerPointAddIn")]
+    [ClassInterface(ClassInterfaceType.AutoDual)]
+    public class PowerPointAddIn : IDTExtensibility2, IRibbonExtensibility
+    {
+        private static bool _resolverHooked;
+        private object _application;
+        private object _controllerObj;
+
+        static PowerPointAddIn()
+        {
+            EnsureResolver();
+        }
+
+        private static void EnsureResolver()
+        {
+            if (_resolverHooked) return;
+            _resolverHooked = true;
+            string loc = typeof(PowerPointAddIn).Assembly.Location;
+            if (string.IsNullOrEmpty(loc)) return;
+            string baseDir = Path.GetDirectoryName(loc);
+            AppDomain.CurrentDomain.AssemblyResolve += (sender, args) =>
+            {
+                if (string.IsNullOrEmpty(baseDir)) return null;
+                try
+                {
+                    string name = new AssemblyName(args.Name).Name;
+                    string path = Path.Combine(baseDir, name + ".dll");
+                    if (File.Exists(path)) return Assembly.LoadFrom(path);
+                }
+                catch { }
+                return null;
+            };
+        }
+
+        private PowerPointController Controller
+        {
+            get
+            {
+                if (_controllerObj == null)
+                {
+                    _controllerObj = new PowerPointController(_application);
+                }
+                return (PowerPointController)_controllerObj;
+            }
+        }
+
+        public void OnConnection(object Application, ext_ConnectMode ConnectMode, object AddInInst, ref Array custom)
+        {
+            EnsureResolver();
+            _application = Application;
+            try
+            {
+                dynamic addIn = AddInInst;
+                addIn.Object = this;
+            }
+            catch { }
+        }
+
+        public void OnStartupComplete(ref Array custom) { }
+        public void OnAddInsUpdate(ref Array custom) { }
+        public void OnBeginShutdown(ref Array custom) { }
+
+        public void OnDisconnection(ext_DisconnectMode RemoveMode, ref Array custom)
+        {
+            _controllerObj = null;
+            ComHelper.SafeRelease(_application);
+            _application = null;
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        public string GetCustomUI(string RibbonID)
+        {
+            return ComHelper.ReadEmbeddedResource(typeof(PowerPointAddIn).Assembly, "PowerPointRibbon.xml");
+        }
+
+        // ---- Automation entry points ----
+        public string InvokeCommand(string commandId, string arg = "") => Controller.InvokeCommandForAutomation(commandId, arg);
+        public string GetRibbonXml() => GetCustomUI("Microsoft.PowerPoint.Presentation");
+
+        // ---- Ribbon Callbacks ----
+        public void OnRibbonLoad(IRibbonUI ribbon) => Controller.OnRibbonLoad(ribbon);
+        public void OnMarginAction(IRibbonControl control) => Controller.ExecuteMarginAction(control.Tag);
+        public void OnBulletAction(IRibbonControl control) => Controller.ExecuteBulletAction(control.Tag);
+        public void OnAlignAction(IRibbonControl control) => Controller.ExecuteAlignOrSpacingAction(control.Tag);
+
+        public bool GetColorTextPressed(IRibbonControl control) => Controller.ColorTextMode;
+        public void OnColorTextToggle(IRibbonControl control, bool pressed) => Controller.SetColorTextMode(pressed);
+        public bool GetColorFillPressed(IRibbonControl control) => Controller.ColorFillMode;
+        public void OnColorFillToggle(IRibbonControl control, bool pressed) => Controller.SetColorFillMode(pressed);
+        public void OnSwatchAction(IRibbonControl control) => Controller.ApplySwatch(control.Tag);
+
+        public void OnToolAction(IRibbonControl control) => Controller.ExecuteToolAction(control.Tag);
+        public string GetBuildIndicatorLabel(IRibbonControl control) => Controller.GetBuildIndicatorLabel();
+    }
+}

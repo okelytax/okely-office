@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="OnRibbonLoad">
+  <ribbon>
+    <tabs>
+      <tab id="okelyOlExplorerTab" label="Okely Office">
+        <!-- Inline Reply Formatting (operates strictly on Explorer.ActiveInlineResponseWordEditor) -->
+        <group id="grpExpInlineFmt" label="Inline Reply Formatting">
+          <button id="btnExpPasteFmt" label="Paste &amp; Format" size="large" imageMso="Paste" onAction="OnDraftAction" tag="PasteFormat" />
+          <button id="btnExpFormatSel" label="Format Selection" size="large" imageMso="FormatPainter" onAction="OnDraftAction" tag="FormatSelection" />
+          <button id="btnExpSpacing0" label="Spacing 0" onAction="OnEditorAction" tag="Spacing0" />
+          <button id="btnExpIndent0" label="Indent 0" onAction="OnEditorAction" tag="Indent0" />
+          <menu id="mnuExpTableMargin" label="Table &amp; Padding">
+            <button id="btnExpAll0" label="All 0" onAction="OnMarginAction" tag="All0" />
+            <button id="btnExpAll001" label="All 0.01" onAction="OnMarginAction" tag="All001" />
+            <button id="btnExpSetMargin" label="Set" onAction="OnMarginAction" tag="Set" />
+            <button id="btnExpTopInc" label="Top +0.01" onAction="OnMarginAction" tag="TopInc" />
+            <button id="btnExpBottomInc" label="Bottom +0.01" onAction="OnMarginAction" tag="BottomInc" />
+            <button id="btnExpLRInc" label="L/R +0.01" onAction="OnMarginAction" tag="LRInc" />
+            <button id="btnExpFixedLayout" label="Fixed layout" onAction="OnMarginAction" tag="FixedLayout" />
+            <button id="btnExpCellIndents0" label="Cell indents 0" onAction="OnMarginAction" tag="CellIndents0" />
+            <menuSeparator id="sepExpTblTools" />
+            <button id="btnExpCleanTable" label="Clean Table" onAction="OnEditorAction" tag="CleanTable" />
+            <button id="btnExpCopyTable" label="Copy Table" onAction="OnEditorAction" tag="CopyTable" />
+            <button id="btnExpPasteTable" label="Paste Table" onAction="OnEditorAction" tag="PasteTable" />
+            <button id="btnExpTopLeft" label="Top Left" onAction="OnAlignAction" tag="TopLeft" />
+            <button id="btnExpCentre" label="Centre" onAction="OnAlignAction" tag="Centre" />
+            <button id="btnExpTopRight" label="Top Right" onAction="OnAlignAction" tag="TopRight" />
+          </menu>
+          <toggleButton id="btnExpColorText" label="Text" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" />
+          <toggleButton id="btnExpColorFill" label="Fill" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" />
+          <menu id="mnuExpSwatches" label="Colours">
+            <button id="btnExpPrimary" label="Primary" onAction="OnSwatchAction" tag="Primary" />
+            <button id="btnExpAccent" label="Accent" onAction="OnSwatchAction" tag="Accent" />
+            <button id="btnExpHighlight" label="Highlight" onAction="OnSwatchAction" tag="Highlight" />
+            <button id="btnExpDarkAccent" label="Dark accent" onAction="OnSwatchAction" tag="DarkAccent" />
+            <button id="btnExpLightAccent" label="Light accent" onAction="OnSwatchAction" tag="LightAccent" />
+            <button id="btnExpBrightAccent" label="Bright accent" onAction="OnSwatchAction" tag="BrightAccent" />
+            <button id="btnExpPositive" label="Positive" onAction="OnSwatchAction" tag="Positive" />
+            <button id="btnExpNegative" label="Negative" onAction="OnSwatchAction" tag="Negative" />
+            <button id="btnExpInk" label="Ink" onAction="OnSwatchAction" tag="Ink" />
+          </menu>
+        </group>
+
+        <!-- Prompts and Approval -->
+        <group id="grpExpPrompts" label="Prompts &amp; Approval">
+          <button id="btnExpApproval" label="Approval" onAction="OnExportAction" tag="Approval" />
+          <button id="btnExpRespond" label="Respond" onAction="OnExportAction" tag="Respond" />
+          <button id="btnExpReviewDraft" label="Review draft" onAction="OnExportAction" tag="ReviewDraft" />
+          <button id="btnExpChangeDraft" label="Change draft" onAction="OnExportAction" tag="ChangeDraft" />
+        </group>
+
+        <!-- Save Email -->
+        <group id="grpExpSave" label="Save Email">
+          <button id="btnExpSaveEmail" label="Save Email" size="large" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" />
+          <button id="btnExpSaveSubject" label="Subject" onAction="OnExportAction" tag="SaveEmailSubject" />
+          <button id="btnExpSaveFolder" label="Save Folder" onAction="OnExportAction" tag="SaveFolder" />
+        </group>
+
+        <!-- Copy Details (Mail or Calendar based on current Explorer folder) -->
+        <group id="grpExpCopyDetails" label="Copy Details">
+          <button id="btnExpItemTime" getLabel="GetItemTimeButtonLabel" onAction="OnCopyDetailAction" tag="ItemTime" />
+          <button id="btnExpPersonDay" getLabel="GetPersonDayButtonLabel" onAction="OnCopyDetailAction" tag="PersonDay" />
+          <button id="btnExpPersonTime" getLabel="GetPersonTimeButtonLabel" onAction="OnCopyDetailAction" tag="PersonTime" />
+        </group>
+
+        <!-- Current Time and About -->
+        <group id="grpExpTime" label="Current Time &amp; About">
+          <button id="btnExpDate" label="Date" onAction="OnTimeAction" tag="Date" />
+          <button id="btnExpTime" getLabel="GetTimeButtonLabel" onAction="OnTimeAction" tag="Time" />
+          <button id="btnExpUtcFixed" label="UTC (fixed)" onAction="OnTimeAction" tag="UtcFixed" />
+          <toggleButton id="tglExpZulu" label="Zulu time (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" />
+          <button id="btnExpBuildInfo" label="Build info" onAction="OnTimeAction" tag="BuildInfo" />
+        </group>
+      </tab>
+
+      <!-- Calendar Home placement: three item-copy commands + synced UTC toggle -->
+      <tab idMso="TabCalendar">
+        <group id="grpCalCopyDetails" label="Okely Copy Details">
+          <button id="btnCalMeetingTime" label="Meeting time" onAction="OnCopyDetailAction" tag="ItemTime" />
+          <button id="btnCalOrgDay" label="Organiser + day" onAction="OnCopyDetailAction" tag="PersonDay" />
+          <button id="btnCalOrgTime" label="Organiser + time" onAction="OnCopyDetailAction" tag="PersonTime" />
+          <toggleButton id="tglCalZulu" label="Zulu time (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" />
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>

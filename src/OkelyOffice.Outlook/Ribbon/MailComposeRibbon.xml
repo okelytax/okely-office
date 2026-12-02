@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8"?>
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="OnRibbonLoad">
+  <ribbon>
+    <tabs>
+      <tab id="okelyOlComposeTab" label="Okely Office">
+        <!-- Draft Formatting -->
+        <group id="grpOlDraftFmt" label="Draft Formatting">
+          <button id="btnOlPasteFormat" label="Paste &amp; Format" size="large" imageMso="Paste" onAction="OnDraftAction" tag="PasteFormat" />
+          <button id="btnOlFormatSel" label="Format Selection" size="large" imageMso="FormatPainter" onAction="OnDraftAction" tag="FormatSelection" />
+        </group>
+
+        <!-- Native Font Controls -->
+        <group id="grpOlNativeFont" label="Font">
+          <comboBox idMso="Font" />
+          <comboBox idMso="FontSize" />
+          <button idMso="FontSizeIncreaseWord" />
+          <button idMso="FontSizeDecreaseWord" />
+          <menu idMso="ChangeCaseGallery" />
+          <button idMso="ClearFormatting" />
+          <toggleButton idMso="Bold" />
+          <toggleButton idMso="Italic" />
+          <splitButton idMso="UnderlineGallery" />
+          <toggleButton idMso="Strikethrough" />
+          <toggleButton idMso="Subscript" />
+          <toggleButton idMso="Superscript" />
+          <gallery idMso="TextHighlightColorPicker" />
+          <splitButton idMso="FontColorPicker" />
+          <dialogBoxLauncher>
+            <button idMso="FontDialog" />
+          </dialogBoxLauncher>
+        </group>
+
+        <!-- Native Paragraph Controls + Okely Spacing/Indent -->
+        <group id="grpOlNativePara" label="Paragraph">
+          <splitButton idMso="BulletsGalleryWord" />
+          <splitButton idMso="NumberingGalleryWord" />
+          <gallery idMso="MultilevelListGallery" />
+          <button idMso="IndentDecreaseWord" />
+          <button idMso="IndentIncreaseWord" />
+          <button idMso="SortDialog" />
+          <toggleButton idMso="ParagraphMarks" />
+          <toggleButton idMso="AlignLeft" />
+          <toggleButton idMso="AlignCenter" />
+          <toggleButton idMso="AlignRight" />
+          <toggleButton idMso="AlignJustify" />
+          <menu idMso="ParagraphSpacingGallery" />
+          <splitButton idMso="ShadingColorPicker" />
+          <splitButton idMso="BordersGallery" />
+          <button id="btnOlSpacing0" label="Spacing 0" onAction="OnEditorAction" tag="Spacing0" />
+          <button id="btnOlIndent0" label="Indent 0" onAction="OnEditorAction" tag="Indent0" />
+          <dialogBoxLauncher>
+            <button idMso="ParagraphDialog" />
+          </dialogBoxLauncher>
+        </group>
+
+        <!-- Margins & Table Layout -->
+        <group id="grpOlMargins" label="Margins &amp; Table">
+          <button id="btnOlAll0" label="All 0" onAction="OnMarginAction" tag="All0" />
+          <button id="btnOlAll001" label="All 0.01" onAction="OnMarginAction" tag="All001" />
+          <button id="btnOlSetMargin" label="Set" onAction="OnMarginAction" tag="Set" />
+          <button id="btnOlTopInc" label="Top +0.01" onAction="OnMarginAction" tag="TopInc" />
+          <button id="btnOlBottomInc" label="Bottom +0.01" onAction="OnMarginAction" tag="BottomInc" />
+          <button id="btnOlLRInc" label="L/R +0.01" onAction="OnMarginAction" tag="LRInc" />
+          <button id="btnOlFixedLayout" label="Fixed layout" onAction="OnMarginAction" tag="FixedLayout" />
+          <button id="btnOlCellIndents0" label="Cell indents 0" onAction="OnMarginAction" tag="CellIndents0" />
+        </group>
+
+        <!-- Bullets & Fixed Positioning -->
+        <group id="grpOlBullets" label="Bullets &amp; Position">
+          <button id="btnOlBulletReset" label="Reset 0/0.1" onAction="OnBulletAction" tag="Reset" />
+          <button id="btnOlMbInc" label="M&gt;B +0.1" onAction="OnBulletAction" tag="MbInc" />
+          <button id="btnOlMbDec" label="M&gt;B -0.1" onAction="OnBulletAction" tag="MbDec" />
+          <button id="btnOlBtInc" label="B&gt;T +0.1" onAction="OnBulletAction" tag="BtInc" />
+          <button id="btnOlBtDec" label="B&gt;T -0.1" onAction="OnBulletAction" tag="BtDec" />
+          <button id="btnOlBulletProfile" label="Profile default" onAction="OnBulletAction" tag="ProfileDefault" getEnabled="GetBulletProfileEnabled" />
+          <button id="btnOlBulletOff" label="Off" onAction="OnBulletAction" tag="Off" />
+          <button id="btnOlTopLeft" label="Top Left" onAction="OnAlignAction" tag="TopLeft" />
+          <button id="btnOlCentre" label="Centre" onAction="OnAlignAction" tag="Centre" />
+          <button id="btnOlTopRight" label="Top Right" onAction="OnAlignAction" tag="TopRight" />
+        </group>
+
+        <!-- Profile Colours (11 controls) -->
+        <group id="grpOlComposeColors" label="Profile Colours">
+          <toggleButton id="btnOlColorText" label="Text" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" />
+          <toggleButton id="btnOlColorFill" label="Fill" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" />
+          <menu id="mnuOlComposeSwatches" label="Swatches">
+            <button id="btnOlPrimary" label="Primary" onAction="OnSwatchAction" tag="Primary" />
+            <button id="btnOlAccent" label="Accent" onAction="OnSwatchAction" tag="Accent" />
+            <button id="btnOlHighlight" label="Highlight" onAction="OnSwatchAction" tag="Highlight" />
+            <button id="btnOlDarkAccent" label="Dark accent" onAction="OnSwatchAction" tag="DarkAccent" />
+            <button id="btnOlLightAccent" label="Light accent" onAction="OnSwatchAction" tag="LightAccent" />
+            <button id="btnOlBrightAccent" label="Bright accent" onAction="OnSwatchAction" tag="BrightAccent" />
+            <button id="btnOlPositive" label="Positive" onAction="OnSwatchAction" tag="Positive" />
+            <button id="btnOlNegative" label="Negative" onAction="OnSwatchAction" tag="Negative" />
+            <button id="btnOlInk" label="Ink" onAction="OnSwatchAction" tag="Ink" />
+          </menu>
+        </group>
+
+        <!-- Table & Inspection -->
+        <group id="grpOlTableTools" label="Table Tools">
+          <button id="btnOlCleanTable" label="Clean Table" onAction="OnEditorAction" tag="CleanTable" />
+          <button id="btnOlCopyTable" label="Copy Table" onAction="OnEditorAction" tag="CopyTable" />
+          <button id="btnOlPasteTable" label="Paste Table" onAction="OnEditorAction" tag="PasteTable" />
+          <button id="btnOlInspect" label="Inspect" onAction="OnEditorAction" tag="Inspect" />
+          <button id="btnOlComposeBuildInd" getLabel="GetBuildIndicatorLabel" enabled="false" />
+        </group>
+
+        <!-- Prompts, Approval, Save, Time -->
+        <group id="grpOlComposeActions" label="Draft &amp; Export">
+          <button id="btnOlApproval" label="Approval" onAction="OnExportAction" tag="Approval" />
+          <button id="btnOlReviewDraft" label="Review draft" onAction="OnExportAction" tag="ReviewDraft" />
+          <button id="btnOlChangeDraft" label="Change draft" onAction="OnExportAction" tag="ChangeDraft" />
+          <button id="btnOlComposeSave" label="Save Email" onAction="OnExportAction" tag="SaveEmail" />
+          <button id="btnOlComposeSaveSubj" label="Subject" onAction="OnExportAction" tag="SaveEmailSubject" />
+          <button id="btnOlComposeSaveFolder" label="Save Folder" onAction="OnExportAction" tag="SaveFolder" />
+        </group>
+
+        <group id="grpOlComposeTime" label="Time &amp; About">
+          <button id="btnOlComposeDate" label="Date" onAction="OnTimeAction" tag="Date" />
+          <button id="btnOlComposeTime" getLabel="GetTimeButtonLabel" onAction="OnTimeAction" tag="Time" />
+          <button id="btnOlComposeUtcFixed" label="UTC (fixed)" onAction="OnTimeAction" tag="UtcFixed" />
+          <toggleButton id="tglOlComposeZulu" label="Zulu time (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" />
+          <button id="btnOlComposeBuildInfo" label="Build info" onAction="OnTimeAction" tag="BuildInfo" />
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>

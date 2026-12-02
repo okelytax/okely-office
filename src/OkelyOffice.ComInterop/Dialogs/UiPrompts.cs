@@ -1,0 +1,584 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+using System.Windows.Forms;
+using OkelyOffice.Core;
+using OkelyOffice.Core.Excel;
+
+namespace OkelyOffice.ComInterop.Dialogs
+{
+    public enum BasisPointsChoice
+    {
+        Cancel,
+        ConvertRate,
+        DisplaySuffixOnly
+    }
+
+    public sealed class ConvertAmountsOptions
+    {
+        public bool Confirmed { get; set; }
+        public AmountScaleUnit ScaleUnit { get; set; } = AmountScaleUnit.M;
+        public int Decimals { get; set; } = 1;
+        public bool IncludePlainGeneralNumbers { get; set; }
+    }
+
+    public sealed class SaveFolderChoice
+    {
+        public bool Cancelled { get; set; }
+        public bool ResetToDownloads { get; set; }
+        public string SelectedFolder { get; set; }
+    }
+
+    /// <summary>
+    /// Optional non-interactive automation hook used strictly by automated integration tests
+    /// so modal dialogs can be exercised deterministically without manual clicks.
+    /// </summary>
+    public interface IUiAutomationHook
+    {
+        bool? Confirm(string title, string message);
+        string PromptText(string title, string prompt, string defaultValue);
+        ConvertAmountsOptions PromptConvertAmounts(bool showPlainGeneralOptIn);
+        BasisPointsChoice PromptBasisPoints();
+        List<string> PromptNamePicker(IReadOnlyList<DefinedNameSpec> names);
+        SaveFolderChoice PromptSaveFolder(string currentFolder, string defaultDownloads);
+        void Notify(string level, string title, string message);
+    }
+
+    /// <summary>
+    /// Clean, neutral WinForms dialogs shared across all four Okely Office desktop add-ins.
+    /// </summary>
+    public static class UiPrompts
+    {
+        public static IUiAutomationHook AutomationHook { get; set; }
+        public static string LastNotification { get; private set; }
+
+        private static bool IsHeadlessAutomation =>
+            string.Equals(Environment.GetEnvironmentVariable("OKELY_OFFICE_HEADLESS"), "1", StringComparison.Ordinal);
+
+        public static void ClearLastNotification() => LastNotification = null;
+
+        public static void ShowInfo(string title, string message)
+        {
+            LastNotification = $"[INFO] {title}: {message}";
+            if (AutomationHook != null)
+            {
+                AutomationHook.Notify("INFO", title, message);
+                return;
+            }
+            if (IsHeadlessAutomation) return;
+            MessageBox.Show(message, title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        public static void ShowWarning(string title, string message)
+        {
+            LastNotification = $"[WARN] {title}: {message}";
+            if (AutomationHook != null)
+            {
+                AutomationHook.Notify("WARN", title, message);
+                return;
+            }
+            if (IsHeadlessAutomation) return;
+            MessageBox.Show(message, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+
+        public static void ShowError(string title, string message)
+        {
+            LastNotification = $"[ERROR] {title}: {message}";
+            if (AutomationHook != null)
+            {
+                AutomationHook.Notify("ERROR", title, message);
+                return;
+            }
+            if (IsHeadlessAutomation) return;
+            MessageBox.Show(message, title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+
+        public static bool ShowConfirm(string title, string message, bool isWarning = true)
+        {
+            LastNotification = $"[CONFIRM] {title}: {message}";
+            if (AutomationHook != null)
+            {
+                bool? hookResult = AutomationHook.Confirm(title, message);
+                if (hookResult.HasValue) return hookResult.Value;
+            }
+            if (IsHeadlessAutomation) return true;
+            DialogResult res = MessageBox.Show(
+                message,
+                title,
+                MessageBoxButtons.OKCancel,
+                isWarning ? MessageBoxIcon.Warning : MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button2);
+            return res == DialogResult.OK;
+        }
+
+        public static void ShowInspectReport(string title, string reportText)
+        {
+            LastNotification = $"[INSPECT] {title}: {reportText}";
+            if (AutomationHook != null)
+            {
+                AutomationHook.Notify("INSPECT", title, reportText);
+                return;
+            }
+            if (IsHeadlessAutomation) return;
+
+            using (var form = new Form())
+            {
+                form.Text = title;
+                form.Size = new Size(560, 420);
+                form.StartPosition = FormStartPosition.CenterScreen;
+                form.MinimizeBox = false;
+
+                var box = new TextBox
+                {
+                    Multiline = true,
+                    ReadOnly = true,
+                    ScrollBars = ScrollBars.Both,
+                    WordWrap = false,
+                    Font = new Font("Consolas", 9.5f),
+                    Dock = DockStyle.Fill,
+                    Text = reportText
+                };
+
+                var btnPanel = new FlowLayoutPanel
+                {
+                    Dock = DockStyle.Bottom,
+                    FlowDirection = FlowDirection.RightToLeft,
+                    Height = 42,
+                    Padding = new Padding(8, 6, 8, 6)
+                };
+                var okBtn = new Button { Text = "Close", DialogResult = DialogResult.OK, Width = 88 };
+                var copyBtn = new Button { Text = "Copy", Width = 88 };
+                copyBtn.Click += (s, e) => ClipboardHelper.TrySetUnicodeText(reportText, out _);
+
+                btnPanel.Controls.Add(okBtn);
+                btnPanel.Controls.Add(copyBtn);
+                form.Controls.Add(box);
+                form.Controls.Add(btnPanel);
+                form.AcceptButton = okBtn;
+                form.CancelButton = okBtn;
+                form.ShowDialog();
+            }
+        }
+
+        public static string PromptTextInput(string title, string prompt, string defaultValue = "")
+        {
+            if (AutomationHook != null)
+            {
+                return AutomationHook.PromptText(title, prompt, defaultValue);
+            }
+
+            using (var form = new Form())
+            {
+                form.Text = title;
+                form.ClientSize = new Size(420, 140);
+                form.FormBorderStyle = FormBorderStyle.FixedDialog;
+                form.StartPosition = FormStartPosition.CenterScreen;
+                form.MaximizeBox = false;
+                form.MinimizeBox = false;
+
+                var lbl = new Label { Text = prompt, Left = 14, Top = 14, Width = 392, Height = 36 };
+                var txt = new TextBox { Text = defaultValue ?? string.Empty, Left = 14, Top = 56, Width = 392 };
+                var ok = new Button { Text = "OK", Left = 240, Top = 96, Width = 78, DialogResult = DialogResult.OK };
+                var cancel = new Button { Text = "Cancel", Left = 328, Top = 96, Width = 78, DialogResult = DialogResult.Cancel };
+
+                form.Controls.AddRange(new Control[] { lbl, txt, ok, cancel });
+                form.AcceptButton = ok;
+                form.CancelButton = cancel;
+
+                return form.ShowDialog() == DialogResult.OK ? txt.Text : null;
+            }
+        }
+
+        public static bool ShowPreviewConfirm(string title, string summaryText, string detailText)
+        {
+            LastNotification = $"[PREVIEW] {title}: {summaryText}";
+            if (AutomationHook != null)
+            {
+                bool? hookResult = AutomationHook.Confirm(title, summaryText + Environment.NewLine + detailText);
+                if (hookResult.HasValue) return hookResult.Value;
+            }
+            if (IsHeadlessAutomation) return true;
+
+            using (var form = new Form())
+            {
+                form.Text = title;
+                form.Size = new Size(600, 440);
+                form.StartPosition = FormStartPosition.CenterScreen;
+                form.MinimizeBox = false;
+
+                var lbl = new Label
+                {
+                    Text = summaryText,
+                    Dock = DockStyle.Top,
+                    Height = 60,
+                    Padding = new Padding(10, 8, 10, 4)
+                };
+                var box = new TextBox
+                {
+                    Multiline = true,
+                    ReadOnly = true,
+                    ScrollBars = ScrollBars.Both,
+                    WordWrap = false,
+                    Font = new Font("Consolas", 9.0f),
+                    Dock = DockStyle.Fill,
+                    Text = detailText
+                };
+                var btnPanel = new FlowLayoutPanel
+                {
+                    Dock = DockStyle.Bottom,
+                    FlowDirection = FlowDirection.RightToLeft,
+                    Height = 42,
+                    Padding = new Padding(8, 6, 8, 6)
+                };
+                var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Width = 92 };
+                var apply = new Button { Text = "Apply", DialogResult = DialogResult.OK, Width = 92 };
+
+                btnPanel.Controls.Add(cancel);
+                btnPanel.Controls.Add(apply);
+                form.Controls.Add(box);
+                form.Controls.Add(lbl);
+                form.Controls.Add(btnPanel);
+                form.AcceptButton = apply;
+                form.CancelButton = cancel;
+
+                return form.ShowDialog() == DialogResult.OK;
+            }
+        }
+
+        public static ConvertAmountsOptions PromptConvertAmounts(bool showPlainGeneralOptIn)
+        {
+            if (AutomationHook != null)
+            {
+                return AutomationHook.PromptConvertAmounts(showPlainGeneralOptIn) ?? new ConvertAmountsOptions { Confirmed = false };
+            }
+
+            using (var form = new Form())
+            {
+                form.Text = "Okely Office - Convert Amounts";
+                form.ClientSize = new Size(400, showPlainGeneralOptIn ? 215 : 180);
+                form.FormBorderStyle = FormBorderStyle.FixedDialog;
+                form.StartPosition = FormStartPosition.CenterScreen;
+                form.MaximizeBox = false;
+                form.MinimizeBox = false;
+
+                var lblScale = new Label { Text = "Scale unit (lowercase suffix):", Left = 14, Top = 16, Width = 180 };
+                var cmbScale = new ComboBox { Left = 200, Top = 14, Width = 180, DropDownStyle = ComboBoxStyle.DropDownList };
+                cmbScale.Items.AddRange(new object[] { "K (thousands)", "M (millions)", "B (billions)", "T (trillions)" });
+                cmbScale.SelectedIndex = 1;
+
+                var lblDec = new Label { Text = "Decimal places (0 to 6):", Left = 14, Top = 54, Width = 180 };
+                var numDec = new NumericUpDown { Left = 200, Top = 52, Width = 80, Minimum = 0, Maximum = 6, Value = 1 };
+
+                CheckBox chkGeneral = null;
+                if (showPlainGeneralOptIn)
+                {
+                    chkGeneral = new CheckBox
+                    {
+                        Text = "One-use opt-in: also convert plain General-format numbers",
+                        Left = 14,
+                        Top = 94,
+                        Width = 370,
+                        Checked = false
+                    };
+                    form.Controls.Add(chkGeneral);
+                }
+
+                int btnTop = showPlainGeneralOptIn ? 158 : 124;
+                var ok = new Button { Text = "Preview...", Left = 210, Top = btnTop, Width = 82, DialogResult = DialogResult.OK };
+                var cancel = new Button { Text = "Cancel", Left = 300, Top = btnTop, Width = 82, DialogResult = DialogResult.Cancel };
+
+                form.Controls.AddRange(new Control[] { lblScale, cmbScale, lblDec, numDec, ok, cancel });
+                form.AcceptButton = ok;
+                form.CancelButton = cancel;
+
+                if (form.ShowDialog() != DialogResult.OK)
+                {
+                    return new ConvertAmountsOptions { Confirmed = false };
+                }
+
+                return new ConvertAmountsOptions
+                {
+                    Confirmed = true,
+                    ScaleUnit = (AmountScaleUnit)cmbScale.SelectedIndex,
+                    Decimals = (int)numDec.Value,
+                    IncludePlainGeneralNumbers = chkGeneral != null && chkGeneral.Checked
+                };
+            }
+        }
+
+        public static BasisPointsChoice PromptBasisPoints()
+        {
+            if (AutomationHook != null)
+            {
+                return AutomationHook.PromptBasisPoints();
+            }
+
+            using (var form = new Form())
+            {
+                form.Text = "Okely Office - Basis Points";
+                form.ClientSize = new Size(440, 170);
+                form.FormBorderStyle = FormBorderStyle.FixedDialog;
+                form.StartPosition = FormStartPosition.CenterScreen;
+                form.MaximizeBox = false;
+                form.MinimizeBox = false;
+
+                var lbl = new Label
+                {
+                    Text = "Choose how to format or convert the selected values as basis points:\n\n" +
+                           "- Convert rate: multiplies eligible decimal rates/formulas by 10,000 (or _BasisPoint).\n" +
+                           "- Display suffix only: preserves existing values and formulas and displays 'bps'.",
+                    Left = 14,
+                    Top = 14,
+                    Width = 412,
+                    Height = 96
+                };
+
+                BasisPointsChoice choice = BasisPointsChoice.Cancel;
+                var btnConvert = new Button { Text = "Convert rate", Left = 14, Top = 122, Width = 125 };
+                var btnDisplay = new Button { Text = "Display suffix only", Left = 149, Top = 122, Width = 145 };
+                var btnCancel = new Button { Text = "Cancel", Left = 342, Top = 122, Width = 84, DialogResult = DialogResult.Cancel };
+
+                btnConvert.Click += (s, e) => { choice = BasisPointsChoice.ConvertRate; form.DialogResult = DialogResult.OK; form.Close(); };
+                btnDisplay.Click += (s, e) => { choice = BasisPointsChoice.DisplaySuffixOnly; form.DialogResult = DialogResult.OK; form.Close(); };
+
+                form.Controls.AddRange(new Control[] { lbl, btnConvert, btnDisplay, btnCancel });
+                form.CancelButton = btnCancel;
+                form.ShowDialog();
+                return choice;
+            }
+        }
+
+        public static List<string> PromptNamePicker(IReadOnlyList<DefinedNameSpec> names)
+        {
+            if (AutomationHook != null)
+            {
+                return AutomationHook.PromptNamePicker(names);
+            }
+
+            using (var form = new Form())
+            {
+                form.Text = "Okely Office - Add Workbook Defined Names (29)";
+                form.Size = new Size(640, 520);
+                form.StartPosition = FormStartPosition.CenterScreen;
+                form.MinimizeBox = false;
+
+                var statusLabel = new Label
+                {
+                    Text = "Select names to install at workbook scope. Required dependencies are kept checked automatically.",
+                    Dock = DockStyle.Top,
+                    Height = 36,
+                    Padding = new Padding(10, 8, 10, 4)
+                };
+
+                var list = new CheckedListBox
+                {
+                    Dock = DockStyle.Fill,
+                    CheckOnClick = true,
+                    Font = new Font("Segoe UI", 9.5f)
+                };
+                for (int i = 0; i < names.Count; i++)
+                {
+                    string depText = names[i].Dependencies.Length > 0
+                        ? $" [requires: {string.Join(", ", names[i].Dependencies)}]"
+                        : string.Empty;
+                    list.Items.Add($"{names[i].Name} — {names[i].Description}{depText}", true);
+                }
+
+                bool suppressEvents = false;
+                list.ItemCheck += (s, e) =>
+                {
+                    if (suppressEvents) return;
+                    string toggledName = names[e.Index].Name;
+                    var currentSelected = new List<string>();
+                    for (int i = 0; i < names.Count; i++)
+                    {
+                        bool willBeChecked = i == e.Index ? (e.NewValue == CheckState.Checked) : list.GetItemChecked(i);
+                        if (willBeChecked) currentSelected.Add(names[i].Name);
+                    }
+
+                    if (e.NewValue == CheckState.Checked)
+                    {
+                        // Auto-select dependencies
+                        var required = DefinedNameCatalog.ResolveInstallOrder(new[] { toggledName })
+                            .Select(x => x.Name)
+                            .ToList();
+                        suppressEvents = true;
+                        for (int i = 0; i < names.Count; i++)
+                        {
+                            if (required.Contains(names[i].Name, StringComparer.OrdinalIgnoreCase))
+                            {
+                                list.SetItemChecked(i, true);
+                            }
+                        }
+                        suppressEvents = false;
+                        statusLabel.Text = $"Selected {toggledName} and its required dependencies.";
+                    }
+                    else
+                    {
+                        // Block unchecking if another checked item depends on this one
+                        var dependents = DefinedNameCatalog.FindSelectedDependents(toggledName, currentSelected);
+                        if (dependents.Count > 0)
+                        {
+                            e.NewValue = CheckState.Checked;
+                            statusLabel.Text = $"Cannot clear '{toggledName}' while required by: {string.Join(", ", dependents)}.";
+                        }
+                    }
+                };
+
+                var bottomPanel = new FlowLayoutPanel
+                {
+                    Dock = DockStyle.Bottom,
+                    Height = 44,
+                    Padding = new Padding(8, 6, 8, 6)
+                };
+
+                var btnAll = new Button { Text = "Select All", Width = 90 };
+                var btnNone = new Button { Text = "Select None", Width = 96 };
+                var btnApply = new Button { Text = "Apply", Width = 88, DialogResult = DialogResult.OK };
+                var btnCancel = new Button { Text = "Cancel", Width = 88, DialogResult = DialogResult.Cancel };
+
+                btnAll.Click += (s, e) =>
+                {
+                    suppressEvents = true;
+                    for (int i = 0; i < list.Items.Count; i++) list.SetItemChecked(i, true);
+                    suppressEvents = false;
+                    statusLabel.Text = $"All {names.Count} names selected.";
+                };
+                btnNone.Click += (s, e) =>
+                {
+                    suppressEvents = true;
+                    for (int i = 0; i < list.Items.Count; i++) list.SetItemChecked(i, false);
+                    suppressEvents = false;
+                    statusLabel.Text = "No names selected.";
+                };
+
+                bottomPanel.Controls.AddRange(new Control[] { btnAll, btnNone, btnApply, btnCancel });
+                form.Controls.Add(list);
+                form.Controls.Add(statusLabel);
+                form.Controls.Add(bottomPanel);
+                form.AcceptButton = btnApply;
+                form.CancelButton = btnCancel;
+
+                if (form.ShowDialog() != DialogResult.OK)
+                {
+                    return null;
+                }
+
+                var selected = new List<string>();
+                for (int i = 0; i < names.Count; i++)
+                {
+                    if (list.GetItemChecked(i)) selected.Add(names[i].Name);
+                }
+                return selected;
+            }
+        }
+
+        public static List<string> PromptSimpleMultiSelect(string title, string description, IList<string> items, bool preselectAll = true)
+        {
+            if (AutomationHook != null)
+            {
+                bool? ok = AutomationHook.Confirm(title, description);
+                return ok == true ? items.ToList() : null;
+            }
+
+            using (var form = new Form())
+            {
+                form.Text = title;
+                form.Size = new Size(540, 440);
+                form.StartPosition = FormStartPosition.CenterScreen;
+                form.MinimizeBox = false;
+
+                var lbl = new Label { Text = description, Dock = DockStyle.Top, Height = 40, Padding = new Padding(10, 8, 10, 4) };
+                var list = new CheckedListBox { Dock = DockStyle.Fill, CheckOnClick = true };
+                foreach (string item in items)
+                {
+                    list.Items.Add(item, preselectAll);
+                }
+
+                var panel = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, Padding = new Padding(8, 6, 8, 6) };
+                var btnAll = new Button { Text = "Select All", Width = 88 };
+                var btnNone = new Button { Text = "Select None", Width = 92 };
+                var btnOk = new Button { Text = "Apply", Width = 88, DialogResult = DialogResult.OK };
+                var btnCancel = new Button { Text = "Cancel", Width = 88, DialogResult = DialogResult.Cancel };
+
+                btnAll.Click += (s, e) => { for (int i = 0; i < list.Items.Count; i++) list.SetItemChecked(i, true); };
+                btnNone.Click += (s, e) => { for (int i = 0; i < list.Items.Count; i++) list.SetItemChecked(i, false); };
+
+                panel.Controls.AddRange(new Control[] { btnAll, btnNone, btnOk, btnCancel });
+                form.Controls.Add(list);
+                form.Controls.Add(lbl);
+                form.Controls.Add(panel);
+                form.AcceptButton = btnOk;
+                form.CancelButton = btnCancel;
+
+                if (form.ShowDialog() != DialogResult.OK) return null;
+
+                var chosen = new List<string>();
+                for (int i = 0; i < items.Count; i++)
+                {
+                    if (list.GetItemChecked(i)) chosen.Add(items[i]);
+                }
+                return chosen;
+            }
+        }
+
+        public static SaveFolderChoice PromptSaveFolder(string currentFolder, string defaultDownloads)
+        {
+            if (AutomationHook != null)
+            {
+                return AutomationHook.PromptSaveFolder(currentFolder, defaultDownloads) ?? new SaveFolderChoice { Cancelled = true };
+            }
+
+            using (var form = new Form())
+            {
+                form.Text = "Okely Office - Session Export Folder";
+                form.ClientSize = new Size(480, 165);
+                form.FormBorderStyle = FormBorderStyle.FixedDialog;
+                form.StartPosition = FormStartPosition.CenterScreen;
+                form.MaximizeBox = false;
+                form.MinimizeBox = false;
+
+                var lbl = new Label
+                {
+                    Text = $"Current session export folder:\n{currentFolder}\n\nDefault Downloads folder:\n{defaultDownloads}",
+                    Left = 14,
+                    Top = 14,
+                    Width = 452,
+                    Height = 90
+                };
+
+                var choice = new SaveFolderChoice { Cancelled = true };
+                var btnBrowse = new Button { Text = "Choose Folder...", Left = 14, Top = 118, Width = 130 };
+                var btnReset = new Button { Text = "Reset to Downloads", Left = 154, Top = 118, Width = 148 };
+                var btnCancel = new Button { Text = "Cancel", Left = 380, Top = 118, Width = 86, DialogResult = DialogResult.Cancel };
+
+                btnBrowse.Click += (s, e) =>
+                {
+                    using (var fbd = new FolderBrowserDialog())
+                    {
+                        fbd.SelectedPath = currentFolder;
+                        fbd.Description = "Select export folder for this Outlook session";
+                        if (fbd.ShowDialog() == DialogResult.OK && !string.IsNullOrWhiteSpace(fbd.SelectedPath))
+                        {
+                            choice = new SaveFolderChoice { Cancelled = false, SelectedFolder = fbd.SelectedPath };
+                            form.DialogResult = DialogResult.OK;
+                            form.Close();
+                        }
+                    }
+                };
+                btnReset.Click += (s, e) =>
+                {
+                    choice = new SaveFolderChoice { Cancelled = false, ResetToDownloads = true, SelectedFolder = defaultDownloads };
+                    form.DialogResult = DialogResult.OK;
+                    form.Close();
+                };
+
+                form.Controls.AddRange(new Control[] { lbl, btnBrowse, btnReset, btnCancel });
+                form.CancelButton = btnCancel;
+                form.ShowDialog();
+                return choice;
+            }
+        }
+    }
+}

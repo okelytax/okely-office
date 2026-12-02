@@ -1,0 +1,31 @@
+{
+  "label": "Neutral Sample Profile",
+  "defaultCurrencySymbol": "$",
+  "preferredFontFamily": "Calibri",
+  "preferredBodyFontSizePt": 11,
+  "palette": {
+    "primary": "#1E3A5F",
+    "accent": "#2B6CB0",
+    "highlight": "#FEF3C7",
+    "darkAccent": "#1A202C",
+    "lightAccent": "#EDF2F7",
+    "brightAccent": "#0D9488",
+    "positive": "#166534",
+    "negative": "#991B1B",
+    "ink": "#111827"
+  },
+  "bulletPreset": {
+    "marginToBulletCm": 0.25,
+    "bulletToTextCm": 0.35
+  },
+  "excelQuickStyles": [
+    {
+      "name": "A_H1",
+      "fontName": "Calibri",
+      "fontSize": 13,
+      "bold": true,
+      "fontColorHex": "#FFFFFF",
+      "fillColorHex": "#1E3A5F"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="OnRibbonLoad">
+  <ribbon>
+    <tabs>
+      <tab id="okelyOlApptTab" label="Okely Office">
+        <group id="grpApptCopyDetails" label="Copy Details">
+          <button id="btnApptMeetingTime" label="Meeting time" onAction="OnCopyDetailAction" tag="ItemTime" />
+          <button id="btnApptOrgDay" label="Organiser + day" onAction="OnCopyDetailAction" tag="PersonDay" />
+          <button id="btnApptOrgTime" label="Organiser + time" onAction="OnCopyDetailAction" tag="PersonTime" />
+        </group>
+        <group id="grpApptTime" label="Current Time &amp; About">
+          <button id="btnApptDate" label="Date" onAction="OnTimeAction" tag="Date" />
+          <button id="btnApptTime" getLabel="GetTimeButtonLabel" onAction="OnTimeAction" tag="Time" />
+          <button id="btnApptUtcFixed" label="UTC (fixed)" onAction="OnTimeAction" tag="UtcFixed" />
+          <toggleButton id="tglApptZulu" label="Zulu time (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" />
+          <button id="btnApptBuildInfo" label="Build info" onAction="OnTimeAction" tag="BuildInfo" />
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>

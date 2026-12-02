@@ -1,0 +1,70 @@
+# Okely Office Control Coverage Record
+
+This matrix maps every section and control from the functional specifications (`01-Shared-Behaviour` through `06-Excel-Defined-Name-Catalogue`) to its supported host contexts, implementation status, and test coverage. Duplicate Ribbon placements share one command implementation and synchronized session state.
+
+## 1. Shared Behaviour (All Four Hosts)
+
+| Capability | Supported Contexts | Status | Test Coverage |
+|---|---|---|---|
+| Selection & invoking-window isolation | Excel, Word, PowerPoint, Classic Outlook | Implemented | Unit + Integration |
+| Host Undo / UndoRecord grouping | Word (`UndoRecord`), PowerPoint (`StartNewUndoEntry`), Outlook (`WordEditor.Application.UndoRecord`); Excel warns + records backup sheet when Undo is cleared | Implemented | Integration |
+| Profile colours (all 11 controls: `Text`, `Fill`, `Primary`, `Accent`, `Highlight`, `Dark accent`, `Light accent`, `Bright accent`, `Positive`, `Negative`, `Ink`) | Excel (Tab + Home), Word (Tab), PowerPoint (Tab + Home), Classic Outlook (Compose + Inline Reply) | Implemented | `ProfileAndColorTests` + Integration |
+| Optional external neutral profile validation & graceful fallback | All hosts (`%LOCALAPPDATA%\OkelyOffice\profile.json`) | Implemented | `ProfileAndColorTests` |
+| Perth civil time (`YYYY-MM-DD`, `YYYY-MM-DDTHH:MM:SS+08:00`) & UTC (`YYYY-MM-DDTHH:MM:SSZ`) | All hosts | Implemented | `TimeServiceTests` |
+| Unicode clipboard copy with failure handling | All hosts (`ClipboardHelper`) | Implemented | Integration |
+| Read-only Build indicator & Build info | All hosts | Implemented | Unit + Integration |
+
+## 2. Excel (`OkelyOffice.Excel`)
+
+| Section | Controls / Options | Supported Contexts | Status | Test Coverage |
+|---|---|---|---|---|
+| Number formats & Scope | `Scope` (`Selection`, `Table Column`, `Pivot Value Field` — synced dropdown + More menu), `Thousands`, `Millions`, `Billions`, `Trillions`, `Unscaled`, `Decimals`, `Date`, `Negatives`, `Currency`, `Zeros` (`0`, `Dash`, `Nil`, `Blank`, read-only `Mixed`) | `Okely Office` tab + `Home` tab (`Okely Formats`); active workbook & scope | Implemented | `ExcelCoreTests` + `ExcelIntegrationTests` |
+| More & Explicit formats | `Debit / Credit labels`, `Movement arrows`, `Basis points…` (Convert rate / Display suffix / Cancel), `Finance Default`, `General`, `Number 0/2 dp`, `Currency 0/2 dp`, `Percent 0/2 dp`, `Convert amounts to text…` (with preview + `Okely_Convert_Backup`), `Replace matching formats`, `All sheets` | `More` menu on `Okely Office` tab | Implemented | `ExcelCoreTests` + `TableCleanupAndCurrencyTests` + `ExcelIntegrationTests` |
+| Model Styles | `Load Model Styles` (all 25 `A_` styles with `IncludeNumber=false`, `IncludeAlignment=false`, `IncludeProtection=false`), native `CellStylesGallery`, `Load original unprefixed styles`, `Profile Quick Styles` (with backup/restore), `Normal appearance`, `Excel default appearance`, `Show separate style shortcuts`, plus all 6 Headings (`Title`, `H1`–`H4`, `Table`) and 19 Model Roles (`Input` through `Bad`) | `Okely Office` tab; workbook-local | Implemented | `ExcelCoreTests` + `ExcelIntegrationTests` |
+| Alignment | `Wrap Text`, `Centre Across` (no merge), `Top Left`, `Centre`, `Top Right` (3-step vertical cycles), `1st L / Rest R`, `1st L / Rest R / Last L` | `Okely Office` tab + `Home` tab (`Okely Alignment`); always actual selection | Implemented | `GeometryAndAlignmentTests` + `ExcelIntegrationTests` |
+| Profile Colours | All 11 controls | `Okely Office` tab + `Home` tab (`Okely Colours`) | Implemented | `ProfileAndColorTests` |
+| Conditional Formats | `Flags` (5-step numeric sign cycle), `Colour Scale` (5-step numeric fill cycle), `Clear All` (preserves unselected `AppliesTo` cells where supported) | `Okely Office` tab | Implemented | `ExcelIntegrationTests` |
+| Tools & Right-Click | `Inspect`, `Prepare and Save`, `Zulu (UTC)`, `Gridlines`, `Breaks`, `Finance` (26 `Z_` number-only styles), `Date`, `Time`, `Copy link to range` (native `CopyLinkToRange` for saved cloud workbook), `Full right-click menus` (reversible compact mode), `Copy sheet and cell reference`, `Copy formula reference`, `Build indicator`, `Build info` | `Okely Office` tab, `Advanced` menu, plus native RibbonX `<contextMenus>` on Cell, CellLayout, Row, Column, ListRange, PivotTable | Implemented | `ExcelCoreTests` + `ExcelIntegrationTests` |
+| Lambda Library (29 + 1) | `Add Names` (29 public names: 5 constants + 24 `LAMBDA` functions with dependency lock & rollback), `Tax Review` (`Okely_Tax_Analysis` sheet + `Okely_Tax_Analysis_SearchTerms`), `Show Names`, `Remove Names`, `Remove "Okely"` (collision-blocked + rollback), `Embed Names` (preview + `Okely_Embedded_Backup`) | `Okely Office` tab; workbook-local (Microsoft 365 Excel) | Implemented | `ExcelCoreTests` + live Excel formula calculation in `ExcelIntegrationTests` |
+
+## 3. Word (`OkelyOffice.Word` — Application-Level COM Add-in, No `.dotm`)
+
+| Section | Controls / Options | Supported Contexts | Status | Test Coverage |
+|---|---|---|---|---|
+| Paragraph | `Spacing 0`, `Indent 0` | Active document selection & selected text boxes | Implemented | `WordIntegrationTests` |
+| Margins | `All 0`, `All 0.01`, `Set`, `Top +0.01`, `Bottom +0.01`, `L/R +0.01` | Selected table cells, whole table, or text boxes | Implemented | `GeometryAndAlignmentTests` + `WordIntegrationTests` |
+| Bullets | `Reset 0/0.1`, `M>B +0.1`, `M>B -0.1`, `B>T +0.1`, `B>T -0.1`, `Profile default` (disabled until valid preset), `Off` (retains indents) | Active paragraphs / text boxes | Implemented | `GeometryAndAlignmentTests` + `WordIntegrationTests` |
+| Alignment | `Top Left` (fixed), `Centre` (M→B→T cycle), `Top Right` (T→M→B cycle) | Paragraphs, table cells, text boxes | Implemented | `GeometryAndAlignmentTests` + `WordIntegrationTests` |
+| Profile Colours | All 11 controls | Selected text, table cells, text boxes | Implemented | `ProfileAndColorTests` |
+| Tools | `Convert` (splits around Word `Fields`, previews converted/skipped, single `UndoRecord`), `Date`, `Time`, `Clean Table` (whole table reaches final cell; cell selection preserves others; idempotent), `Copy Table`, `Paste Table`, `Pane`, `Inspect`, `Build indicator`, `Build info` | Active Word document | Implemented | `TableCleanupAndCurrencyTests` + `WordIntegrationTests` |
+
+## 4. PowerPoint (`OkelyOffice.PowerPoint`)
+
+| Section | Controls / Options | Supported Contexts | Status | Test Coverage |
+|---|---|---|---|---|
+| Margins | `All 0`, `All 0.01`, `Set`, `Top +0.01`, `Bottom +0.01`, `L/R +0.01` (text insets/cell padding only; never resizes shapes) | Text selection, text boxes, selected cells, whole tables, confirmed slide-thumbnail bulk selection | Implemented | `GeometryAndAlignmentTests` + `PowerPointIntegrationTests` |
+| Bullets | `Reset 0/0.10`, `Bullet +0.10`, `Bullet -0.10`, `Gap +0.10`, `Gap -0.10`, `Off` (retains indents) | Paragraphs in text boxes / table cells | Implemented | `GeometryAndAlignmentTests` + `PowerPointIntegrationTests` |
+| Paragraph & Alignment | `Spacing 0`, `Top Left` (T→M→B cycle), `Centre` (M→B→T cycle), `Top Right` (T→M→B cycle) | Text boxes, cells, whole tables | Implemented | `GeometryAndAlignmentTests` + `PowerPointIntegrationTests` |
+| Profile Colours | All 11 controls | `Okely Office` tab + `TabHome` (`Okely Colours`) | Implemented | `ProfileAndColorTests` + `PowerPointIntegrationTests` |
+| Tools | `Date`, `Time`, `Clean Table` (explicit 1..Rows × 1..Cols iteration guarantees last cell is cleaned; single-cell preserves siblings; neighbouring tables untouched; idempotent), `Copy Table`, `Paste Table` (reports unsupported attributes), `Pane`, `Inspect`, `Build indicator`, `Build info` | Active slide selection | Implemented | `TableCleanupAndCurrencyTests` + `PowerPointIntegrationTests` |
+
+## 5. Classic Outlook (`OkelyOffice.Outlook`)
+
+| Section | Controls / Options | Supported Contexts | Status | Test Coverage |
+|---|---|---|---|---|
+| Context Isolation | Separate Ribbons for `Mail.Compose`, `Explorer` (Mail + Inline Reply + `TabCalendar`), `Mail.Read` (no editing controls), `Appointment` / Meeting windows; strict `control.Context` isolation | Classic Outlook desktop windows | Implemented | `OutlookIntegrationTests` (all 4 Ribbon XMLs validated) |
+| Draft Formatting | `Paste & Format` (blank line required, rich or plain clipboard, destination font, single `UndoRecord`), `Format Selection` (selection or caret-in-table; single spacing, 0 pt before/after, single blank paragraph between body blocks & tables, preserves numbered lists/sign-off+name/hyperlinks/emphasis/unselected signature; dark header + 0.5 pt internal rules + open outer edges + smart numeric column alignment; idempotent) | Editable HTML/RTF drafts in `Mail.Compose` and `Explorer` inline replies (plain-text & sent items refused) | Implemented | `OutlookCoreTests` + live `WordEditor` verification in `OutlookIntegrationTests` |
+| Native Font (15) & Native Paragraph (15 + 2) | Native `idMso` Font, FontSize, Increase/Decrease, ChangeCase, ClearFormatting, Bold, Italic, Underline, Strikethrough, Sub/Superscript, Highlight, FontColor, FontDialog, Bullets/Numbering/Multilevel galleries, Indents, Sort, ParagraphMarks, Align L/C/R/J, LineSpacing, Shading, Borders, ParagraphDialog, plus `Spacing 0`, `Indent 0` | `Mail.Compose` (`Explorer` exposes inline `Spacing 0`/`Indent 0`) | Implemented | Ribbon XML validated; live UI check requires disposable Outlook profile |
+| Margins & Table Layout | `All 0`, `All 0.01`, `Set`, `Top +0.01`, `Bottom +0.01`, `L/R +0.01`, `Fixed layout` (`AllowAutoFit = false`), `Cell indents 0` | `Mail.Compose` & `Explorer` inline replies | Implemented | `GeometryAndAlignmentTests` + live profile checklist |
+| Bullets & Positioning | `Reset 0/0.1`, `M>B ±0.1`, `B>T ±0.1`, `Profile default`, `Off`, plus fixed non-cycling `Top Left`, `Centre`, `Top Right` | `Mail.Compose` (`Explorer` exposes positioning) | Implemented | `GeometryAndAlignmentTests` |
+| Profile Colours | All 11 controls | `Mail.Compose` & `Explorer` inline replies | Implemented | `ProfileAndColorTests` |
+| Table & Inspection Tools | `Clean Table`, `Copy Table`, `Paste Table`, `Inspect`, `Build indicator` | `Mail.Compose` & `Explorer` inline replies | Implemented | `TableCleanupAndCurrencyTests` |
+| Prompts & Approval | `Approval` (separate unsent draft with blank To/Cc/Bcc, intended recipients in body, regular + inline CID attachments copied, original draft untouched), `Respond`, `Review draft`, `Change draft` (one Unicode `.msg` with neutral task brief + embedded attachments) | `Mail.Compose`, `Mail.Read` (`Respond`), `Explorer` | Implemented | `OutlookCoreTests` + live profile checklist |
+| Save Email | `Save Email` (single or multi-select Unicode `.msg`), `Subject` (filename-only subject prompt; cancel leaves original untouched), `Save Folder` (session-only; defaults to OS redirected Downloads; resets on next Outlook session) | `Mail.Compose`, `Mail.Read`, `Explorer` | Implemented | `OutlookCoreTests` (`ExportNamingService`) + live profile checklist |
+| Copy Details | `Email time / Meeting time` (store-aware Sent vs Received; dual Perth + GMT; excludes unsent & recurring series master; all-day calendar date with no invented clock/GMT), `Sender/Organiser + day` (actual Sent time for mail; Perth period + optional GMT), `Sender/Organiser + time`; preserves clipboard on error | `Mail.Read`, `Explorer` (Mail + `TabCalendar`), `Appointment` | Implemented | `OutlookCoreTests` (`ItemTimeFormatter` including 16:00 UTC Thu 1 Jan 2026 midnight crossing) |
+| Current Time & About | `Date` (Perth), `Time` (Perth or UTC per Zulu), `UTC (fixed)`, `Zulu time (UTC)` (persisted and synchronized across Mail, Calendar, Appointment placements), `Build info` | All Classic Outlook Ribbons | Implemented | `TimeServiceTests` |
+
+## 6. Known Host / Environment Notes
+
+- **Classic Outlook live MAPI session testing:** On machines without a configured Classic Outlook MAPI profile (0 profiles), automated tests verify all four Outlook Ribbon XML definitions and exercise `OutlookDraftFormatter` live against Microsoft Word's `Word.Document` engine, while skipping `OUTLOOK.EXE` MAPI startup to avoid blocking on the interactive First-Run Profile Wizard. Passing `-OutlookProfile <DisposableProfileName>` to `scripts\test.ps1 -Integration` executes live MAPI draft, `.msg` export, and Inspector checks against that isolated profile.
+- **Excel native Undo after COM cell mutations:** Excel clears its native Undo stack when COM add-ins modify cell values/formulas (`Convert amounts to text…`, `Basis points…` rate conversion, `Embed Names`). Okely Office explicitly warns prior to mutation and writes recoverable backup records (`Okely_Convert_Backup`, `Okely_Embedded_Backup`) in the active workbook.

@@ -1,0 +1,251 @@
+<?xml version="1.0" encoding="utf-8"?>
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="OnRibbonLoad">
+  <ribbon>
+    <tabs>
+      <!-- Mirrored groups on Excel Home tab sharing identical callbacks and state -->
+      <tab idMso="TabHome">
+        <group id="okelyHomeFormats" label="Okely Formats">
+          <dropDown id="homeScopeDropDown" label="Scope" sizeString="Pivot Value Field"
+                    getSelectedItemID="GetScopeSelectedId" onAction="OnScopeDropDownAction">
+            <item id="scopeSelection" label="Selection" />
+            <item id="scopeTableColumn" label="Table Column" />
+            <item id="scopePivotValueField" label="Pivot Value Field" />
+          </dropDown>
+          <button id="homeThousands" getLabel="GetThousandsLabel" onAction="OnFormatAction" tag="ScaleThousands" getEnabled="GetScopeTargetEnabled" />
+          <button id="homeMillions" getLabel="GetMillionsLabel" onAction="OnFormatAction" tag="ScaleMillions" getEnabled="GetScopeTargetEnabled" />
+          <button id="homeDecimals" getLabel="GetDecimalsLabel" onAction="OnFormatAction" tag="Decimals" getEnabled="GetScopeTargetEnabled" />
+          <button id="homeDate" label="Date" onAction="OnFormatAction" tag="DateFormat" getEnabled="GetScopeTargetEnabled" />
+          <button id="homeNegatives" label="Negatives" onAction="OnFormatAction" tag="Negatives" getEnabled="GetScopeTargetEnabled" />
+          <button id="homeCurrency" label="Currency" onAction="OnFormatAction" tag="Currency" getEnabled="GetScopeTargetEnabled" />
+          <menu id="homeZerosMenu" getLabel="GetZerosMenuLabel" getEnabled="GetScopeTargetEnabled">
+            <button id="homeZero0" label="0" onAction="OnZeroAction" tag="Zero" />
+            <button id="homeZeroDash" label="Dash" onAction="OnZeroAction" tag="Dash" />
+            <button id="homeZeroNil" label="Nil" onAction="OnZeroAction" tag="Nil" />
+            <button id="homeZeroBlank" label="Blank" onAction="OnZeroAction" tag="Blank" />
+            <menuSeparator id="homeZeroSep" />
+            <button id="homeZeroMixed" getLabel="GetZeroMixedLabel" enabled="false" />
+          </menu>
+        </group>
+        <group id="okelyHomeAlignment" label="Okely Alignment">
+          <toggleButton id="homeWrapText" label="Wrap Text" getPressed="GetWrapTextPressed" onAction="OnWrapTextToggle" />
+          <button id="homeCentreAcross" label="Centre Across" onAction="OnAlignAction" tag="CentreAcross" />
+          <button id="homeTopLeft" label="Top Left" onAction="OnAlignAction" tag="TopLeft" />
+          <button id="homeCentre" label="Centre" onAction="OnAlignAction" tag="Centre" />
+          <button id="homeTopRight" label="Top Right" onAction="OnAlignAction" tag="TopRight" />
+        </group>
+        <group id="okelyHomeColors" label="Okely Colours">
+          <toggleButton id="homeColorText" label="Text" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" />
+          <toggleButton id="homeColorFill" label="Fill" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" />
+          <menu id="homeColorSwatches" label="Swatches">
+            <button id="homeSwatchPrimary" label="Primary" onAction="OnSwatchAction" tag="Primary" />
+            <button id="homeSwatchAccent" label="Accent" onAction="OnSwatchAction" tag="Accent" />
+            <button id="homeSwatchHighlight" label="Highlight" onAction="OnSwatchAction" tag="Highlight" />
+            <button id="homeSwatchDarkAccent" label="Dark accent" onAction="OnSwatchAction" tag="DarkAccent" />
+            <button id="homeSwatchLightAccent" label="Light accent" onAction="OnSwatchAction" tag="LightAccent" />
+            <button id="homeSwatchBrightAccent" label="Bright accent" onAction="OnSwatchAction" tag="BrightAccent" />
+            <button id="homeSwatchPositive" label="Positive" onAction="OnSwatchAction" tag="Positive" />
+            <button id="homeSwatchNegative" label="Negative" onAction="OnSwatchAction" tag="Negative" />
+            <button id="homeSwatchInk" label="Ink" onAction="OnSwatchAction" tag="Ink" />
+          </menu>
+        </group>
+      </tab>
+
+      <!-- Dedicated Okely Office tab -->
+      <tab id="okelyExcelTab" label="Okely Office">
+        <!-- Number formats and Scope -->
+        <group id="grpFormats" label="Okely Formats">
+          <dropDown id="tabScopeDropDown" label="Scope" sizeString="Pivot Value Field"
+                    getSelectedItemID="GetScopeSelectedId" onAction="OnScopeDropDownAction">
+            <item id="scopeSelection" label="Selection" />
+            <item id="scopeTableColumn" label="Table Column" />
+            <item id="scopePivotValueField" label="Pivot Value Field" />
+          </dropDown>
+          <button id="btnThousands" getLabel="GetThousandsLabel" onAction="OnFormatAction" tag="ScaleThousands" getEnabled="GetScopeTargetEnabled" />
+          <button id="btnMillions" getLabel="GetMillionsLabel" onAction="OnFormatAction" tag="ScaleMillions" getEnabled="GetScopeTargetEnabled" />
+          <button id="btnBillions" getLabel="GetBillionsLabel" onAction="OnFormatAction" tag="ScaleBillions" getEnabled="GetScopeTargetEnabled" />
+          <button id="btnTrillions" getLabel="GetTrillionsLabel" onAction="OnFormatAction" tag="ScaleTrillions" getEnabled="GetScopeTargetEnabled" />
+          <button id="btnUnscaled" label="Unscaled" onAction="OnFormatAction" tag="Unscaled" getEnabled="GetScopeTargetEnabled" />
+          <button id="btnDecimals" getLabel="GetDecimalsLabel" onAction="OnFormatAction" tag="Decimals" getEnabled="GetScopeTargetEnabled" />
+          <button id="btnDateFormat" label="Date" onAction="OnFormatAction" tag="DateFormat" getEnabled="GetScopeTargetEnabled" />
+          <button id="btnNegatives" label="Negatives" onAction="OnFormatAction" tag="Negatives" getEnabled="GetScopeTargetEnabled" />
+          <button id="btnCurrency" label="Currency" onAction="OnFormatAction" tag="Currency" getEnabled="GetScopeTargetEnabled" />
+          <menu id="mnuZeros" getLabel="GetZerosMenuLabel" getEnabled="GetScopeTargetEnabled">
+            <button id="btnZero0" label="0" onAction="OnZeroAction" tag="Zero" />
+            <button id="btnZeroDash" label="Dash" onAction="OnZeroAction" tag="Dash" />
+            <button id="btnZeroNil" label="Nil" onAction="OnZeroAction" tag="Nil" />
+            <button id="btnZeroBlank" label="Blank" onAction="OnZeroAction" tag="Blank" />
+            <menuSeparator id="sepZeroMixed" />
+            <button id="btnZeroMixed" getLabel="GetZeroMixedLabel" enabled="false" />
+          </menu>
+          <menu id="mnuMoreFormats" label="More" size="large" imageMso="NumberFormatsDialog">
+            <menuSeparator id="sepMoreScope" title="Scope" />
+            <toggleButton id="moreScopeSelection" label="Selection" getPressed="GetMoreScopeSelectionPressed" onAction="OnMoreScopeToggle" tag="Selection" />
+            <toggleButton id="moreScopeTableColumn" label="Table Column" getPressed="GetMoreScopeTablePressed" onAction="OnMoreScopeToggle" tag="TableColumn" getEnabled="GetTableColumnScopeEnabled" />
+            <toggleButton id="moreScopePivot" label="Pivot Value Field" getPressed="GetMoreScopePivotPressed" onAction="OnMoreScopeToggle" tag="PivotValueField" getEnabled="GetPivotScopeEnabled" />
+            <menuSeparator id="sepMoreSpecial" title="Number-Format Tools" />
+            <button id="btnDrCr" label="Debit / Credit labels" onAction="OnFormatAction" tag="DrCr" getEnabled="GetScopeTargetEnabled" />
+            <button id="btnArrows" label="Movement arrows" onAction="OnFormatAction" tag="Arrows" getEnabled="GetScopeTargetEnabled" />
+            <button id="btnBasisPoints" label="Basis points..." onAction="OnFormatAction" tag="BasisPoints" />
+            <button id="btnMoreCentreAcross" label="Centre Across" onAction="OnAlignAction" tag="CentreAcross" />
+            <button id="btnConvertAmounts" label="Convert amounts to text..." onAction="OnFormatAction" tag="ConvertAmountsToText" />
+            <menuSeparator id="sepMoreExplicit" title="Explicit Formats" />
+            <button id="btnExpFinanceDefault" label="Finance Default" onAction="OnFormatAction" tag="FinanceDefault" getEnabled="GetScopeTargetEnabled" />
+            <button id="btnExpGeneral" label="General" onAction="OnFormatAction" tag="General" getEnabled="GetScopeTargetEnabled" />
+            <button id="btnExpNum0" label="Number 0 dp" onAction="OnFormatAction" tag="Number0Dp" getEnabled="GetScopeTargetEnabled" />
+            <button id="btnExpNum2" label="Number 2 dp" onAction="OnFormatAction" tag="Number2Dp" getEnabled="GetScopeTargetEnabled" />
+            <button id="btnExpCurr0" label="Currency 0 dp" onAction="OnFormatAction" tag="Currency0Dp" getEnabled="GetScopeTargetEnabled" />
+            <button id="btnExpCurr2" label="Currency 2 dp" onAction="OnFormatAction" tag="Currency2Dp" getEnabled="GetScopeTargetEnabled" />
+            <button id="btnExpPct0" label="Percent 0 dp" onAction="OnFormatAction" tag="Percent0Dp" getEnabled="GetScopeTargetEnabled" />
+            <button id="btnExpPct2" label="Percent 2 dp" onAction="OnFormatAction" tag="Percent2Dp" getEnabled="GetScopeTargetEnabled" />
+            <menuSeparator id="sepMoreReplace" title="Format Replacement" />
+            <toggleButton id="tglReplaceMatching" label="Replace matching formats" getPressed="GetReplaceMatchingPressed" onAction="OnReplaceMatchingToggle" />
+            <toggleButton id="tglReplaceAllSheets" label="All sheets" getPressed="GetReplaceAllSheetsPressed" onAction="OnReplaceAllSheetsToggle" getEnabled="GetReplaceMatchingPressed" />
+          </menu>
+        </group>
+
+        <!-- Model Styles -->
+        <group id="grpModelStyles" label="Model Styles">
+          <button id="btnLoadModelStyles" label="Load Model Styles" size="large" imageMso="CellStylesGallery" onAction="OnStyleAction" tag="LoadModelStyles" />
+          <gallery idMso="CellStylesGallery" size="large" />
+          <menu id="mnuStyleOptions" label="Style Options" imageMso="StylesModifyStyle">
+            <button id="btnLoadUnprefixed" label="Load original unprefixed styles" onAction="OnStyleAction" tag="LoadUnprefixedStyles" />
+            <toggleButton id="tglProfileQuickStyles" label="Profile Quick Styles" getPressed="GetProfileQuickStylesPressed" getEnabled="GetProfileQuickStylesEnabled" onAction="OnProfileQuickStylesToggle" />
+            <button id="btnNormalAppearance" label="Normal appearance" onAction="OnStyleAction" tag="NormalAppearance" />
+            <button id="btnExcelDefaultAppearance" label="Excel default appearance" onAction="OnStyleAction" tag="ExcelDefaultAppearance" />
+            <menuSeparator id="sepStyleVis" />
+            <toggleButton id="tglShowSeparateShortcuts" label="Show separate style shortcuts" getPressed="GetShowStyleShortcutsPressed" onAction="OnShowStyleShortcutsToggle" />
+          </menu>
+        </group>
+
+        <!-- Optional Headings group -->
+        <group id="grpHeadings" label="Headings" getVisible="GetShowStyleShortcutsVisible">
+          <button id="btnRoleTitle" label="Title" onAction="OnModelRoleAction" tag="Title" />
+          <button id="btnRoleH1" label="Heading 1" onAction="OnModelRoleAction" tag="H1" />
+          <button id="btnRoleH2" label="Heading 2" onAction="OnModelRoleAction" tag="H2" />
+          <button id="btnRoleH3" label="Heading 3" onAction="OnModelRoleAction" tag="H3" />
+          <button id="btnRoleH4" label="Heading 4" onAction="OnModelRoleAction" tag="H4" />
+          <button id="btnRoleTable" label="Table" onAction="OnModelRoleAction" tag="Table" />
+        </group>
+
+        <!-- Optional Model Roles group -->
+        <group id="grpModelRoles" label="Model Roles" getVisible="GetShowStyleShortcutsVisible">
+          <button id="btnRoleInput" label="Input" onAction="OnModelRoleAction" tag="Input" />
+          <button id="btnRoleImport" label="Import" onAction="OnModelRoleAction" tag="Import" />
+          <button id="btnRoleCalculation" label="Calculation" onAction="OnModelRoleAction" tag="Calculation" />
+          <button id="btnRoleLinkSame" label="Same-sheet Link" onAction="OnModelRoleAction" tag="LinkSame" />
+          <button id="btnRoleLinkSheet" label="Other-sheet Link" onAction="OnModelRoleAction" tag="LinkSheet" />
+          <button id="btnRoleLinkBook" label="External-workbook Link" onAction="OnModelRoleAction" tag="LinkBook" />
+          <button id="btnRoleOutput" label="Output" onAction="OnModelRoleAction" tag="Output" />
+          <button id="btnRoleExport" label="Export" onAction="OnModelRoleAction" tag="Export" />
+          <button id="btnRoleSource" label="Source Comment" onAction="OnModelRoleAction" tag="Source" />
+          <button id="btnRoleUnits" label="Units" onAction="OnModelRoleAction" tag="Units" />
+          <button id="btnRoleTotal" label="Total" onAction="OnModelRoleAction" tag="Total" />
+          <button id="btnRoleSensitivity" label="Sensitivity Input" onAction="OnModelRoleAction" tag="Sensitivity" />
+          <button id="btnRoleSubtotal" label="Subtotal" onAction="OnModelRoleAction" tag="Subtotal" />
+          <button id="btnRoleCloseBal" label="Closing Balance" onAction="OnModelRoleAction" tag="CloseBal" />
+          <button id="btnRoleWIP" label="Work in Progress" onAction="OnModelRoleAction" tag="WIP" />
+          <button id="btnRoleCheckCell" label="Check Cell" onAction="OnModelRoleAction" tag="CheckCell" />
+          <button id="btnRoleGood" label="Good" onAction="OnModelRoleAction" tag="Good" />
+          <button id="btnRoleNeutral" label="Neutral" onAction="OnModelRoleAction" tag="Neutral" />
+          <button id="btnRoleBad" label="Bad" onAction="OnModelRoleAction" tag="Bad" />
+        </group>
+
+        <!-- Alignment -->
+        <group id="grpAlignment" label="Alignment">
+          <toggleButton id="btnWrapText" label="Wrap Text" getPressed="GetWrapTextPressed" onAction="OnWrapTextToggle" />
+          <button id="btnCentreAcross" label="Centre Across" onAction="OnAlignAction" tag="CentreAcross" />
+          <button id="btnTopLeft" label="Top Left" onAction="OnAlignAction" tag="TopLeft" />
+          <button id="btnCentre" label="Centre" onAction="OnAlignAction" tag="Centre" />
+          <button id="btnTopRight" label="Top Right" onAction="OnAlignAction" tag="TopRight" />
+          <button id="btnFirstLRestR" label="1st L / Rest R" onAction="OnAlignAction" tag="FirstLRestR" />
+          <button id="btnFirstLRestRLastL" label="1st L / Rest R / Last L" onAction="OnAlignAction" tag="FirstLRestRLastL" />
+        </group>
+
+        <!-- Profile Colours (11 controls) -->
+        <group id="grpProfileColors" label="Profile Colours">
+          <toggleButton id="btnColorText" label="Text" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" />
+          <toggleButton id="btnColorFill" label="Fill" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" />
+          <button id="btnSwatchPrimary" label="Primary" onAction="OnSwatchAction" tag="Primary" />
+          <button id="btnSwatchAccent" label="Accent" onAction="OnSwatchAction" tag="Accent" />
+          <button id="btnSwatchHighlight" label="Highlight" onAction="OnSwatchAction" tag="Highlight" />
+          <button id="btnSwatchDarkAccent" label="Dark accent" onAction="OnSwatchAction" tag="DarkAccent" />
+          <button id="btnSwatchLightAccent" label="Light accent" onAction="OnSwatchAction" tag="LightAccent" />
+          <button id="btnSwatchBrightAccent" label="Bright accent" onAction="OnSwatchAction" tag="BrightAccent" />
+          <button id="btnSwatchPositive" label="Positive" onAction="OnSwatchAction" tag="Positive" />
+          <button id="btnSwatchNegative" label="Negative" onAction="OnSwatchAction" tag="Negative" />
+          <button id="btnSwatchInk" label="Ink" onAction="OnSwatchAction" tag="Ink" />
+        </group>
+
+        <!-- Conditional Formats -->
+        <group id="grpConditional" label="Conditional Formats">
+          <button id="btnCfFlags" label="Flags" onAction="OnConditionalAction" tag="Flags" />
+          <button id="btnCfColorScale" label="Colour Scale" onAction="OnConditionalAction" tag="ColorScale" />
+          <button id="btnCfClearAll" label="Clear All" onAction="OnConditionalAction" tag="ClearAll" />
+        </group>
+
+        <!-- Lambda Library -->
+        <group id="grpLambda" label="Lambda Library">
+          <button id="btnAddNames" label="Add Names" onAction="OnLambdaAction" tag="AddNames" />
+          <button id="btnTaxReview" label="Tax Review" onAction="OnLambdaAction" tag="TaxReview" />
+          <button id="btnShowNames" label="Show Names" onAction="OnLambdaAction" tag="ShowNames" />
+          <button id="btnRemoveNames" label="Remove Names" onAction="OnLambdaAction" tag="RemoveNames" />
+          <button id="btnRemoveOkely" label="Remove &quot;Okely&quot;" onAction="OnLambdaAction" tag="RemoveOkely" />
+          <button id="btnEmbedNames" label="Embed Names" onAction="OnLambdaAction" tag="EmbedNames" />
+        </group>
+
+        <!-- Tools & Advanced -->
+        <group id="grpTools" label="Tools">
+          <button id="btnFinanceStyles" label="Finance" size="large" imageMso="AccountingFormat" onAction="OnStyleAction" tag="LoadFinanceStyles" />
+          <button id="btnInspect" label="Inspect" onAction="OnToolAction" tag="Inspect" />
+          <button id="btnPrepareSave" label="Prepare and Save" onAction="OnToolAction" tag="PrepareAndSave" />
+          <toggleButton id="tglZulu" label="Zulu (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" />
+          <button id="btnGridlines" label="Gridlines" onAction="OnToolAction" tag="Gridlines" />
+          <button id="btnBreaks" label="Breaks" onAction="OnToolAction" tag="Breaks" />
+          <button id="btnCopyDate" label="Date" onAction="OnToolAction" tag="CopyDate" />
+          <button id="btnCopyTime" getLabel="GetCopyTimeLabel" onAction="OnToolAction" tag="CopyTime" />
+          <menu id="mnuAdvanced" label="Advanced" imageMso="ControlsGallery">
+            <button id="btnCopyLinkRange" label="Copy link to range" onAction="OnToolAction" tag="CopyLinkToRange" getEnabled="GetCopyLinkRangeEnabled" />
+            <toggleButton id="tglFullRightClick" label="Full right-click menus" getPressed="GetFullRightClickPressed" onAction="OnFullRightClickToggle" />
+            <menuSeparator id="sepAdvCopyRef" />
+            <button id="btnCopySheetRef" label="Copy sheet and cell reference" onAction="OnToolAction" tag="CopySheetRef" />
+            <button id="btnCopyFormulaRef" label="Copy formula reference" onAction="OnToolAction" tag="CopyFormulaRef" />
+          </menu>
+          <button id="btnBuildIndicator" getLabel="GetBuildIndicatorLabel" enabled="false" />
+          <button id="btnBuildInfo" label="Build info" onAction="OnToolAction" tag="BuildInfo" />
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+  <contextMenus>
+    <contextMenu idMso="ContextMenuCell">
+      <menuSeparator id="ctxCellSep" />
+      <button id="ctxCellSheetRef" label="Copy sheet and cell reference" onAction="OnToolAction" tag="CopySheetRef" />
+      <button id="ctxCellFormulaRef" label="Copy formula reference" onAction="OnToolAction" tag="CopyFormulaRef" />
+    </contextMenu>
+    <contextMenu idMso="ContextMenuCellLayout">
+      <menuSeparator id="ctxCellLayoutSep" />
+      <button id="ctxCellLayoutSheetRef" label="Copy sheet and cell reference" onAction="OnToolAction" tag="CopySheetRef" />
+      <button id="ctxCellLayoutFormulaRef" label="Copy formula reference" onAction="OnToolAction" tag="CopyFormulaRef" />
+    </contextMenu>
+    <contextMenu idMso="ContextMenuRow">
+      <menuSeparator id="ctxRowSep" />
+      <button id="ctxRowSheetRef" label="Copy sheet and cell reference" onAction="OnToolAction" tag="CopySheetRef" />
+      <button id="ctxRowFormulaRef" label="Copy formula reference" onAction="OnToolAction" tag="CopyFormulaRef" />
+    </contextMenu>
+    <contextMenu idMso="ContextMenuColumn">
+      <menuSeparator id="ctxColSep" />
+      <button id="ctxColSheetRef" label="Copy sheet and cell reference" onAction="OnToolAction" tag="CopySheetRef" />
+      <button id="ctxColFormulaRef" label="Copy formula reference" onAction="OnToolAction" tag="CopyFormulaRef" />
+    </contextMenu>
+    <contextMenu idMso="ContextMenuListRange">
+      <menuSeparator id="ctxListSep" />
+      <button id="ctxListSheetRef" label="Copy sheet and cell reference" onAction="OnToolAction" tag="CopySheetRef" />
+      <button id="ctxListFormulaRef" label="Copy formula reference" onAction="OnToolAction" tag="CopyFormulaRef" />
+    </contextMenu>
+    <contextMenu idMso="ContextMenuPivotTable">
+      <menuSeparator id="ctxPivotSep" />
+      <button id="ctxPivotSheetRef" label="Copy sheet and cell reference" onAction="OnToolAction" tag="CopySheetRef" />
+      <button id="ctxPivotFormulaRef" label="Copy formula reference" onAction="OnToolAction" tag="CopyFormulaRef" />
+    </contextMenu>
+  </contextMenus>
+</customUI>
