@@ -2,6 +2,12 @@
 
 This is a manual runbook. Building and validation do not install the suite. Complete pre-flight before disabling the existing installation. Keep the repository private; do not upload the backup, profile, prompts, mailbox exports, logs, or test documents to GitHub.
 
+## Accepted Outlook limitation in 09f0ef2
+
+The cutover to `09f0ef2dedc4844ae1c68a3bc357a9e3cc92c8c0` was accepted on 3 December 2026 (Australia/Perth) with a save-first limitation. On the tested Classic Outlook installation, a brand-new unsaved item reports its parent as Outbox, despite having no EntryID, no recipients, and `Submitted=False`. The existing Outbox guard therefore blocks formatting until the draft is saved to Drafts. Formatting and table styling then passed on the same test item.
+
+Save a new draft with **Ctrl+S** and confirm it is in Drafts before using formatting, Approval, or export commands. Keep the submitted-message and Outbox guards enabled. A code correction is deferred; this acceptance does not claim that unsaved-draft handling is fixed. The installed binaries remain those built from `09f0ef2`; a later documentation commit does not require reinstalling them.
+
 Use a normal, 64-bit PowerShell session as the Office user. Do not elevate. The suite remains .NET Framework 4.8, AnyCPU, per-user HKCU COM add-ins for Excel, Word, PowerPoint, and Classic Outlook. New Outlook is unsupported. No XLAM, DOTM, PPAM, PIA, VSTO, macro-policy change, or VBProject trust setting is required for the new suite.
 
 ## 1. Pull, build, and validate first
