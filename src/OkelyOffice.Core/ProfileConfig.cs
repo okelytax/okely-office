@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Web.Script.Serialization;
+using OkelyOffice.Core.Outlook;
 
 namespace OkelyOffice.Core
 {
@@ -10,6 +12,7 @@ namespace OkelyOffice.Core
     {
         public double MarginToBulletCm { get; set; }
         public double BulletToTextCm { get; set; }
+        public string BulletFont { get; set; }
     }
 
     public sealed class ProfileQuickStyleSpec
@@ -24,12 +27,14 @@ namespace OkelyOffice.Core
     }
 
     /// <summary>
-    /// Optional external profile definition supporting both JSON (%LOCALAPPDATA%\OkelyOffice\profile.json)
-    /// and INI (%APPDATA%\Okely\OfficeFormaters\OfficeProfile.ini, Schema=1).
-    /// Absent or invalid profiles never impair the core application; Brand/Profile Ribbon controls stay hidden until a valid profile is loaded.
+    /// Optional external profile definition supporting roaming OfficeProfile.ini (Schema=1, per-key fallback)
+    /// and local profile.json. Absent or invalid profiles never impair the core application; Brand/Profile
+    /// Ribbon controls stay hidden until a valid external profile is loaded.
     /// </summary>
     public sealed class ProfileConfig
     {
+        public const string DefaultModelBackupMarker = "OkelyProfileQuickStylesBackup";
+
         public string Label { get; set; } = "Profile Colours";
         public string SourcePath { get; private set; }
         public string DefaultCurrencySymbol { get; set; } = "$";
@@ -38,38 +43,108 @@ namespace OkelyOffice.Core
         public ColorPalette Palette { get; set; } = ColorPalette.CreateNeutralDefault();
         public Dictionary<SwatchKind, string> SwatchLabels { get; set; } = CreateDefaultSwatchLabels();
         public BulletProfilePreset BulletPreset { get; set; }
+        public string BulletFont { get; set; }
+        public double? BulletIndentCm { get; set; }
         public List<ProfileQuickStyleSpec> ExcelQuickStyles { get; set; } = new List<ProfileQuickStyleSpec>();
+
+        // Optional Excel model style & link colours (neutral defaults when absent)
+        public string ModelMutedHex { get; set; } = "#64748B";
+        public string InputFillHex { get; set; } = "#EFF6FF";
+        public string PositiveFillHex { get; set; } = "#DCFCE7";
+        public string ImportFillHex { get; set; } = "#F0FDFA";
+        public string ExportFillHex { get; set; } = "#CCFBF1";
+        public string CalcFillHex { get; set; } = "#F8FAFC";
+        public string NeutralFillHex { get; set; } = "#FEF9C3";
+        public string NegativeFillHex { get; set; } = "#FEE2E2";
+        public string NegativeInkHex { get; set; } = "#991B1B";
+        public string ModelNeutralHex { get; set; } = "#854D0E";
+        public string ModelLinkHex { get; set; } = "#15803D";
+        public string ModelInputHex { get; set; } = "#1D4ED8";
+        public string ReferenceLinkHex { get; set; } = "#2B6CB0";
+        public string ModelBackupMarker { get; set; } = DefaultModelBackupMarker;
 
         // Optional Outlook draft & approval styling keys (safe neutral defaults when absent)
         public string TableHeaderHex { get; set; } = "#1E3A5F";
         public string TableHeaderTextHex { get; set; } = "#FFFFFF";
         public string TableGridHex { get; set; } = "#CBD5E1";
-        public string PaperHex { get; set; } = "#FFFFFF";
+        public string PaperHex
+        {
+            get => Palette != null ? Palette.Paper : "#FFFFFF";
+            set
+            {
+                if (Palette == null) Palette = ColorPalette.CreateNeutralDefault();
+                Palette.Paper = value;
+            }
+        }
         public string ApprovalGreeting { get; set; } = "Hi";
         public string ApprovalColourHex { get; set; } = "#1E3A5F";
-        public string ApprovalBccPlaceholder { get; set; } = string.Empty;
+        public string ApprovalBccPlaceholder { get; set; } = PromptTemplates.DefaultBccGuardValue;
 
         public bool IsExternalProfileLoaded { get; private set; }
         public IList<string> ValidationErrors { get; private set; } = new List<string>();
 
         /// <summary>
-        /// True only when a valid external profile (.json or .ini) was successfully parsed with zero validation errors.
-        /// Controls visibility of Brand Mode, Brand Colours, Profile bullet default, and Profile Quick Styles.
+        /// True only when a valid external profile (.ini with Schema=1 or valid .json) was loaded.
+        /// Controls visibility of Brand Mode, swatch groups, Profile Quick Styles in Excel, and Profile default bullets in Word/Outlook.
         /// </summary>
         public bool HasBrandProfile => IsExternalProfileLoaded && ValidationErrors.Count == 0;
 
-        public bool HasValidBulletPreset =>
-            HasBrandProfile &&
-            BulletPreset != null &&
-            BulletPreset.MarginToBulletCm >= 0 &&
-            BulletPreset.BulletToTextCm >= 0 &&
-            BulletPreset.MarginToBulletCm <= 15 &&
-            BulletPreset.BulletToTextCm <= 15;
+        /// <summary>
+        /// Profile default bullet button is shown whenever a valid external profile is loaded.
+        /// </summary>
+        public bool HasValidBulletPreset => HasBrandProfile;
 
-        public bool HasValidExcelQuickStyles =>
-            HasBrandProfile &&
-            ExcelQuickStyles != null &&
-            ExcelQuickStyles.Count > 0;
+        /// <summary>
+        /// Excel Profile Quick Styles is available whenever a valid external profile is loaded
+        /// (targets the 19 built-in Excel Quick Styles using profile colours + workbook Normal font/size).
+        /// </summary>
+        public bool HasValidExcelQuickStyles => HasBrandProfile;
+
+        /// <summary>
+        /// Outlook mail font size accepts whole points 6..72, otherwise defaults to 11.
+        /// </summary>
+        public int GetOutlookMailFontSizePt()
+        {
+            if (PreferredBodyFontSizePt.HasValue)
+            {
+                double val = PreferredBodyFontSizePt.Value;
+                if (Math.Abs(val - Math.Round(val)) < 1e-6 && val >= 6.0 && val <= 72.0)
+                {
+                    return (int)Math.Round(val);
+                }
+            }
+            return 11;
+        }
+
+        /// <summary>
+        /// Outlook bullet gap accepts 0..5 cm, otherwise defaults to 0 cm.
+        /// </summary>
+        public BulletProfilePreset GetEffectiveBulletPreset(bool clampOutlookRange = false)
+        {
+            double marker = 0.0;
+            double gap = 0.0;
+            if (BulletPreset != null)
+            {
+                marker = Math.Max(0.0, BulletPreset.MarginToBulletCm);
+                gap = Math.Max(0.0, BulletPreset.BulletToTextCm);
+            }
+            else if (BulletIndentCm.HasValue)
+            {
+                gap = Math.Max(0.0, BulletIndentCm.Value);
+            }
+
+            if (clampOutlookRange && (gap < 0.0 || gap > 5.0))
+            {
+                gap = 0.0;
+            }
+
+            return new BulletProfilePreset
+            {
+                MarginToBulletCm = marker,
+                BulletToTextCm = gap,
+                BulletFont = BulletFont
+            };
+        }
 
         public string GetSwatchLabel(SwatchKind kind)
         {
@@ -78,6 +153,13 @@ namespace OkelyOffice.Core
                 return label;
             }
             return DefaultSwatchLabel(kind);
+        }
+
+        public Color ResolveColorOrDefault(string hex, string fallbackHex)
+        {
+            if (ColorPalette.TryParseHex(hex, out Color c)) return c;
+            if (ColorPalette.TryParseHex(fallbackHex, out Color fb)) return fb;
+            return Color.Black;
         }
 
         public static Dictionary<SwatchKind, string> CreateDefaultSwatchLabels()
@@ -121,6 +203,8 @@ namespace OkelyOffice.Core
                 DefaultCurrencySymbol = "$",
                 Palette = ColorPalette.CreateNeutralDefault(),
                 SwatchLabels = CreateDefaultSwatchLabels(),
+                ApprovalBccPlaceholder = PromptTemplates.DefaultBccGuardValue,
+                ModelBackupMarker = DefaultModelBackupMarker,
                 IsExternalProfileLoaded = false,
                 ValidationErrors = new List<string>()
             };
@@ -162,8 +246,9 @@ namespace OkelyOffice.Core
         }
 
         /// <summary>
-        /// Parses an OfficeProfile.ini file (Schema=1, ProfileLabel, Label.*, Colour.*, BulletIndentCm,
-        /// MailFont, MailFontSize, TableHeader, TableHeaderText, TableGrid, ApprovalGreeting, ApprovalColour, ApprovalBccPlaceholder).
+        /// Parses OfficeProfile.ini (Schema=1 required). Splits at first '=', trims both sides, compares keys
+        /// case-insensitively, lets last duplicate win, and falls back per-key on invalid optional values without
+        /// invalidating the whole profile.
         /// </summary>
         public static ProfileConfig ParseIni(string iniText)
         {
@@ -198,61 +283,74 @@ namespace OkelyOffice.Core
                 }
             }
 
-            var errors = new List<string>();
-            if (values.TryGetValue("Schema", out string schemaVal) && !string.Equals(schemaVal, "1", StringComparison.Ordinal))
+            // Schema is the single required key and must trim to "1"
+            if (!values.TryGetValue("Schema", out string schemaVal) || !string.Equals(schemaVal.Trim(), "1", StringComparison.Ordinal))
             {
-                errors.Add($"Unsupported OfficeProfile.ini Schema '{schemaVal}'. Expected Schema=1.");
-            }
-            if (!values.ContainsKey("Schema") && !values.ContainsKey("ProfileLabel") && !values.ContainsKey("Colour.primary"))
-            {
-                errors.Add("OfficeProfile.ini missing required header keys (Schema, ProfileLabel, or Colour.primary).");
+                fallback.ValidationErrors.Add($"OfficeProfile.ini requires Schema=1 (found '{schemaVal ?? "(missing)"}').");
+                return fallback;
             }
 
             var candidate = new ProfileConfig
             {
                 Label = GetIni(values, "ProfileLabel") ?? GetIni(values, "Label") ?? "Profile Colours",
-                DefaultCurrencySymbol = GetIni(values, "CurrencySymbol") ?? "$",
+                DefaultCurrencySymbol = "$", // Excel currency symbol is fixed at $
                 PreferredFontFamily = GetIni(values, "MailFont") ?? GetIni(values, "PreferredFontFamily"),
-                PreferredBodyFontSizePt = ParseNullableDouble(GetIni(values, "MailFontSize") ?? GetIni(values, "PreferredBodyFontSizePt")),
                 Palette = ColorPalette.CreateNeutralDefault(),
                 SwatchLabels = CreateDefaultSwatchLabels(),
-                ExcelQuickStyles = new List<ProfileQuickStyleSpec>()
+                ExcelQuickStyles = new List<ProfileQuickStyleSpec>(),
+                ModelBackupMarker = GetIni(values, "ModelBackupMarker") ?? DefaultModelBackupMarker,
+                BulletFont = GetIni(values, "BulletFont"),
+                ApprovalBccPlaceholder = PromptTemplates.DefaultBccGuardValue
             };
 
-            if (candidate.DefaultCurrencySymbol.Length == 0 || candidate.DefaultCurrencySymbol.Length > 5)
+            // MailFontSize: whole points 6..72, otherwise caller default (11)
+            string rawMailSize = GetIni(values, "MailFontSize") ?? GetIni(values, "PreferredBodyFontSizePt");
+            if (!string.IsNullOrEmpty(rawMailSize) &&
+                int.TryParse(rawMailSize, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedPt) &&
+                parsedPt >= 6 && parsedPt <= 72)
             {
-                errors.Add("CurrencySymbol must be 1 to 5 characters.");
-            }
-            if (candidate.PreferredBodyFontSizePt.HasValue &&
-                (candidate.PreferredBodyFontSizePt.Value < 6.0 || candidate.PreferredBodyFontSizePt.Value > 72.0))
-            {
-                errors.Add("MailFontSize must be between 6 and 72.");
+                candidate.PreferredBodyFontSizePt = parsedPt;
             }
 
-            // Colours
-            ApplyIniColour(values, "Colour.primary", v => candidate.Palette.Primary = v);
-            ApplyIniColour(values, "Colour.accent", v => candidate.Palette.Accent = v);
-            ApplyIniColour(values, "Colour.highlight", v => candidate.Palette.Highlight = v);
-            ApplyIniColour(values, "Colour.accentdark", v => candidate.Palette.DarkAccent = v);
-            ApplyIniColour(values, "Colour.darkaccent", v => candidate.Palette.DarkAccent = v);
-            ApplyIniColour(values, "Colour.accentlight", v => candidate.Palette.LightAccent = v);
-            ApplyIniColour(values, "Colour.lightaccent", v => candidate.Palette.LightAccent = v);
-            ApplyIniColour(values, "Colour.bright", v => candidate.Palette.BrightAccent = v);
-            ApplyIniColour(values, "Colour.brightaccent", v => candidate.Palette.BrightAccent = v);
-            ApplyIniColour(values, "Colour.positive", v => candidate.Palette.Positive = v);
-            ApplyIniColour(values, "Colour.negative", v => candidate.Palette.Negative = v);
-            ApplyIniColour(values, "Colour.ink", v => candidate.Palette.Ink = v);
+            // Swatch & contrast colours (each falls back individually on invalid hex)
+            ApplyIniValidHex(values, "Colour.primary", v => candidate.Palette.Primary = v);
+            ApplyIniValidHex(values, "Colour.accent", v => candidate.Palette.Accent = v);
+            ApplyIniValidHex(values, "Colour.highlight", v => candidate.Palette.Highlight = v);
+            ApplyIniValidHex(values, "Colour.accentdark", v => candidate.Palette.DarkAccent = v);
+            ApplyIniValidHex(values, "Colour.darkaccent", v => candidate.Palette.DarkAccent = v);
+            ApplyIniValidHex(values, "Colour.accentlight", v => candidate.Palette.LightAccent = v);
+            ApplyIniValidHex(values, "Colour.lightaccent", v => candidate.Palette.LightAccent = v);
+            ApplyIniValidHex(values, "Colour.bright", v => candidate.Palette.BrightAccent = v);
+            ApplyIniValidHex(values, "Colour.brightaccent", v => candidate.Palette.BrightAccent = v);
+            ApplyIniValidHex(values, "Colour.positive", v => candidate.Palette.Positive = v);
+            ApplyIniValidHex(values, "Colour.negative", v => candidate.Palette.Negative = v);
+            ApplyIniValidHex(values, "Colour.ink", v => candidate.Palette.Ink = v);
+            ApplyIniValidHex(values, "Colour.paper", v => candidate.Palette.Paper = v);
 
-            // Optional extended colour keys for draft tables & approval heading
-            ApplyIniColour(values, "TableHeader", v => candidate.TableHeaderHex = v);
-            ApplyIniColour(values, "Colour.tableheader", v => candidate.TableHeaderHex = v);
-            ApplyIniColour(values, "TableHeaderText", v => candidate.TableHeaderTextHex = v);
-            ApplyIniColour(values, "Colour.tableheadertext", v => candidate.TableHeaderTextHex = v);
-            ApplyIniColour(values, "TableGrid", v => candidate.TableGridHex = v);
-            ApplyIniColour(values, "Colour.tablegrid", v => candidate.TableGridHex = v);
-            ApplyIniColour(values, "Colour.paper", v => candidate.PaperHex = v);
-            ApplyIniColour(values, "ApprovalColour", v => candidate.ApprovalColourHex = v);
-            ApplyIniColour(values, "Colour.approval", v => candidate.ApprovalColourHex = v);
+            // 13 Excel model style & link colours
+            ApplyIniValidHex(values, "Colour.modelmuted", v => candidate.ModelMutedHex = v);
+            ApplyIniValidHex(values, "Colour.inputfill", v => candidate.InputFillHex = v);
+            ApplyIniValidHex(values, "Colour.positivefill", v => candidate.PositiveFillHex = v);
+            ApplyIniValidHex(values, "Colour.importfill", v => candidate.ImportFillHex = v);
+            ApplyIniValidHex(values, "Colour.exportfill", v => candidate.ExportFillHex = v);
+            ApplyIniValidHex(values, "Colour.calcfill", v => candidate.CalcFillHex = v);
+            ApplyIniValidHex(values, "Colour.neutralfill", v => candidate.NeutralFillHex = v);
+            ApplyIniValidHex(values, "Colour.negativefill", v => candidate.NegativeFillHex = v);
+            ApplyIniValidHex(values, "Colour.negativeink", v => candidate.NegativeInkHex = v);
+            ApplyIniValidHex(values, "Colour.modelneutral", v => candidate.ModelNeutralHex = v);
+            ApplyIniValidHex(values, "Colour.modellink", v => candidate.ModelLinkHex = v);
+            ApplyIniValidHex(values, "Colour.modelinput", v => candidate.ModelInputHex = v);
+            ApplyIniValidHex(values, "Colour.referenceLink", v => candidate.ReferenceLinkHex = v);
+
+            // Outlook draft table & approval colours
+            ApplyIniValidHex(values, "TableHeader", v => candidate.TableHeaderHex = v);
+            ApplyIniValidHex(values, "Colour.tableheader", v => candidate.TableHeaderHex = v);
+            ApplyIniValidHex(values, "TableHeaderText", v => candidate.TableHeaderTextHex = v);
+            ApplyIniValidHex(values, "Colour.tableheadertext", v => candidate.TableHeaderTextHex = v);
+            ApplyIniValidHex(values, "TableGrid", v => candidate.TableGridHex = v);
+            ApplyIniValidHex(values, "Colour.tablegrid", v => candidate.TableGridHex = v);
+            ApplyIniValidHex(values, "ApprovalColour", v => candidate.ApprovalColourHex = v);
+            ApplyIniValidHex(values, "Colour.approval", v => candidate.ApprovalColourHex = v);
 
             // Custom swatch labels
             ApplyIniLabel(values, "Label.primary", SwatchKind.Primary, candidate.SwatchLabels);
@@ -268,48 +366,29 @@ namespace OkelyOffice.Core
             ApplyIniLabel(values, "Label.negative", SwatchKind.Negative, candidate.SwatchLabels);
             ApplyIniLabel(values, "Label.ink", SwatchKind.Ink, candidate.SwatchLabels);
 
-            // Approval greeting & optional Bcc guard
+            // Approval greeting
             string greeting = GetIni(values, "ApprovalGreeting");
             if (!string.IsNullOrWhiteSpace(greeting)) candidate.ApprovalGreeting = greeting;
-            string bccPlaceholder = GetIni(values, "ApprovalBccPlaceholder");
-            if (!string.IsNullOrWhiteSpace(bccPlaceholder)) candidate.ApprovalBccPlaceholder = bccPlaceholder;
 
-            // Bullet geometry (supports either single BulletIndentCm or explicit BulletMarkerCm + BulletGapCm)
+            // Bullet indent (Word uses non-negative value; Outlook clamps 0..5 -> 0 in GetEffectiveBulletPreset)
             double? markerCm = ParseNullableDouble(GetIni(values, "BulletMarkerCm"));
-            double? gapCm = ParseNullableDouble(GetIni(values, "BulletGapCm") ?? GetIni(values, "BulletIndentCm"));
-            if (markerCm.HasValue || gapCm.HasValue)
+            double? indentCm = ParseNullableDouble(GetIni(values, "BulletGapCm") ?? GetIni(values, "BulletIndentCm"));
+            if (indentCm.HasValue && indentCm.Value >= 0.0)
             {
-                double m = markerCm ?? 0.0;
-                double g = gapCm ?? 0.63;
-                if (m < 0 || g < 0 || m > 15 || g > 15)
-                {
-                    errors.Add("Bullet geometry in OfficeProfile.ini must be between 0 and 15 cm.");
-                }
-                else
-                {
-                    candidate.BulletPreset = new BulletProfilePreset
-                    {
-                        MarginToBulletCm = m,
-                        BulletToTextCm = g
-                    };
-                }
+                candidate.BulletIndentCm = indentCm.Value;
             }
-
-            foreach (string palErr in candidate.Palette.Validate()) errors.Add(palErr);
-            ValidateOptionalHex(candidate.TableHeaderHex, "TableHeader", errors);
-            ValidateOptionalHex(candidate.TableHeaderTextHex, "TableHeaderText", errors);
-            ValidateOptionalHex(candidate.TableGridHex, "TableGrid", errors);
-            ValidateOptionalHex(candidate.PaperHex, "Colour.paper", errors);
-            ValidateOptionalHex(candidate.ApprovalColourHex, "ApprovalColour", errors);
-
-            if (errors.Count > 0)
+            if (markerCm.HasValue || candidate.BulletIndentCm.HasValue)
             {
-                fallback.ValidationErrors = errors;
-                return fallback;
+                candidate.BulletPreset = new BulletProfilePreset
+                {
+                    MarginToBulletCm = markerCm.HasValue && markerCm.Value >= 0.0 ? markerCm.Value : 0.0,
+                    BulletToTextCm = candidate.BulletIndentCm ?? 0.0,
+                    BulletFont = candidate.BulletFont
+                };
             }
 
             candidate.IsExternalProfileLoaded = true;
-            candidate.ValidationErrors = errors;
+            candidate.ValidationErrors = new List<string>();
             return candidate;
         }
 
@@ -340,7 +419,10 @@ namespace OkelyOffice.Core
                     PreferredBodyFontSizePt = GetNullableDouble(raw, "preferredBodyFontSizePt"),
                     Palette = ColorPalette.CreateNeutralDefault(),
                     SwatchLabels = CreateDefaultSwatchLabels(),
-                    ExcelQuickStyles = new List<ProfileQuickStyleSpec>()
+                    ExcelQuickStyles = new List<ProfileQuickStyleSpec>(),
+                    BulletFont = GetString(raw, "bulletFont"),
+                    ModelBackupMarker = GetString(raw, "modelBackupMarker") ?? DefaultModelBackupMarker,
+                    ApprovalBccPlaceholder = PromptTemplates.DefaultBccGuardValue
                 };
 
                 var errors = new List<string>();
@@ -367,6 +449,7 @@ namespace OkelyOffice.Core
                     ApplyPaletteField(palDict, "positive", v => candidate.Palette.Positive = v);
                     ApplyPaletteField(palDict, "negative", v => candidate.Palette.Negative = v);
                     ApplyPaletteField(palDict, "ink", v => candidate.Palette.Ink = v);
+                    ApplyPaletteField(palDict, "paper", v => candidate.Palette.Paper = v);
                 }
 
                 if (raw.TryGetValue("swatchLabels", out object lblObj) && lblObj is Dictionary<string, object> lblDict)
@@ -392,8 +475,6 @@ namespace OkelyOffice.Core
                 if (!string.IsNullOrEmpty(appGreeting)) candidate.ApprovalGreeting = appGreeting;
                 string appColour = GetString(raw, "approvalColourHex");
                 if (!string.IsNullOrEmpty(appColour)) candidate.ApprovalColourHex = NormalizeHex(appColour);
-                string appBcc = GetString(raw, "approvalBccPlaceholder");
-                if (!string.IsNullOrEmpty(appBcc)) candidate.ApprovalBccPlaceholder = appBcc;
 
                 foreach (string palErr in candidate.Palette.Validate())
                 {
@@ -414,10 +495,12 @@ namespace OkelyOffice.Core
                     }
                     else
                     {
+                        candidate.BulletIndentCm = g.Value;
                         candidate.BulletPreset = new BulletProfilePreset
                         {
                             MarginToBulletCm = m.Value,
-                            BulletToTextCm = g.Value
+                            BulletToTextCm = g.Value,
+                            BulletFont = GetString(bpDict, "bulletFont") ?? candidate.BulletFont
                         };
                     }
                 }
@@ -496,12 +579,19 @@ namespace OkelyOffice.Core
             return values.TryGetValue(key, out string v) && !string.IsNullOrWhiteSpace(v) ? v.Trim() : null;
         }
 
-        private static void ApplyIniColour(Dictionary<string, string> values, string key, Action<string> setter)
+        /// <summary>
+        /// Applies an INI hex colour only when it is a valid 6-hex-digit colour; invalid optional values fall back to default.
+        /// </summary>
+        private static void ApplyIniValidHex(Dictionary<string, string> values, string key, Action<string> setter)
         {
             string val = GetIni(values, key);
             if (!string.IsNullOrEmpty(val))
             {
-                setter(NormalizeHex(val));
+                string norm = NormalizeHex(val);
+                if (ColorPalette.TryParseHex(norm, out _))
+                {
+                    setter(norm);
+                }
             }
         }
 

@@ -54,7 +54,6 @@ namespace OkelyOffice.Outlook
         public dynamic App => _app;
         public ProfileConfig Profile => _profile;
         public bool ZuluUtc => _settings.OutlookZuluUtc;
-        public bool ApprovalBccGuard => _settings.OutlookApprovalBccGuard || !string.IsNullOrWhiteSpace(_profile.ApprovalBccPlaceholder);
         public bool ColorTextMode => _colorText;
         public bool ColorFillMode => _colorFill;
         public bool HasValidBulletPreset => _profile.HasValidBulletPreset;
@@ -83,13 +82,6 @@ namespace OkelyOffice.Outlook
         public void CleanupHostHooks()
         {
             _explorerEvents.Dispose();
-        }
-
-        public void SetApprovalBccGuard(bool pressed)
-        {
-            _settings.OutlookApprovalBccGuard = pressed;
-            _settingsStore.Save(_settings);
-            InvalidateAllRibbons();
         }
 
         public bool IsEditableDraftAvailable(object context)
@@ -193,6 +185,11 @@ namespace OkelyOffice.Outlook
                     reason = "Formatting cannot be applied to a sent or received email.";
                     return false;
                 }
+                if (IsSubmittedOrInOutbox((object)mail))
+                {
+                    reason = "Formatting is blocked for submitted or Outbox messages.";
+                    return false;
+                }
                 int bodyFmt = GetMailBodyFormat((object)mail);
                 if (bodyFmt == 1) // olFormatPlain
                 {
@@ -221,6 +218,11 @@ namespace OkelyOffice.Outlook
                 if (IsItemSent((object)mail))
                 {
                     reason = "Formatting cannot be applied to a sent or received email.";
+                    return false;
+                }
+                if (IsSubmittedOrInOutbox((object)mail))
+                {
+                    reason = "Formatting is blocked for submitted or Outbox messages.";
                     return false;
                 }
                 int bodyFmt = GetMailBodyFormat((object)mail);
@@ -282,6 +284,57 @@ namespace OkelyOffice.Outlook
                 return Convert.ToBoolean(m.Sent);
             }
             catch { return true; }
+        }
+
+        /// <summary>
+        /// Returns true if the mail item is submitted for delivery or resides in its store's Outbox folder
+        /// (blocks edits, approvals, and exports on queued/submitted messages).
+        /// </summary>
+        public static bool IsSubmittedOrInOutbox(object mailItem)
+        {
+            if (mailItem == null) return false;
+            dynamic m = mailItem;
+            try
+            {
+                if (Convert.ToBoolean(m.Submitted)) return true;
+            }
+            catch { }
+
+            try
+            {
+                dynamic parent = m.Parent;
+                if (parent != null)
+                {
+                    string parentId = Convert.ToString(parent.EntryID) ?? string.Empty;
+                    try
+                    {
+                        dynamic store = parent.Store;
+                        if (store != null)
+                        {
+                            dynamic outbox = store.GetDefaultFolder(4); // olFolderOutbox = 4
+                            if (outbox != null)
+                            {
+                                string outboxId = Convert.ToString(outbox.EntryID) ?? string.Empty;
+                                if (!string.IsNullOrEmpty(parentId) &&
+                                    string.Equals(parentId, outboxId, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+                    catch { }
+
+                    string folderName = Convert.ToString(parent.Name) ?? string.Empty;
+                    if (string.Equals(folderName, "Outbox", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
+            }
+            catch { }
+
+            return false;
         }
 
         public static int GetMailBodyFormat(object mailItem)

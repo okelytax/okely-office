@@ -87,14 +87,24 @@ namespace OkelyOffice.Core.Excel
 
     /// <summary>
     /// Surgical multi-section Excel number-format parser and transformer.
-    /// Preserves unrelated sections (positive, negative, zero, text), colour tokens, currency symbols,
-    /// grouping, and scaling wherever safe, and skips untransformable formats with an explicit reason.
+    /// Emits 4-section finance formats (positive;negative;zero;text) with _) padding,
+    /// preserves colour prefixes ([Color10]/[Color11] etc.) and unrelated sections,
+    /// supports suffix case/spacing toggles, and skips unsupported conditional/locale/duration/escaped masks.
     /// </summary>
     public static class NumberFormatEngine
     {
-        private static readonly Regex ColorOrConditionToken = new Regex(@"^(\[[^\]]+\])+", RegexOptions.Compiled);
+        public const string DefaultFinanceFormat = "#,##0.00_);(#,##0.00);\"-\"_);@_)";
+
+        private static readonly Regex LeadingColorToken = new Regex(@"^(?:\[(?:Black|Blue|Cyan|Green|Magenta|Red|White|Yellow|Color\s*\d+)\])+", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex BracketTokenRegex = new Regex(@"\[[^\]]+\]", RegexOptions.Compiled);
+        private static readonly Regex AllowedColorBracketRegex = new Regex(@"^\[(?:Black|Blue|Cyan|Green|Magenta|Red|White|Yellow|Color\s*\d+)\]$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex DateTimeToken = new Regex(@"(?:yyyy|yy|mmmm|mmm|mm|dddd|ddd|dd|hh|ss|am/pm|a/p)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex CurrencyPrefixRegex = new Regex(@"(?<sym>(?:\[\$[^\]]+\]|(?:AUD|USD|EUR|GBP|NZD|CAD)\s*|(?:A|AU|US|NZ)?\$|£|€|¥))(?<pad>\*\s*)?", RegexOptions.Compiled);
+        private static readonly Regex CurrencyTokenRegex = new Regex(
+            @"(?<quoted>""\$\s*""\s*\*\s*|""\$""|""(?:AUD|USD|EUR|GBP|NZD|CAD)\s*""(?:\s*\*\s*)?|""[£€¥]\s*""(?:\s*\*\s*)?)|(?<bare>(?:A|AU|US|NZ)?\$|£|€|¥)(?<barepad>\*\s*)?",
+            RegexOptions.Compiled);
+        private static readonly Regex ScaleSuffixLiteralRegex = new Regex(
+            @"(?<quote>""(?<space>\s*)(?<letter>[kmbtKMBT])"")",
+            RegexOptions.Compiled);
 
         public static List<string> SplitSections(string format)
         {
@@ -179,7 +189,27 @@ namespace OkelyOffice.Core.Excel
                 skipReason = "Text format '@' cannot be numerically transformed.";
                 return false;
             }
+
             var sections = SplitSections(format);
+            foreach (string sec in sections)
+            {
+                if (HasUnquotedBackslash(sec))
+                {
+                    skipReason = "Escaped literal syntax cannot be safely transformed.";
+                    return false;
+                }
+                // Inspect all bracket tokens outside quotes: allow colour tokens only; reject conditions, locales/foreign currency, durations
+                string noQuotes = StripQuotedLiterals(sec);
+                foreach (Match bm in BracketTokenRegex.Matches(noQuotes))
+                {
+                    if (!AllowedColorBracketRegex.IsMatch(bm.Value))
+                    {
+                        skipReason = $"Unsupported bracket token '{bm.Value}' (conditional, locale/currency, or duration) is skipped.";
+                        return false;
+                    }
+                }
+            }
+
             string activePos = StripLiteralsAndBrackets(sections[0]);
             if (DateTimeToken.IsMatch(activePos))
             {
@@ -204,27 +234,51 @@ namespace OkelyOffice.Core.Excel
             return true;
         }
 
+        private static bool HasUnquotedBackslash(string section)
+        {
+            bool inQuotes = false;
+            for (int i = 0; i < section.Length; i++)
+            {
+                if (section[i] == '"') inQuotes = !inQuotes;
+                else if (section[i] == '\\' && !inQuotes) return true;
+            }
+            return false;
+        }
+
+        private static string StripQuotedLiterals(string section)
+        {
+            if (string.IsNullOrEmpty(section)) return string.Empty;
+            var sb = new StringBuilder(section.Length);
+            bool inQuotes = false;
+            foreach (char ch in section)
+            {
+                if (ch == '"') { inQuotes = !inQuotes; continue; }
+                if (!inQuotes) sb.Append(ch);
+            }
+            return sb.ToString();
+        }
+
         public static string GetExplicitFormat(ExplicitNumberFormatKind kind, string currencySymbol = "$")
         {
             string curr = string.IsNullOrWhiteSpace(currencySymbol) ? "$" : currencySymbol.Trim();
             switch (kind)
             {
                 case ExplicitNumberFormatKind.FinanceDefault:
-                    return "#,##0.00;(#,##0.00);\"-\"_-;@";
+                    return DefaultFinanceFormat;
                 case ExplicitNumberFormatKind.General:
                     return "General";
                 case ExplicitNumberFormatKind.Number0Dp:
-                    return "#,##0;(#,##0);\"-\"_-;@";
+                    return "#,##0_);(#,##0);\"-\"_);@_)";
                 case ExplicitNumberFormatKind.Number2Dp:
-                    return "#,##0.00;(#,##0.00);\"-\"_-;@";
+                    return DefaultFinanceFormat;
                 case ExplicitNumberFormatKind.Currency0Dp:
-                    return $"{curr}#,##0;({curr}#,##0);\"-\"_-;@";
+                    return $"\"{curr}\"#,##0_);(\"{curr}\"#,##0);\"-\"_);@_)";
                 case ExplicitNumberFormatKind.Currency2Dp:
-                    return $"{curr}#,##0.00;({curr}#,##0.00);\"-\"_-;@";
+                    return $"\"{curr}\"#,##0.00_);(\"{curr}\"#,##0.00);\"-\"_);@_)";
                 case ExplicitNumberFormatKind.Percent0Dp:
-                    return "0%;(0%);\"-\"_-;@";
+                    return "0%_);(0%);\"-\"_);@_)";
                 case ExplicitNumberFormatKind.Percent2Dp:
-                    return "0.00%;(0.00%);\"-\"_-;@";
+                    return "0.00%_);(0.00%);\"-\"_);@_)";
                 case ExplicitNumberFormatKind.DateIso:
                     return "yyyy-mm-dd";
                 default:
@@ -297,7 +351,7 @@ namespace OkelyOffice.Core.Excel
                 return new FormatTransformResult
                 {
                     Changed = true,
-                    OutputFormat = $"{core};({core});\"-\"_-;@"
+                    OutputFormat = $"{core}_);({core});\"-\"_);@_)"
                 };
             }
 
@@ -306,7 +360,6 @@ namespace OkelyOffice.Core.Excel
             {
                 sections[i] = RewriteSectionDecimals(sections[i], decimals);
             }
-            // If section 3 is an explicit numeric zero (not "-", "nil", or ""), keep its decimals in sync too
             if (sections.Count >= 3 && DetectSectionZeroMode(sections[2]) == ZeroDisplayMode.Zero)
             {
                 sections[2] = RewriteSectionDecimals(sections[2], decimals);
@@ -323,7 +376,6 @@ namespace OkelyOffice.Core.Excel
         private static string RewriteSectionDecimals(string section, int decimals)
         {
             if (string.IsNullOrWhiteSpace(section)) return section;
-            // Walk characters outside quotes & brackets to locate the numeric core (0/#/? with optional .00)
             bool inQuotes = false;
             bool inBrackets = false;
             bool escaped = false;
@@ -377,19 +429,22 @@ namespace OkelyOffice.Core.Excel
         }
 
         // -------------------------
-        // SCALING (k / m / b / t / Unscaled)
+        // SCALING (k / m / b / t / Unscaled) & SUFFIX CASE / SPACING
         // -------------------------
 
-        public static string GetScaleSuffix(ScaleUnit unit)
+        public static string GetScaleSuffix(ScaleUnit unit, bool uppercase = false, bool leadingSpace = false)
         {
+            string s;
             switch (unit)
             {
-                case ScaleUnit.Thousands: return "k";
-                case ScaleUnit.Millions: return "m";
-                case ScaleUnit.Billions: return "b";
-                case ScaleUnit.Trillions: return "t";
+                case ScaleUnit.Thousands: s = "k"; break;
+                case ScaleUnit.Millions: s = "m"; break;
+                case ScaleUnit.Billions: s = "b"; break;
+                case ScaleUnit.Trillions: s = "t"; break;
                 default: return string.Empty;
             }
+            if (uppercase) s = s.ToUpperInvariant();
+            return leadingSpace ? " " + s : s;
         }
 
         public static ScaleInspection InspectScale(string format)
@@ -434,7 +489,7 @@ namespace OkelyOffice.Core.Excel
 
             if (allSameUnitWithSuffix)
             {
-                return Tuple.Create(clickedUnit, false); // Step 2: scaled with no suffix (headed column)
+                return Tuple.Create(clickedUnit, false); // Step 2: scaled with no suffix
             }
             if (allSameUnitNoSuffix)
             {
@@ -470,7 +525,7 @@ namespace OkelyOffice.Core.Excel
                 return new FormatTransformResult
                 {
                     Changed = true,
-                    OutputFormat = $"#,##0{commas}{suf};(#,##0{commas}{suf});\"-\"_-;@"
+                    OutputFormat = $"#,##0.00{commas}{suf}_);(#,##0.00{commas}{suf});\"-\"_);@_)"
                 };
             }
 
@@ -485,6 +540,129 @@ namespace OkelyOffice.Core.Excel
                 Changed = !string.Equals(result, format, StringComparison.Ordinal),
                 OutputFormat = result
             };
+        }
+
+        /// <summary>
+        /// Toggles case of quoted K/M/B/T scale suffixes across supported sections while preserving spacing and all other tokens.
+        /// </summary>
+        public static FormatTransformResult ToggleScaleSuffixCase(string format)
+        {
+            if (!IsSafeNumericFormat(format, out string skipReason))
+            {
+                return new FormatTransformResult { Skipped = true, OutputFormat = format, Reason = skipReason };
+            }
+            if (string.IsNullOrWhiteSpace(format) || string.Equals(format.Trim(), "General", StringComparison.OrdinalIgnoreCase))
+            {
+                return new FormatTransformResult { Skipped = true, OutputFormat = format, Reason = "Format has no K/M/B/T scale suffix." };
+            }
+
+            var sections = SplitSections(format);
+            bool anyFound = false;
+            bool makeUpper = true;
+
+            // Inspect first matching suffix to decide target case for the entire format
+            Match first = FindScaleSuffixMatch(sections[0]);
+            if (first != null)
+            {
+                string letter = first.Groups["letter"].Value;
+                makeUpper = char.IsLower(letter[0]);
+            }
+
+            for (int i = 0; i < Math.Min(3, sections.Count); i++)
+            {
+                string updated = RewriteScaleSuffixStyle(sections[i], toggleCase: true, makeUpper: makeUpper, toggleSpace: false, addSpace: false, out bool matched);
+                if (matched)
+                {
+                    sections[i] = updated;
+                    anyFound = true;
+                }
+            }
+
+            if (!anyFound)
+            {
+                return new FormatTransformResult { Skipped = true, OutputFormat = format, Reason = "Format has no K/M/B/T scale suffix." };
+            }
+            string res = JoinSections(sections);
+            return new FormatTransformResult { Changed = !string.Equals(res, format, StringComparison.Ordinal), OutputFormat = res };
+        }
+
+        /// <summary>
+        /// Toggles leading space inside quoted K/M/B/T scale suffixes (e.g. "m" &lt;-&gt; " m", "M" &lt;-&gt; " M") while preserving case.
+        /// </summary>
+        public static FormatTransformResult ToggleScaleSuffixSpacing(string format)
+        {
+            if (!IsSafeNumericFormat(format, out string skipReason))
+            {
+                return new FormatTransformResult { Skipped = true, OutputFormat = format, Reason = skipReason };
+            }
+            if (string.IsNullOrWhiteSpace(format) || string.Equals(format.Trim(), "General", StringComparison.OrdinalIgnoreCase))
+            {
+                return new FormatTransformResult { Skipped = true, OutputFormat = format, Reason = "Format has no K/M/B/T scale suffix." };
+            }
+
+            var sections = SplitSections(format);
+            bool anyFound = false;
+            bool addSpace = true;
+
+            Match first = FindScaleSuffixMatch(sections[0]);
+            if (first != null)
+            {
+                addSpace = first.Groups["space"].Value.Length == 0;
+            }
+
+            for (int i = 0; i < Math.Min(3, sections.Count); i++)
+            {
+                string updated = RewriteScaleSuffixStyle(sections[i], toggleCase: false, makeUpper: false, toggleSpace: true, addSpace: addSpace, out bool matched);
+                if (matched)
+                {
+                    sections[i] = updated;
+                    anyFound = true;
+                }
+            }
+
+            if (!anyFound)
+            {
+                return new FormatTransformResult { Skipped = true, OutputFormat = format, Reason = "Format has no K/M/B/T scale suffix." };
+            }
+            string res = JoinSections(sections);
+            return new FormatTransformResult { Changed = !string.Equals(res, format, StringComparison.Ordinal), OutputFormat = res };
+        }
+
+        private static Match FindScaleSuffixMatch(string section)
+        {
+            FindNumericCoreBounds(section, out int lastDigitIdx, out int afterCommasIdx);
+            if (lastDigitIdx < 0 || afterCommasIdx <= lastDigitIdx + 1) return null;
+            string tail = section.Substring(afterCommasIdx);
+            Match m = ScaleSuffixLiteralRegex.Match(tail);
+            return (m.Success && m.Index == 0) ? m : null;
+        }
+
+        private static string RewriteScaleSuffixStyle(string section, bool toggleCase, bool makeUpper, bool toggleSpace, bool addSpace, out bool matched)
+        {
+            matched = false;
+            FindNumericCoreBounds(section, out int lastDigitIdx, out int afterCommasIdx);
+            if (lastDigitIdx < 0 || afterCommasIdx <= lastDigitIdx + 1) return section;
+
+            string head = section.Substring(0, afterCommasIdx);
+            string tail = section.Substring(afterCommasIdx);
+            Match m = ScaleSuffixLiteralRegex.Match(tail);
+            if (!m.Success || m.Index != 0) return section;
+
+            matched = true;
+            string space = m.Groups["space"].Value;
+            string letter = m.Groups["letter"].Value;
+
+            if (toggleCase)
+            {
+                letter = makeUpper ? letter.ToUpperInvariant() : letter.ToLowerInvariant();
+            }
+            if (toggleSpace)
+            {
+                space = addSpace ? " " : string.Empty;
+            }
+
+            string replacement = $"\"{space}{letter}\"";
+            return head + replacement + tail.Substring(m.Length);
         }
 
         private static int CountScalingCommas(string section)
@@ -533,7 +711,7 @@ namespace OkelyOffice.Core.Excel
             if (lastDigitIdx < 0) return false;
             string tail = section.Substring(afterCommasIdx);
             string suf = GetScaleSuffix(unit);
-            return Regex.IsMatch(tail, $"^\\s*(?:\"[ ]*{suf}\"|\\\\{suf}|{suf})", RegexOptions.IgnoreCase);
+            return Regex.IsMatch(tail, $"^\"\\s*{suf}\"", RegexOptions.IgnoreCase);
         }
 
         private static string RewriteSectionScale(string section, ScaleUnit targetUnit, bool includeSuffix)
@@ -544,12 +722,20 @@ namespace OkelyOffice.Core.Excel
             string prefix = section.Substring(0, lastDigitIdx + 1);
             string tail = section.Substring(afterCommasIdx);
 
-            // Strip any existing scale suffix literal right after scaling commas (e.g., "k", " m", "M", \k)
-            tail = Regex.Replace(tail, @"^(?:""\s*[kmbtKMBT]""|\\[kmbtKMBT])", string.Empty);
+            // Preserve existing suffix case & spacing preference if one was present
+            bool preserveUpper = false;
+            bool preserveSpace = false;
+            Match existing = ScaleSuffixLiteralRegex.Match(tail);
+            if (existing.Success && existing.Index == 0)
+            {
+                preserveUpper = char.IsUpper(existing.Groups["letter"].Value[0]);
+                preserveSpace = existing.Groups["space"].Value.Length > 0;
+                tail = tail.Substring(existing.Length);
+            }
 
             string commas = targetUnit == ScaleUnit.None ? string.Empty : new string(',', (int)targetUnit);
             string suffix = (targetUnit != ScaleUnit.None && includeSuffix)
-                ? $"\"{GetScaleSuffix(targetUnit)}\""
+                ? $"\"{GetScaleSuffix(targetUnit, preserveUpper, preserveSpace)}\""
                 : string.Empty;
 
             return prefix + commas + suffix + tail;
@@ -564,9 +750,12 @@ namespace OkelyOffice.Core.Excel
             var sections = SplitSections(format);
             if (sections.Count < 2) return NegativeStyle.AdjacentMinus;
             string neg = sections[1];
+            if (neg.Contains("\"- \" *") || neg.Contains("\"- \"*") || neg.Contains("-*"))
+            {
+                return NegativeStyle.LeftAlignedMinus;
+            }
             string active = StripLiteralsAndBrackets(neg);
             if (active.Contains("(") && active.Contains(")")) return NegativeStyle.Parentheses;
-            if (active.Contains("-*")) return NegativeStyle.LeftAlignedMinus;
             return NegativeStyle.AdjacentMinus;
         }
 
@@ -579,50 +768,50 @@ namespace OkelyOffice.Core.Excel
 
             if (string.IsNullOrWhiteSpace(format) || string.Equals(format.Trim(), "General", StringComparison.OrdinalIgnoreCase))
             {
-                string pos = "#,##0.00";
-                string neg = BuildNegativeSectionFromPositive(pos, targetStyle);
-                string posAdjusted = targetStyle == NegativeStyle.Parentheses ? pos + "_)" : pos;
-                return new FormatTransformResult { Changed = true, OutputFormat = $"{posAdjusted};{neg};\"-\"_-;@" };
+                string pos = "#,##0.00_)";
+                string neg = BuildNegativeSectionFromPositive("#,##0.00", targetStyle);
+                return new FormatTransformResult { Changed = true, OutputFormat = $"{pos};{neg};\"-\"_);@_)" };
             }
 
             var sections = SplitSections(format);
             string posSection = sections[0];
             string baseNeg = sections.Count >= 2 ? sections[1] : posSection;
 
-            // Preserve leading colour/condition tokens on negative section (e.g. [Red])
-            Match colorMatch = ColorOrConditionToken.Match(baseNeg);
+            Match colorMatch = LeadingColorToken.Match(baseNeg);
             string negPrefixTokens = colorMatch.Success ? colorMatch.Value : string.Empty;
             string negBody = baseNeg.Substring(negPrefixTokens.Length);
 
-            // Clean existing negative markers (-*, -, parentheses) from negBody
+            // Preserve leading left-aligned currency prefix outside negative markers if present ("$ " * )
+            string leftCurrencyPrefix = string.Empty;
+            Match leftCurrMatch = Regex.Match(negBody, @"^(""[^""]+\s*""\s*\*\s*)");
+            if (leftCurrMatch.Success && !leftCurrMatch.Value.StartsWith("\"-", StringComparison.Ordinal))
+            {
+                leftCurrencyPrefix = leftCurrMatch.Groups[1].Value;
+                negBody = negBody.Substring(leftCurrencyPrefix.Length);
+            }
+
             negBody = StripNegativeMarkers(negBody);
 
-            // Normalize positive trailing _) alignment token
-            string cleanPos = posSection.EndsWith("_)", StringComparison.Ordinal)
-                ? posSection.Substring(0, posSection.Length - 2)
-                : posSection;
+            // Keep _) padding on positive section
+            string cleanPos = posSection.EndsWith("_)", StringComparison.Ordinal) ? posSection : posSection + "_)";
 
-            string newPos;
             string newNeg;
             switch (targetStyle)
             {
                 case NegativeStyle.Parentheses:
-                    newPos = cleanPos + "_)";
-                    newNeg = $"{negPrefixTokens}({negBody})";
+                    newNeg = $"{negPrefixTokens}{leftCurrencyPrefix}({negBody})";
                     break;
                 case NegativeStyle.AdjacentMinus:
-                    newPos = cleanPos;
-                    newNeg = $"{negPrefixTokens}-{negBody}";
+                    newNeg = $"{negPrefixTokens}{leftCurrencyPrefix}-{negBody}";
                     break;
                 case NegativeStyle.LeftAlignedMinus:
-                    newPos = cleanPos;
-                    newNeg = $"{negPrefixTokens}-* {negBody}";
+                    newNeg = $"{negPrefixTokens}{leftCurrencyPrefix}\"- \" * {negBody}";
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(targetStyle));
             }
 
-            sections[0] = newPos;
+            sections[0] = cleanPos;
             if (sections.Count >= 2)
             {
                 sections[1] = newNeg;
@@ -640,14 +829,14 @@ namespace OkelyOffice.Core.Excel
             };
         }
 
-        private static string BuildNegativeSectionFromPositive(string pos, NegativeStyle style)
+        private static string BuildNegativeSectionFromPositive(string posCore, NegativeStyle style)
         {
             switch (style)
             {
-                case NegativeStyle.Parentheses: return $"({pos})";
-                case NegativeStyle.AdjacentMinus: return $"-{pos}";
-                case NegativeStyle.LeftAlignedMinus: return $"-* {pos}";
-                default: return $"-{pos}";
+                case NegativeStyle.Parentheses: return $"({posCore})";
+                case NegativeStyle.AdjacentMinus: return $"-{posCore}";
+                case NegativeStyle.LeftAlignedMinus: return $"\"- \" * {posCore}";
+                default: return $"-{posCore}";
             }
         }
 
@@ -658,6 +847,7 @@ namespace OkelyOffice.Core.Excel
             {
                 s = s.Substring(1, s.Length - 2);
             }
+            s = Regex.Replace(s, @"^""-\s*""\s*\*\s*", string.Empty);
             s = Regex.Replace(s, @"^-\*\s*", string.Empty);
             s = Regex.Replace(s, @"^-\s*", string.Empty);
             if (s.EndsWith("_)", StringComparison.Ordinal))
@@ -678,11 +868,10 @@ namespace OkelyOffice.Core.Excel
                 return CurrencyStyle.None;
             }
             var sections = SplitSections(format);
-            Match m = CurrencyPrefixRegex.Match(sections[0]);
+            Match m = CurrencyTokenRegex.Match(sections[0]);
             if (!m.Success) return CurrencyStyle.None;
-            return m.Groups["pad"].Success && m.Groups["pad"].Length > 0
-                ? CurrencyStyle.LeftAligned
-                : CurrencyStyle.Adjacent;
+            if (m.Value.Contains("*")) return CurrencyStyle.LeftAligned;
+            return CurrencyStyle.Adjacent;
         }
 
         public static CurrencyStyle GetNextCurrencyStyle(IEnumerable<string> formats)
@@ -711,25 +900,25 @@ namespace OkelyOffice.Core.Excel
                 {
                     return new FormatTransformResult { Changed = false, OutputFormat = "General" };
                 }
-                string currTok = targetStyle == CurrencyStyle.LeftAligned ? $"{symbol}* " : symbol;
+                if (targetStyle == CurrencyStyle.LeftAligned)
+                {
+                    return new FormatTransformResult
+                    {
+                        Changed = true,
+                        OutputFormat = $"\"{symbol} \" * #,##0.00_);\"{symbol} \" * (#,##0.00);\"-\"_);@_)"
+                    };
+                }
                 return new FormatTransformResult
                 {
                     Changed = true,
-                    OutputFormat = $"{currTok}#,##0.00;({currTok}#,##0.00);\"-\"_-;@"
+                    OutputFormat = $"\"{symbol}\"#,##0.00_);(\"{symbol}\"#,##0.00);\"-\"_);@_)"
                 };
             }
 
             var sections = SplitSections(format);
-            // Detect existing symbol if any, otherwise use neutral default
-            Match existing = CurrencyPrefixRegex.Match(sections[0]);
-            if (existing.Success)
-            {
-                symbol = existing.Groups["sym"].Value;
-            }
-
             for (int i = 0; i < Math.Min(2, sections.Count); i++)
             {
-                sections[i] = RewriteSectionCurrency(sections[i], targetStyle, symbol);
+                sections[i] = RewriteSectionCurrency(sections[i], targetStyle, symbol, isNegativeSection: i == 1);
             }
 
             string result = JoinSections(sections);
@@ -740,20 +929,26 @@ namespace OkelyOffice.Core.Excel
             };
         }
 
-        private static string RewriteSectionCurrency(string section, CurrencyStyle style, string symbol)
+        private static string RewriteSectionCurrency(string section, CurrencyStyle style, string symbol, bool isNegativeSection)
         {
-            // Remove any existing currency symbol token
-            string cleaned = CurrencyPrefixRegex.Replace(section, string.Empty, 1);
+            string cleaned = CurrencyTokenRegex.Replace(section, string.Empty, 1);
             if (style == CurrencyStyle.None)
             {
                 return cleaned;
             }
 
-            string insertion = style == CurrencyStyle.LeftAligned ? $"{symbol}* " : symbol;
-            // Insert right after leading [Color], optional '(' or '-*' / '-'
-            Match lead = Regex.Match(cleaned, @"^((?:\[[^\]]+\])*(?:\(|-\*\s*|-)?)");
-            int idx = lead.Success ? lead.Length : 0;
-            return cleaned.Insert(idx, insertion);
+            if (style == CurrencyStyle.LeftAligned)
+            {
+                // Place "$ " * right after leading colour token (outside negative parentheses!)
+                Match colorMatch = LeadingColorToken.Match(cleaned);
+                int idx = colorMatch.Success ? colorMatch.Length : 0;
+                return cleaned.Insert(idx, $"\"{symbol} \" * ");
+            }
+
+            // Adjacent: place "$" right after leading colour token and optional '(' or minus prefix
+            Match lead = Regex.Match(cleaned, @"^((?:\[[^\]]+\])*(?:\(|""-\s*""\s*\*\s*|-\*\s*|-)?)");
+            int pos = lead.Success ? lead.Length : 0;
+            return cleaned.Insert(pos, $"\"{symbol}\"");
         }
 
         // -------------------------
@@ -821,7 +1016,7 @@ namespace OkelyOffice.Core.Excel
             List<string> sections;
             if (string.IsNullOrWhiteSpace(format) || string.Equals(format.Trim(), "General", StringComparison.OrdinalIgnoreCase))
             {
-                sections = new List<string> { "#,##0.00", "(#,##0.00)", "\"-\"_-", "@" };
+                sections = new List<string> { "#,##0.00_)", "(#,##0.00)", "\"-\"_)", "@_)" };
             }
             else
             {
@@ -839,22 +1034,28 @@ namespace OkelyOffice.Core.Excel
             switch (mode)
             {
                 case ZeroDisplayMode.Zero:
-                    int dp = DetectDecimalPlaces(sections[0]) ?? 0;
-                    sections[2] = dp == 0 ? "0" : "0." + new string('0', dp);
+                    int dp = DetectDecimalPlaces(sections[0]) ?? 2;
+                    string core = dp == 0 ? "#,##0" : "#,##0." + new string('0', dp);
+                    sections[2] = core + "_)";
                     break;
                 case ZeroDisplayMode.Dash:
-                    sections[2] = "\"-\"_-";
+                    sections[2] = "\"-\"_)";
                     break;
                 case ZeroDisplayMode.Nil:
-                    sections[2] = "\"nil\"";
+                    sections[2] = "\"nil\"_)";
                     break;
                 case ZeroDisplayMode.Blank:
                     sections[2] = string.Empty;
                     if (sections.Count == 3)
                     {
-                        sections.Add("@");
+                        sections.Add("@_)");
                     }
                     break;
+            }
+
+            if (sections.Count == 3)
+            {
+                sections.Add("@_)");
             }
 
             string result = JoinSections(sections);
@@ -874,11 +1075,10 @@ namespace OkelyOffice.Core.Excel
             var sections = SplitSections(format);
             if (sections.Count < 2) return DebitCreditStyle.Off;
             string pos = sections[0];
-            string neg = sections[1];
             bool posDr = pos.IndexOf("\"DR", StringComparison.OrdinalIgnoreCase) >= 0 || pos.IndexOf(" DR\"", StringComparison.OrdinalIgnoreCase) >= 0;
             bool posCr = pos.IndexOf("\"CR", StringComparison.OrdinalIgnoreCase) >= 0 || pos.IndexOf(" CR\"", StringComparison.OrdinalIgnoreCase) >= 0;
             if (!posDr && !posCr) return DebitCreditStyle.Off;
-            bool leftAligned = pos.Contains("\"* ") || pos.Contains("DR\"*") || pos.Contains("CR\"*");
+            bool leftAligned = pos.Contains("\" *") || pos.Contains("\"*");
             if (posDr) return leftAligned ? DebitCreditStyle.LeftAlignedDrCr : DebitCreditStyle.AdjacentDrCr;
             return leftAligned ? DebitCreditStyle.LeftAlignedCrDr : DebitCreditStyle.AdjacentCrDr;
         }
@@ -904,38 +1104,39 @@ namespace OkelyOffice.Core.Excel
             }
 
             var sections = string.IsNullOrWhiteSpace(format) || string.Equals(format.Trim(), "General", StringComparison.OrdinalIgnoreCase)
-                ? new List<string> { "#,##0.00", "(#,##0.00)", "\"-\"_-", "@" }
+                ? new List<string> { "#,##0.00_)", "(#,##0.00)", "\"-\"_)", "@_)" }
                 : SplitSections(format);
 
-            string cleanPos = StripDrCrAndArrows(sections[0]);
-            string cleanNeg = sections.Count >= 2 ? StripNegativeMarkers(StripDrCrAndArrows(sections[1])) : cleanPos;
-            string zeroSec = sections.Count >= 3 ? sections[2] : "\"-\"_-";
-            string textSec = sections.Count >= 4 ? sections[3] : "@";
+            string posCore = StripDrCrAndArrows(sections[0]);
+            if (!posCore.EndsWith("_)", StringComparison.Ordinal)) posCore += "_)";
+            string negInner = sections.Count >= 2 ? StripNegativeMarkers(StripDrCrAndArrows(sections[1])) : posCore.Substring(0, posCore.Length - 2);
+            string zeroSec = sections.Count >= 3 ? sections[2] : "\"-\"_)";
+            string textSec = sections.Count >= 4 ? sections[3] : "@_)";
 
             string newPos;
             string newNeg;
             switch (target)
             {
                 case DebitCreditStyle.AdjacentDrCr:
-                    newPos = $"{cleanPos}\" DR\"";
-                    newNeg = $"{cleanNeg}\" CR\"";
+                    newPos = $"\"DR \" {posCore}";
+                    newNeg = $"\"CR \" ({negInner})";
                     break;
                 case DebitCreditStyle.AdjacentCrDr:
-                    newPos = $"{cleanPos}\" CR\"";
-                    newNeg = $"{cleanNeg}\" DR\"";
+                    newPos = $"\"CR \" {posCore}";
+                    newNeg = $"\"DR \" ({negInner})";
                     break;
                 case DebitCreditStyle.LeftAlignedDrCr:
-                    newPos = $"\"DR\"* {cleanPos}";
-                    newNeg = $"\"CR\"* {cleanNeg}";
+                    newPos = $"\"DR \" * {posCore}";
+                    newNeg = $"\"CR \" * ({negInner})";
                     break;
                 case DebitCreditStyle.LeftAlignedCrDr:
-                    newPos = $"\"CR\"* {cleanPos}";
-                    newNeg = $"\"DR\"* {cleanNeg}";
+                    newPos = $"\"CR \" * {posCore}";
+                    newNeg = $"\"DR \" * ({negInner})";
                     break;
                 case DebitCreditStyle.Off:
                 default:
-                    newPos = cleanPos;
-                    newNeg = $"({cleanNeg})";
+                    newPos = posCore;
+                    newNeg = $"({negInner})";
                     break;
             }
 
@@ -952,10 +1153,10 @@ namespace OkelyOffice.Core.Excel
             var sections = SplitSections(format);
             if (sections.Count < 2) return MovementArrowStyle.Off;
             string pos = sections[0];
-            bool posUp = pos.Contains("▲");
-            bool posDown = pos.Contains("▼");
+            bool posUp = pos.Contains("↑") || pos.Contains("▲");
+            bool posDown = pos.Contains("↓") || pos.Contains("▼");
             if (!posUp && !posDown) return MovementArrowStyle.Off;
-            bool leftAligned = pos.Contains("▲\"*") || pos.Contains("▼\"*");
+            bool leftAligned = pos.Contains("\" *") || pos.Contains("\"*");
             if (posUp) return leftAligned ? MovementArrowStyle.LeftAlignedUpDown : MovementArrowStyle.AdjacentUpDown;
             return leftAligned ? MovementArrowStyle.LeftAlignedDownUp : MovementArrowStyle.AdjacentDownUp;
         }
@@ -981,38 +1182,39 @@ namespace OkelyOffice.Core.Excel
             }
 
             var sections = string.IsNullOrWhiteSpace(format) || string.Equals(format.Trim(), "General", StringComparison.OrdinalIgnoreCase)
-                ? new List<string> { "#,##0.00", "(#,##0.00)", "\"-\"_-", "@" }
+                ? new List<string> { "#,##0.00_)", "(#,##0.00)", "\"-\"_)", "@_)" }
                 : SplitSections(format);
 
-            string cleanPos = StripDrCrAndArrows(sections[0]);
-            string cleanNeg = sections.Count >= 2 ? StripNegativeMarkers(StripDrCrAndArrows(sections[1])) : cleanPos;
-            string zeroSec = sections.Count >= 3 ? sections[2] : "\"-\"_-";
-            string textSec = sections.Count >= 4 ? sections[3] : "@";
+            string posCore = StripDrCrAndArrows(sections[0]);
+            if (!posCore.EndsWith("_)", StringComparison.Ordinal)) posCore += "_)";
+            string negInner = sections.Count >= 2 ? StripNegativeMarkers(StripDrCrAndArrows(sections[1])) : posCore.Substring(0, posCore.Length - 2);
+            string zeroSec = sections.Count >= 3 ? sections[2] : "\"-\"_)";
+            string textSec = sections.Count >= 4 ? sections[3] : "@_)";
 
             string newPos;
             string newNeg;
             switch (target)
             {
                 case MovementArrowStyle.AdjacentUpDown:
-                    newPos = $"\"▲\"{cleanPos}";
-                    newNeg = $"\"▼\"{cleanNeg}";
+                    newPos = $"\"↑ \" {posCore}";
+                    newNeg = $"\"↓ \" ({negInner})";
                     break;
                 case MovementArrowStyle.LeftAlignedUpDown:
-                    newPos = $"\"▲\"* {cleanPos}";
-                    newNeg = $"\"▼\"* {cleanNeg}";
+                    newPos = $"\"↑ \" * {posCore}";
+                    newNeg = $"\"↓ \" * ({negInner})";
                     break;
                 case MovementArrowStyle.AdjacentDownUp:
-                    newPos = $"\"▼\"{cleanPos}";
-                    newNeg = $"\"▲\"{cleanNeg}";
+                    newPos = $"\"↓ \" {posCore}";
+                    newNeg = $"\"↑ \" ({negInner})";
                     break;
                 case MovementArrowStyle.LeftAlignedDownUp:
-                    newPos = $"\"▼\"* {cleanPos}";
-                    newNeg = $"\"▲\"* {cleanNeg}";
+                    newPos = $"\"↓ \" * {posCore}";
+                    newNeg = $"\"↑ \" * ({negInner})";
                     break;
                 case MovementArrowStyle.Off:
                 default:
-                    newPos = cleanPos;
-                    newNeg = $"({cleanNeg})";
+                    newPos = posCore;
+                    newNeg = $"({negInner})";
                     break;
             }
 
@@ -1024,40 +1226,114 @@ namespace OkelyOffice.Core.Excel
             };
         }
 
+        // -------------------------
+        // BASIS POINTS (Display + Bidirectional Formula Conversion)
+        // -------------------------
+
+        public static bool IsBasisPointsFormat(string format)
+        {
+            if (string.IsNullOrWhiteSpace(format)) return false;
+            var sections = SplitSections(format);
+            return sections[0].IndexOf("bps", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
         public static FormatTransformResult ApplyBasisPointsDisplaySuffix(string format)
         {
             if (!IsSafeNumericFormat(format, out string skipReason))
             {
                 return new FormatTransformResult { Skipped = true, OutputFormat = format, Reason = skipReason };
             }
-            int dp = DetectDecimalPlaces(format) ?? 0;
+            int dp = DetectDecimalPlaces(format) ?? 2;
             string core = dp == 0 ? "#,##0" : "#,##0." + new string('0', dp);
             return new FormatTransformResult
             {
                 Changed = true,
-                OutputFormat = $"{core}\" bps\";({core}\" bps\");\"-\"_-;@"
+                OutputFormat = $"{core}\" bps\"_);({core}\" bps\");\"-\"_);@_)"
             };
         }
 
+        public static FormatTransformResult RemoveBasisPointsDisplaySuffix(string format)
+        {
+            if (!IsSafeNumericFormat(format, out string skipReason))
+            {
+                return new FormatTransformResult { Skipped = true, OutputFormat = format, Reason = skipReason };
+            }
+            int dp = DetectDecimalPlaces(format) ?? 2;
+            string core = dp == 0 ? "0%" : "0." + new string('0', dp) + "%";
+            return new FormatTransformResult
+            {
+                Changed = true,
+                OutputFormat = $"{core}_);({core});\"-\"_);@_)"
+            };
+        }
+
+        private static readonly Regex WrappedMulBpsRegex = new Regex(
+            @"^=\((?<inner>.+)\)\s*\*\s*(?:_BasisPoint|10000)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex WrappedDivBpsRegex = new Regex(
+            @"^=\((?<inner>.+)\)\s*/\s*(?:_BasisPoint|10000)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
         public static string ConvertFormulaToBasisPoints(string formula, bool useBasisPointConstant)
+        {
+            return ConvertFormulaToBasisPoints(formula, useBasisPointConstant, out _);
+        }
+
+        public static string ConvertFormulaToBasisPoints(string formula, bool useBasisPointConstant, out bool alreadyWrapped)
         {
             if (string.IsNullOrWhiteSpace(formula) || !formula.StartsWith("=", StringComparison.Ordinal))
             {
                 throw new ArgumentException("Formula must begin with '='.", nameof(formula));
             }
-            string expr = formula.Substring(1).Trim();
+            string trimmed = formula.Trim();
+            if (WrappedMulBpsRegex.IsMatch(trimmed))
+            {
+                alreadyWrapped = true;
+                return trimmed;
+            }
+            alreadyWrapped = false;
+            Match inv = WrappedDivBpsRegex.Match(trimmed);
+            if (inv.Success)
+            {
+                return "=" + inv.Groups["inner"].Value.Trim();
+            }
+            string expr = trimmed.Substring(1).Trim();
             string factor = useBasisPointConstant ? "_BasisPoint" : "10000";
             return $"=({expr})*{factor}";
+        }
+
+        public static string ConvertFormulaFromBasisPoints(string formula, bool useBasisPointConstant, out bool alreadyWrapped)
+        {
+            if (string.IsNullOrWhiteSpace(formula) || !formula.StartsWith("=", StringComparison.Ordinal))
+            {
+                throw new ArgumentException("Formula must begin with '='.", nameof(formula));
+            }
+            string trimmed = formula.Trim();
+            if (WrappedDivBpsRegex.IsMatch(trimmed))
+            {
+                alreadyWrapped = true;
+                return trimmed;
+            }
+            alreadyWrapped = false;
+            Match inv = WrappedMulBpsRegex.Match(trimmed);
+            if (inv.Success)
+            {
+                return "=" + inv.Groups["inner"].Value.Trim();
+            }
+            string expr = trimmed.Substring(1).Trim();
+            string factor = useBasisPointConstant ? "_BasisPoint" : "10000";
+            return $"=({expr})/{factor}";
         }
 
         private static string StripDrCrAndArrows(string section)
         {
             string s = section;
-            s = Regex.Replace(s, @"""(?:DR|CR)\s*""\*\s*", string.Empty, RegexOptions.IgnoreCase);
+            s = Regex.Replace(s, @"""(?:DR|CR)\s*""\s*\*\s*", string.Empty, RegexOptions.IgnoreCase);
             s = Regex.Replace(s, @"""\s*(?:DR|CR)""", string.Empty, RegexOptions.IgnoreCase);
-            s = Regex.Replace(s, @"""(?:DR|CR)\s*""", string.Empty, RegexOptions.IgnoreCase);
-            s = Regex.Replace(s, @"""[▲▼]""\*\s*", string.Empty);
-            s = Regex.Replace(s, @"""[▲▼]""", string.Empty);
+            s = Regex.Replace(s, @"""(?:DR|CR)\s*""\s*", string.Empty, RegexOptions.IgnoreCase);
+            s = Regex.Replace(s, @"""[↑↓▲▼]\s*""\s*\*\s*", string.Empty);
+            s = Regex.Replace(s, @"""[↑↓▲▼]\s*""\s*", string.Empty);
             return s.Trim();
         }
     }

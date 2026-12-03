@@ -10,10 +10,16 @@ namespace OkelyOffice.Excel
 {
     /// <summary>
     /// Implements Excel Lambda Library commands: Add Names (29-name picker with dependency enforcement and rollback),
-    /// Tax Review (separate sheet + Okely_Tax_Analysis_SearchTerms), Show Names, Remove Names, Remove "Okely", and Embed Names.
+    /// Tax Review (Okely_Tax_Analysis sheet + tbl_Okely_Tax_Analysis_SearchTerms at B4 + Okely_Tax_Analysis_SearchTerms),
+    /// Show Names (8-column workbook/sheet usage audit capped at 200 locations),
+    /// Remove Names (approved 29-name workbook scope, unselected by default, multi-surface check &amp; rollback),
+    /// Remove "Okely" (native Excel name renaming with reverse-order rollback),
+    /// and Embed Names (20-pass / 8,192-char / Formula2-verified inliner).
     /// </summary>
     internal sealed class ExcelLambdaCommands
     {
+        private const int MaxUsageLocationsPerName = 200;
+
         private readonly ExcelController _ctrl;
 
         public ExcelLambdaCommands(ExcelController ctrl)
@@ -77,41 +83,40 @@ namespace OkelyOffice.Excel
             Dictionary<string, Tuple<string, string, bool>> previousSnapshots)
         {
             var appliedNames = new List<string>();
-                string failedName = null;
-                try
+            string failedName = null;
+            try
+            {
+                foreach (DefinedNameSpec spec in ordered)
                 {
-                    foreach (DefinedNameSpec spec in ordered)
+                    failedName = spec.Name;
+                    if (previousSnapshots.ContainsKey(spec.Name))
                     {
-                        failedName = spec.Name;
-                        if (previousSnapshots.ContainsKey(spec.Name))
+                        try { wb.Names.Item(spec.Name).Delete(); } catch { }
+                    }
+                    dynamic added = wb.Names.Add(spec.Name, spec.Formula);
+                    try { added.Comment = spec.Description; } catch { }
+                    appliedNames.Add(spec.Name);
+                }
+            }
+            catch (Exception ex)
+            {
+                foreach (string nm in appliedNames)
+                {
+                    try { wb.Names.Item(nm).Delete(); } catch { }
+                    if (previousSnapshots.TryGetValue(nm, out var prev))
+                    {
+                        try
                         {
-                            try { wb.Names.Item(spec.Name).Delete(); } catch { }
+                            dynamic restored = wb.Names.Add(nm, prev.Item1);
+                            restored.Comment = prev.Item2;
+                            restored.Visible = prev.Item3;
                         }
-                        dynamic added = wb.Names.Add(spec.Name, spec.Formula);
-                        try { added.Comment = spec.Description; } catch { }
-                        appliedNames.Add(spec.Name);
+                        catch { }
                     }
                 }
-                catch (Exception ex)
-                {
-                    // Roll back all names touched in this batch
-                    foreach (string nm in appliedNames)
-                    {
-                        try { wb.Names.Item(nm).Delete(); } catch { }
-                        if (previousSnapshots.TryGetValue(nm, out var prev))
-                        {
-                            try
-                            {
-                                dynamic restored = wb.Names.Add(nm, prev.Item1);
-                                restored.Comment = prev.Item2;
-                                restored.Visible = prev.Item3;
-                            }
-                            catch { }
-                        }
-                    }
-                    UiPrompts.ShowError("Okely Office - Add Names Failed (Rolled Back)",
-                        $"Installation failed on '{failedName}' and all changes were rolled back: {ex.Message}");
-                }
+                UiPrompts.ShowError("Okely Office - Add Names Failed (Rolled Back)",
+                    $"Installation failed on '{failedName}' and all changes were rolled back: {ex.Message}");
+            }
         }
 
         public void RunTaxReview()
@@ -129,7 +134,14 @@ namespace OkelyOffice.Excel
         private static void InstallTaxReviewCore(dynamic wb, bool interactive)
         {
             const string sheetName = "Okely_Tax_Analysis";
-            string[] expectedHeaders = { "Category", "Search Root / Phrase", "Regex Pattern", "Reason for Flagging" };
+            const string tableName = "tbl_Okely_Tax_Analysis_SearchTerms";
+            string[] expectedHeaders =
+            {
+                "Category",
+                "Search Root / Phrase",
+                "Recommended REGEX Pattern",
+                "Why It Flags"
+            };
 
             dynamic targetSheet = null;
             foreach (dynamic ws in wb.Worksheets)
@@ -143,74 +155,73 @@ namespace OkelyOffice.Excel
 
             dynamic previousActiveSheet = null;
             try { previousActiveSheet = wb.ActiveSheet; } catch { }
+
             if (targetSheet != null)
             {
-                // Verify schema compatibility; stop cleanly on collision to preserve user sheet!
-                bool schemaMatches = true;
-                for (int c = 1; c <= expectedHeaders.Length; c++)
-                {
-                    string actual = (Convert.ToString(targetSheet.Cells[1, c].Value2) ?? string.Empty).Trim();
-                    if (!string.Equals(actual, expectedHeaders[c - 1], StringComparison.OrdinalIgnoreCase))
-                    {
-                        schemaMatches = false;
-                        break;
-                    }
-                }
-                if (!schemaMatches)
-                {
-                    if (interactive)
-                    {
-                        UiPrompts.ShowError("Okely Office - Tax Review Schema Collision",
-                            $"Sheet '{sheetName}' already exists with unexpected column headers. Expected: {string.Join(", ", expectedHeaders)}. Installation stopped to preserve existing content.");
-                    }
-                    return;
-                }
-
-                // Append any missing default catalogue terms while preserving user edits and custom rows
+                // Locate existing tbl_Okely_Tax_Analysis_SearchTerms and validate its 4-column schema.
+                // Retain existing rows, order, and edited patterns without auto-appending deleted rows!
+                dynamic existingTable = null;
                 try
                 {
-                    dynamic existingTable = null;
                     foreach (dynamic lo in targetSheet.ListObjects)
                     {
-                        if (string.Equals(Convert.ToString(lo.Name), "Okely_Tax_Analysis_Rules", StringComparison.OrdinalIgnoreCase))
+                        if (string.Equals(Convert.ToString(lo.Name), tableName, StringComparison.OrdinalIgnoreCase))
                         {
                             existingTable = lo;
                             break;
                         }
                     }
-                    if (existingTable != null)
-                    {
-                        var presentRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                        if (existingTable.DataBodyRange != null)
-                        {
-                            foreach (dynamic cell in existingTable.ListColumns[2].DataBodyRange.Cells)
-                            {
-                                string v = (Convert.ToString(cell.Value2) ?? string.Empty).Trim();
-                                if (v.Length > 0) presentRoots.Add(v);
-                            }
-                        }
-                        foreach (TaxReviewRuleRow rule in TaxReviewCatalog.DefaultRows)
-                        {
-                            if (presentRoots.Contains(rule.SearchRoot)) continue;
-                            dynamic newRow = existingTable.ListRows.Add();
-                            newRow.Range.Cells[1, 1].Value2 = rule.Category;
-                            newRow.Range.Cells[1, 2].Value2 = rule.SearchRoot;
-                            newRow.Range.Cells[1, 3].Value2 = rule.RegexPattern;
-                            newRow.Range.Cells[1, 4].Value2 = rule.Reason;
-                            presentRoots.Add(rule.SearchRoot);
-                        }
-                    }
                 }
                 catch { }
+
+                bool schemaValid = false;
+                if (existingTable != null)
+                {
+                    try
+                    {
+                        int colCount = Convert.ToInt32(existingTable.ListColumns.Count);
+                        if (colCount >= expectedHeaders.Length)
+                        {
+                            schemaValid = true;
+                            for (int c = 1; c <= expectedHeaders.Length; c++)
+                            {
+                                string actual = (Convert.ToString(existingTable.ListColumns[c].Name) ?? string.Empty).Trim();
+                                if (!string.Equals(actual, expectedHeaders[c - 1], StringComparison.OrdinalIgnoreCase))
+                                {
+                                    schemaValid = false;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    catch { schemaValid = false; }
+                }
+
+                if (!schemaValid)
+                {
+                    if (interactive)
+                    {
+                        UiPrompts.ShowError("Okely Office - Tax Review Schema Collision",
+                            $"Sheet '{sheetName}' already exists without a valid '{tableName}' table ({string.Join(", ", expectedHeaders)}). " +
+                            "Installation stopped for separate migration review so existing content is preserved.");
+                    }
+                    return;
+                }
             }
             else
             {
                 targetSheet = wb.Worksheets.Add(Type.Missing, wb.Worksheets[wb.Worksheets.Count]);
                 targetSheet.Name = sheetName;
-                for (int c = 1; c <= expectedHeaders.Length; c++)
+
+                // Bold 14-point generated title at B2, row 3 blank, table header at B4:E4
+                targetSheet.Range["B2"].Value2 = "Okely Tax Review — Search Terms";
+                targetSheet.Range["B2"].Font.Bold = true;
+                targetSheet.Range["B2"].Font.Size = 14;
+
+                for (int c = 0; c < expectedHeaders.Length; c++)
                 {
-                    targetSheet.Cells[1, c].Value2 = expectedHeaders[c - 1];
-                    targetSheet.Cells[1, c].Font.Bold = true;
+                    targetSheet.Cells[4, 2 + c].Value2 = expectedHeaders[c];
+                    targetSheet.Cells[4, 2 + c].Font.Bold = true;
                 }
 
                 var rows = TaxReviewCatalog.DefaultRows;
@@ -222,15 +233,15 @@ namespace OkelyOffice.Excel
                     grid[i, 2] = rows[i].RegexPattern;
                     grid[i, 3] = rows[i].Reason;
                 }
-                int lastRow = rows.Count + 1;
-                targetSheet.Range[$"A2:D{lastRow}"].Value2 = grid;
+                int lastRow = 4 + rows.Count;
+                targetSheet.Range[$"B5:E{lastRow}"].Value2 = grid;
 
                 try
                 {
-                    dynamic tblRange = targetSheet.Range[$"A1:D{lastRow}"];
+                    dynamic tblRange = targetSheet.Range[$"B4:E{lastRow}"];
                     dynamic lo = targetSheet.ListObjects.Add(1, tblRange, Type.Missing, 1); // xlSrcRange=1, xlYes=1
-                    lo.Name = "Okely_Tax_Analysis_Rules";
-                    targetSheet.Columns["A:D"].AutoFit();
+                    lo.Name = tableName;
+                    targetSheet.Columns["B:E"].AutoFit();
                 }
                 catch { }
             }
@@ -245,7 +256,7 @@ namespace OkelyOffice.Excel
             if (interactive)
             {
                 UiPrompts.ShowInfo("Okely Office - Tax Review",
-                    $"Tax Review sheet '{sheetName}' and function '{DefinedNameCatalog.TaxReviewFunction.Name}' are ready. Outputs serve as review flags for user judgement.");
+                    $"Tax Review sheet '{sheetName}' (table '{tableName}') and function '{DefinedNameCatalog.TaxReviewFunction.Name}' are ready. Outputs serve as review flags for user judgement.");
             }
         }
 
@@ -271,62 +282,61 @@ namespace OkelyOffice.Excel
                 reportWs.Name = reportSheetName;
             }
 
-            reportWs.Cells[1, 1].Value2 = "Name";
-            reportWs.Cells[1, 2].Value2 = "Scope";
-            reportWs.Cells[1, 3].Value2 = "Visible";
-            reportWs.Cells[1, 4].Value2 = "Status";
-            reportWs.Cells[1, 5].Value2 = "Definition";
-            reportWs.Cells[1, 6].Value2 = "Comment";
-            reportWs.Range["A1:F1"].Font.Bold = true;
+            // Exact 8 columns: Name, Value, Refers To, Scope, Comment, Installation Status, Usage Status, Used By
+            string[] headers =
+            {
+                "Name", "Value", "Refers To", "Scope", "Comment",
+                "Installation Status", "Usage Status", "Used By"
+            };
+            for (int c = 0; c < headers.Length; c++)
+            {
+                reportWs.Cells[1, c + 1].Value2 = headers[c];
+            }
+            reportWs.Range["A1:H1"].Font.Bold = true;
+
+            var catalogByName = DefinedNameCatalog.AllIncludingTaxReview
+                .ToDictionary(s => s.Name, s => s, StringComparer.OrdinalIgnoreCase);
+            List<Tuple<string, string>> surfaceFormulas = CollectAllWorkbookSurfaceFormulas((object)wb);
+            var allNameRefers = SnapshotAllNamesWithScope((object)wb);
 
             int row = 2;
-            foreach (dynamic nm in wb.Names)
+            foreach (var entry in allNameRefers)
             {
-                string name = Convert.ToString(nm.Name) ?? "(unnamed)";
-                string scope = "Workbook";
-                try
+                string rawName = entry.Name;
+                int bang = rawName.LastIndexOf('!');
+                string lookupIdent = bang >= 0 ? rawName.Substring(bang + 1) : rawName;
+                string displayRefers = FormulaTransformer.StripXlfnPrefixesForDisplay(entry.RefersTo);
+
+                string installStatus = catalogByName.ContainsKey(lookupIdent)
+                    ? (entry.IsWorkbookScope ? "Installed (Okely library)" : "Sheet-local (Okely name)")
+                    : "Custom / Workbook";
+                if (entry.RefersTo.IndexOf("#REF!", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    entry.RefersTo.IndexOf("#NAME?", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
-                    dynamic parent = nm.Parent;
-                    if (!string.Equals(Convert.ToString(parent.Name), Convert.ToString(wb.Name), StringComparison.OrdinalIgnoreCase))
-                    {
-                        scope = "Sheet: " + Convert.ToString(parent.Name);
-                    }
+                    installStatus = "Invalid / Broken reference";
                 }
-                catch { }
 
-                bool visible = true;
-                try { visible = Convert.ToBoolean(nm.Visible); } catch { }
-
-                string refers = string.Empty;
-                try { refers = Convert.ToString(nm.RefersTo) ?? string.Empty; } catch { refers = "(unreadable)"; }
-
-                string comment = string.Empty;
-                try { comment = Convert.ToString(nm.Comment) ?? string.Empty; } catch { }
-
-                string status = "Valid";
-                if (refers.IndexOf("#REF!", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    refers.IndexOf("#NAME?", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    status = "Invalid / Broken reference";
-                }
-                else if (!visible)
-                {
-                    status = "Hidden";
-                }
+                var usedBy = FindUsageLocations(lookupIdent, rawName, surfaceFormulas, allNameRefers, MaxUsageLocationsPerName);
+                string usageStatus = usedBy.Count > 0 ? $"In use ({usedBy.Count}{(usedBy.Count >= MaxUsageLocationsPerName ? "+" : "")})" : "Unused (inspected surfaces)";
+                string usedByText = usedBy.Count > 0 ? string.Join("; ", usedBy) : string.Empty;
 
                 reportWs.Cells[row, 1].NumberFormat = "@";
-                reportWs.Cells[row, 1].Value2 = name;
-                reportWs.Cells[row, 2].Value2 = scope;
-                reportWs.Cells[row, 3].Value2 = visible ? "Visible" : "Hidden";
-                reportWs.Cells[row, 4].Value2 = status;
+                reportWs.Cells[row, 1].Value2 = rawName;
+                reportWs.Cells[row, 2].NumberFormat = "@";
+                reportWs.Cells[row, 2].Value2 = entry.ValuePreview;
+                reportWs.Cells[row, 3].NumberFormat = "@";
+                reportWs.Cells[row, 3].Value2 = displayRefers;
+                reportWs.Cells[row, 4].Value2 = entry.Scope;
                 reportWs.Cells[row, 5].NumberFormat = "@";
-                reportWs.Cells[row, 5].Value2 = FormulaTransformer.StripXlfnPrefixesForDisplay(refers);
-                reportWs.Cells[row, 6].NumberFormat = "@";
-                reportWs.Cells[row, 6].Value2 = comment;
+                reportWs.Cells[row, 5].Value2 = entry.Comment;
+                reportWs.Cells[row, 6].Value2 = installStatus;
+                reportWs.Cells[row, 7].Value2 = usageStatus;
+                reportWs.Cells[row, 8].NumberFormat = "@";
+                reportWs.Cells[row, 8].Value2 = usedByText;
                 row++;
             }
 
-            try { reportWs.Columns["A:F"].AutoFit(); } catch { }
+            try { reportWs.Columns["A:H"].AutoFit(); } catch { }
             reportWs.Activate();
         }
 
@@ -335,61 +345,83 @@ namespace OkelyOffice.Excel
             dynamic wb = GetActiveWorkbookOrWarn();
             if (wb == null) return;
 
-            var catalogSet = new HashSet<string>(
-                DefinedNameCatalog.AllIncludingTaxReview.Select(s => s.Name),
+            // Offer only existing workbook-level names from the approved 29-name catalogue
+            var approved29 = new HashSet<string>(
+                DefinedNameCatalog.PickerNames.Select(s => s.Name),
                 StringComparer.OrdinalIgnoreCase);
 
-            Dictionary<string, Tuple<string, string, bool>> existingMap = SnapshotExistingWorkbookNames((object)wb);
-            var installedLibNames = new List<string>();
-            foreach (string nm in existingMap.Keys)
-            {
-                if (catalogSet.Contains(nm)) installedLibNames.Add(nm);
-            }
+            var allNames = SnapshotAllNamesWithScope((object)wb);
+            var installedWorkbookNames = allNames
+                .Where(e => e.IsWorkbookScope && approved29.Contains(e.Name))
+                .ToList();
 
-            if (installedLibNames.Count == 0)
+            if (installedWorkbookNames.Count == 0)
             {
-                UiPrompts.ShowInfo("Okely Office - Remove Names", "No Okely library names are installed in the active workbook.");
+                UiPrompts.ShowInfo("Okely Office - Remove Names", "No approved Okely library workbook names are installed.");
                 return;
             }
 
-            List<string> allFormulas = CollectAllWorkbookFormulas((object)wb);
-            var inUse = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var inUse = ComputeInUseWorkbookNames((object)wb, installedWorkbookNames.Select(e => e.Name));
+            var removable = installedWorkbookNames
+                .Select(e => e.Name)
+                .Where(n => !inUse.Contains(n))
+                .OrderBy(n => n)
+                .ToList();
 
-            foreach (string libName in installedLibNames)
-            {
-                bool usedInSheet = allFormulas.Any(f => FormulaTransformer.FormulaReferencesIdentifier(f, libName));
-                bool usedInOtherName = existingMap.Any(kv =>
-                    !string.Equals(kv.Key, libName, StringComparison.OrdinalIgnoreCase) &&
-                    FormulaTransformer.FormulaReferencesIdentifier(kv.Value.Item1, libName));
-                if (usedInSheet || usedInOtherName)
-                {
-                    inUse.Add(libName);
-                }
-            }
-
-            var removable = installedLibNames.Where(n => !inUse.Contains(n)).OrderBy(n => n).ToList();
             if (removable.Count == 0)
             {
                 UiPrompts.ShowInfo("Okely Office - Remove Names",
-                    $"All {installedLibNames.Count} installed Okely library name(s) are currently in use and were kept.");
+                    $"All {installedWorkbookNames.Count} installed Okely library name(s) are referenced on inspected surfaces and were kept.");
                 return;
             }
 
-            string desc = $"Select unused Okely library names to remove ({inUse.Count} in-use name(s) kept automatically):";
-            var selectedToRemove = UiPrompts.PromptSimpleMultiSelect("Okely Office - Remove Unused Library Names", desc, removable, preselectAll: true);
+            string desc = $"Select unused Okely library names to remove ({inUse.Count} in-use name(s) protected).\n" +
+                          "Note: Power Query text, VBA strings, external workbooks, and typed notes are not scanned.";
+            // Select NONE by default!
+            var selectedToRemove = UiPrompts.PromptSimpleMultiSelect("Okely Office - Remove Unused Library Names", desc, removable, preselectAll: false);
             if (selectedToRemove == null || selectedToRemove.Count == 0) return;
 
-            int removed = 0;
-            foreach (string nm in selectedToRemove)
+            // Refresh usage checks immediately before deletion
+            var refreshedInUse = ComputeInUseWorkbookNames((object)wb, selectedToRemove);
+            var safeToDelete = selectedToRemove.Where(n => !refreshedInUse.Contains(n)).ToList();
+            if (safeToDelete.Count == 0)
             {
-                try
+                UiPrompts.ShowWarning("Okely Office - Remove Names", "All selected names are currently referenced; nothing was removed.");
+                return;
+            }
+
+            // Journal definitions for rollback before deleting
+            var snapshots = SnapshotExistingWorkbookNames((object)wb);
+            var deleted = new List<string>();
+            try
+            {
+                foreach (string nm in safeToDelete)
                 {
                     wb.Names.Item(nm).Delete();
-                    removed++;
+                    deleted.Add(nm);
                 }
-                catch { }
+                UiPrompts.ShowInfo("Okely Office - Remove Names",
+                    $"Removed {deleted.Count} unused library name(s). Kept {inUse.Count + (selectedToRemove.Count - safeToDelete.Count)} in-use name(s).");
             }
-            UiPrompts.ShowInfo("Okely Office - Remove Names", $"Removed {removed} unused library name(s). Kept {inUse.Count} in-use name(s).");
+            catch (Exception ex)
+            {
+                // Roll back deleted names in reverse order
+                for (int i = deleted.Count - 1; i >= 0; i--)
+                {
+                    string nm = deleted[i];
+                    if (snapshots.TryGetValue(nm, out var prev))
+                    {
+                        try
+                        {
+                            dynamic restored = wb.Names.Add(nm, prev.Item1);
+                            restored.Comment = prev.Item2;
+                            restored.Visible = prev.Item3;
+                        }
+                        catch { }
+                    }
+                }
+                UiPrompts.ShowError("Okely Office - Remove Names Rolled Back", "Deletion failed and removed names were restored: " + ex.Message);
+            }
         }
 
         public void RunRemoveOkely()
@@ -397,30 +429,27 @@ namespace OkelyOffice.Excel
             dynamic wb = GetActiveWorkbookOrWarn();
             if (wb == null) return;
 
-            Dictionary<string, Tuple<string, string, bool>> existingMap = SnapshotExistingWorkbookNames((object)wb);
-            var catalogSet = new HashSet<string>(
-                DefinedNameCatalog.AllIncludingTaxReview.Select(s => s.Name),
-                StringComparer.OrdinalIgnoreCase);
-
-            var okelyNames = existingMap.Keys
-                .Where(n => catalogSet.Contains(n) && n.StartsWith("Okely_", StringComparison.OrdinalIgnoreCase))
+            var allNames = SnapshotAllNamesWithScope((object)wb);
+            var okelyNames = allNames
+                .Where(e => e.IsWorkbookScope && e.Name.StartsWith("Okely_", StringComparison.OrdinalIgnoreCase))
+                .Select(e => e.Name)
                 .OrderBy(n => n)
                 .ToList();
 
             if (okelyNames.Count == 0)
             {
-                UiPrompts.ShowInfo("Okely Office - Remove \"Okely\"", "No installed Okely_ prefixed library names were found.");
+                UiPrompts.ShowInfo("Okely Office - Remove \"Okely\"", "No workbook-scoped Okely_ prefixed names were found.");
                 return;
             }
 
             List<string> chosen = UiPrompts.PromptSimpleMultiSelect(
                 "Okely Office - Remove \"Okely\" Prefix",
-                "Select installed library names whose leading 'Okely_' prefix should be removed:",
+                "Select workbook-scoped names whose leading 'Okely_' prefix should be removed:",
                 okelyNames,
-                preselectAll: true);
+                preselectAll: false);
             if (chosen == null || chosen.Count == 0) return;
 
-            List<RenameProposal> proposals = FormulaTransformer.ProposeStripOkelyPrefix(chosen, existingMap.Keys);
+            List<RenameProposal> proposals = FormulaTransformer.ProposeStripOkelyPrefix(chosen, allNames.Select(e => e.Name));
             var blocked = proposals.Where(p => p.HasCollision).ToList();
             if (blocked.Count > 0)
             {
@@ -432,70 +461,36 @@ namespace OkelyOffice.Excel
 
             string preview = string.Join(Environment.NewLine, proposals.Select(p => $"  {p.OldName}  -->  {p.ProposedName}"));
             if (!UiPrompts.ShowPreviewConfirm("Okely Office - Confirm Prefix Removal",
-                $"Rename {proposals.Count} workbook name(s) and update workbook formulas?", preview))
+                $"Rename {proposals.Count} workbook name(s) using Excel's native name-renaming operation?\n" +
+                "Note: Power Query text, VBA strings, and external workbook references require separate review.", preview))
             {
                 return;
             }
 
-            // Execute atomically with rollback if any rename fails
-            var renamedSoFar = new List<RenameProposal>();
-            var formulaBackups = new List<Tuple<object, string>>();
+            // Rename via Excel's native nm.Name assignment (updates normal workbook references without touching string literals)
+            // and roll back partial renames in reverse order on failure.
+            var completedRenames = new List<RenameProposal>();
             try
             {
-                // 1. Add new names with updated internal references
                 foreach (var p in proposals)
                 {
-                    var prev = existingMap[p.OldName];
-                    string updatedRefers = prev.Item1;
-                    foreach (var allP in proposals)
-                    {
-                        updatedRefers = FormulaTransformer.ReplaceIdentifierInFormula(updatedRefers, allP.OldName, allP.ProposedName);
-                    }
-                    dynamic added = wb.Names.Add(p.ProposedName, updatedRefers);
-                    try { added.Comment = prev.Item2; } catch { }
-                    renamedSoFar.Add(p);
-                }
-
-                // 2. Rewrite sheet formulas referencing the old names
-                foreach (dynamic ws in wb.Worksheets)
-                {
-                    dynamic formulaCells = null;
-                    try { formulaCells = ws.UsedRange.SpecialCells(-4123); } catch { } // xlCellTypeFormulas = -4123
-                    if (formulaCells == null) continue;
-                    foreach (dynamic cell in formulaCells.Cells)
-                    {
-                        string f = Convert.ToString(cell.Formula) ?? string.Empty;
-                        string updated = f;
-                        foreach (var p in proposals)
-                        {
-                            updated = FormulaTransformer.ReplaceIdentifierInFormula(updated, p.OldName, p.ProposedName);
-                        }
-                        if (!string.Equals(updated, f, StringComparison.Ordinal))
-                        {
-                            formulaBackups.Add(new Tuple<object, string>((object)cell, f));
-                            cell.Formula = updated;
-                        }
-                    }
-                }
-
-                // 3. Delete old names once all references are migrated
-                foreach (var p in proposals)
-                {
-                    wb.Names.Item(p.OldName).Delete();
+                    dynamic nmObj = wb.Names.Item(p.OldName);
+                    nmObj.Name = p.ProposedName;
+                    completedRenames.Add(p);
                 }
             }
             catch (Exception ex)
             {
-                // Roll back formulas and newly added names
-                foreach (var fb in formulaBackups)
+                for (int i = completedRenames.Count - 1; i >= 0; i--)
                 {
-                    try { ((dynamic)fb.Item1).Formula = fb.Item2; } catch { }
+                    var done = completedRenames[i];
+                    try
+                    {
+                        wb.Names.Item(done.ProposedName).Name = done.OldName;
+                    }
+                    catch { }
                 }
-                foreach (var p in renamedSoFar)
-                {
-                    try { wb.Names.Item(p.ProposedName).Delete(); } catch { }
-                }
-                UiPrompts.ShowError("Okely Office - Prefix Removal Rolled Back", "Operation failed and was rolled back: " + ex.Message);
+                UiPrompts.ShowError("Okely Office - Prefix Removal Rolled Back", "Operation failed and partial renames were rolled back: " + ex.Message);
             }
         }
 
@@ -507,18 +502,41 @@ namespace OkelyOffice.Excel
                 return;
             }
 
-            dynamic wb = rng.Worksheet.Parent;
-            var existingMap = SnapshotExistingWorkbookNames(wb);
+            dynamic ws = rng.Worksheet;
+            try
+            {
+                if (Convert.ToBoolean(ws.ProtectContents))
+                {
+                    UiPrompts.ShowWarning("Okely Office - Embed Names", "The active worksheet is protected. Unprotect it before embedding formulas.");
+                    return;
+                }
+            }
+            catch { }
+
+            dynamic wb = ws.Parent;
+            string activeSheetName = Convert.ToString(ws.Name);
+
+            // Build effective name map (sheet-local overrides workbook-scoped)
+            var effectiveNameFormulas = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var catalogSet = new HashSet<string>(
                 DefinedNameCatalog.AllIncludingTaxReview.Select(s => s.Name),
                 StringComparer.OrdinalIgnoreCase);
 
-            var installedLibFormulas = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var kv in existingMap)
+            var allNames = SnapshotAllNamesWithScope((object)wb);
+            foreach (var entry in allNames.Where(e => e.IsWorkbookScope))
             {
-                if (catalogSet.Contains(kv.Key))
+                if (catalogSet.Contains(entry.Name))
                 {
-                    installedLibFormulas[kv.Key] = kv.Value.Item1;
+                    effectiveNameFormulas[entry.Name] = entry.RefersTo;
+                }
+            }
+            foreach (var entry in allNames.Where(e => !e.IsWorkbookScope && string.Equals(e.SheetName, activeSheetName, StringComparison.OrdinalIgnoreCase)))
+            {
+                int bang = entry.Name.LastIndexOf('!');
+                string local = bang >= 0 ? entry.Name.Substring(bang + 1) : entry.Name;
+                if (catalogSet.Contains(local))
+                {
+                    effectiveNameFormulas[local] = entry.RefersTo;
                 }
             }
 
@@ -532,8 +550,22 @@ namespace OkelyOffice.Excel
                 {
                     string addr = Convert.ToString(cell.Address[false, false]);
                     if (!(bool)cell.HasFormula) continue;
-                    string origFormula = Convert.ToString(cell.Formula) ?? string.Empty;
-                    var res = FormulaTransformer.TryInlineLibraryCalls(origFormula, installedLibFormulas);
+
+                    bool isArray = false;
+                    bool isSpill = false;
+                    try { isArray = Convert.ToBoolean(cell.HasArray); } catch { }
+                    try { isSpill = Convert.ToBoolean(cell.HasSpill); } catch { }
+                    if (isArray || isSpill)
+                    {
+                        skippedReasons.Add($"{addr}: Array or dynamic spill formula skipped.");
+                        continue;
+                    }
+
+                    string origFormula;
+                    try { origFormula = Convert.ToString(cell.Formula2) ?? Convert.ToString(cell.Formula) ?? string.Empty; }
+                    catch { origFormula = Convert.ToString(cell.Formula) ?? string.Empty; }
+
+                    var res = FormulaTransformer.TryInlineLibraryCalls(origFormula, effectiveNameFormulas, FormulaTransformer.DefaultMaxInlinePasses);
                     if (res.Success)
                     {
                         conversions.Add(new Tuple<object, string, InlineFormulaResult>((object)cell, addr, res));
@@ -556,7 +588,7 @@ namespace OkelyOffice.Excel
             }
 
             string summary = $"Embed standalone formulas in {conversions.Count} cell(s) ({skippedReasons.Count} skipped).\n" +
-                             "Original formulas and addresses will be recorded in a visible sheet 'Okely_Embedded_Backup'.";
+                             "Original and proposed formulas will be recorded in visible sheet 'Okely_Embedded_Backup'.";
             if (!UiPrompts.ShowPreviewConfirm("Okely Office - Preview Embed Names", summary, preview.ToString()))
             {
                 return;
@@ -565,26 +597,50 @@ namespace OkelyOffice.Excel
             dynamic backupWs = GetOrCreateEmbedBackupSheet(wb);
             int nextRow = Convert.ToInt32(backupWs.Cells[backupWs.Rows.Count, 1].End(-4162).Row) + 1;
             string stamp = TimeService.FormatPerthTimestamp(TimeService.NowUtc);
-            string sheetName = Convert.ToString(rng.Worksheet.Name);
 
+            int failedWrites = 0;
             foreach (var conv in conversions)
             {
                 backupWs.Cells[nextRow, 1].Value2 = stamp;
-                backupWs.Cells[nextRow, 2].Value2 = sheetName;
+                backupWs.Cells[nextRow, 2].Value2 = activeSheetName;
                 backupWs.Cells[nextRow, 3].Value2 = conv.Item2;
                 backupWs.Cells[nextRow, 4].NumberFormat = "@";
                 backupWs.Cells[nextRow, 4].Value2 = conv.Item3.OriginalFormula;
+                backupWs.Cells[nextRow, 5].NumberFormat = "@";
+                backupWs.Cells[nextRow, 5].Value2 = conv.Item3.InlinedFormula;
+                int logRow = nextRow;
                 nextRow++;
 
                 dynamic targetCell = conv.Item1;
                 try
                 {
                     targetCell.Formula2 = conv.Item3.InlinedFormula;
+                    string actual = Convert.ToString(targetCell.Formula2) ?? string.Empty;
+                    if (string.IsNullOrEmpty(actual) || !actual.StartsWith("=", StringComparison.Ordinal))
+                    {
+                        throw new InvalidOperationException("Embedded Formula2 verification failed.");
+                    }
                 }
-                catch
+                catch (Exception ex)
                 {
-                    targetCell.Formula = conv.Item3.InlinedFormula;
+                    failedWrites++;
+                    try
+                    {
+                        targetCell.Formula2 = conv.Item3.OriginalFormula;
+                        backupWs.Cells[logRow, 6].Value2 = "FAILED & RESTORED: " + ex.Message;
+                    }
+                    catch
+                    {
+                        try { targetCell.Formula = conv.Item3.OriginalFormula; } catch { }
+                        backupWs.Cells[logRow, 6].Value2 = "FAILED: " + ex.Message;
+                    }
                 }
+            }
+
+            if (failedWrites > 0)
+            {
+                UiPrompts.ShowWarning("Okely Office - Embed Names",
+                    $"Embedded {conversions.Count - failedWrites} cell(s); {failedWrites} failed and were restored (see 'Okely_Embedded_Backup').");
             }
         }
 
@@ -604,51 +660,285 @@ namespace OkelyOffice.Excel
             created.Cells[1, 2].Value2 = "Sheet";
             created.Cells[1, 3].Value2 = "Address";
             created.Cells[1, 4].Value2 = "OriginalFormula";
-            created.Range["A1:D1"].Font.Bold = true;
+            created.Cells[1, 5].Value2 = "ProposedFormula";
+            created.Cells[1, 6].Value2 = "Status";
+            created.Range["A1:F1"].Font.Bold = true;
             return created;
         }
 
-        private static Dictionary<string, Tuple<string, string, bool>> SnapshotExistingWorkbookNames(object wbObj)
+        private sealed class NameScopeEntry
+        {
+            public string Name { get; set; }
+            public string RefersTo { get; set; }
+            public string ValuePreview { get; set; }
+            public string Scope { get; set; }
+            public string SheetName { get; set; }
+            public bool IsWorkbookScope { get; set; }
+            public string Comment { get; set; }
+            public bool Visible { get; set; }
+        }
+
+        private static List<NameScopeEntry> SnapshotAllNamesWithScope(object wbObj)
         {
             dynamic wb = wbObj;
-            var dict = new Dictionary<string, Tuple<string, string, bool>>(StringComparer.OrdinalIgnoreCase);
+            string wbName = Convert.ToString(wb.Name) ?? string.Empty;
+            var list = new List<NameScopeEntry>();
             foreach (dynamic nm in wb.Names)
             {
                 try
                 {
-                    string name = Convert.ToString(nm.Name);
-                    string refers = Convert.ToString(nm.RefersTo) ?? string.Empty;
+                    string name = Convert.ToString(nm.Name) ?? "(unnamed)";
+                    string refers = string.Empty;
+                    try { refers = Convert.ToString(nm.RefersTo) ?? string.Empty; } catch { refers = "(unreadable)"; }
+                    string valPreview = string.Empty;
+                    try { valPreview = Convert.ToString(nm.Value) ?? string.Empty; } catch { }
                     string comment = string.Empty;
-                    bool visible = true;
                     try { comment = Convert.ToString(nm.Comment) ?? string.Empty; } catch { }
+                    bool visible = true;
                     try { visible = Convert.ToBoolean(nm.Visible); } catch { }
-                    dict[name] = Tuple.Create(refers, comment, visible);
+
+                    bool isWb = true;
+                    string sheetName = string.Empty;
+                    string scope = "Workbook";
+                    try
+                    {
+                        dynamic parent = nm.Parent;
+                        string parentName = Convert.ToString(parent.Name) ?? string.Empty;
+                        if (!string.Equals(parentName, wbName, StringComparison.OrdinalIgnoreCase))
+                        {
+                            isWb = false;
+                            sheetName = parentName;
+                            scope = "Sheet: " + parentName;
+                        }
+                    }
+                    catch { }
+
+                    list.Add(new NameScopeEntry
+                    {
+                        Name = name,
+                        RefersTo = refers,
+                        ValuePreview = valPreview,
+                        Scope = scope,
+                        SheetName = sheetName,
+                        IsWorkbookScope = isWb,
+                        Comment = comment,
+                        Visible = visible
+                    });
                 }
                 catch { }
+            }
+            return list;
+        }
+
+        private static Dictionary<string, Tuple<string, string, bool>> SnapshotExistingWorkbookNames(object wbObj)
+        {
+            var dict = new Dictionary<string, Tuple<string, string, bool>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in SnapshotAllNamesWithScope(wbObj))
+            {
+                if (entry.IsWorkbookScope)
+                {
+                    dict[entry.Name] = Tuple.Create(entry.RefersTo, entry.Comment, entry.Visible);
+                }
             }
             return dict;
         }
 
-        private static List<string> CollectAllWorkbookFormulas(object wbObj)
+        /// <summary>
+        /// Scans all inspected workbook surfaces: worksheet UsedRange formulas, conditional formatting formulas,
+        /// data-validation formulas, and chart series formulas on both worksheets and chart sheets.
+        /// </summary>
+        private static List<Tuple<string, string>> CollectAllWorkbookSurfaceFormulas(object wbObj)
         {
             dynamic wb = wbObj;
-            var formulas = new List<string>();
+            var results = new List<Tuple<string, string>>(); // (location, formula)
+
             foreach (dynamic ws in wb.Worksheets)
             {
-                dynamic formulaCells = null;
-                try { formulaCells = ws.UsedRange.SpecialCells(-4123); } catch { }
-                if (formulaCells == null) continue;
-                foreach (dynamic cell in formulaCells.Cells)
+                string wsName = Convert.ToString(ws.Name);
+
+                // 1. Worksheet formula cells in UsedRange
+                try
+                {
+                    dynamic formulaCells = ws.UsedRange.SpecialCells(-4123); // xlCellTypeFormulas
+                    if (formulaCells != null)
+                    {
+                        foreach (dynamic cell in formulaCells.Cells)
+                        {
+                            try
+                            {
+                                string f = Convert.ToString(cell.Formula);
+                                if (!string.IsNullOrEmpty(f))
+                                {
+                                    results.Add(Tuple.Create($"{wsName}!{cell.Address[false, false]}", f));
+                                }
+                            }
+                            catch { }
+                        }
+                    }
+                }
+                catch { }
+
+                // 2. Conditional formatting formulas
+                try
+                {
+                    int fcCount = Convert.ToInt32(ws.Cells.FormatConditions.Count);
+                    for (int i = 1; i <= fcCount; i++)
+                    {
+                        try
+                        {
+                            dynamic fc = ws.Cells.FormatConditions[i];
+                            string f1 = Convert.ToString(fc.Formula1);
+                            if (!string.IsNullOrEmpty(f1) && f1.StartsWith("=", StringComparison.Ordinal))
+                                results.Add(Tuple.Create($"{wsName} [CF#{i}]", f1));
+                            string f2 = Convert.ToString(fc.Formula2);
+                            if (!string.IsNullOrEmpty(f2) && f2.StartsWith("=", StringComparison.Ordinal))
+                                results.Add(Tuple.Create($"{wsName} [CF#{i}]", f2));
+                        }
+                        catch { }
+                    }
+                }
+                catch { }
+
+                // 3. Data-validation formulas
+                try
+                {
+                    dynamic dvCells = ws.UsedRange.SpecialCells(-4174); // xlCellTypeAllValidation
+                    if (dvCells != null)
+                    {
+                        foreach (dynamic cell in dvCells.Cells)
+                        {
+                            try
+                            {
+                                string f1 = Convert.ToString(cell.Validation.Formula1);
+                                if (!string.IsNullOrEmpty(f1) && f1.StartsWith("=", StringComparison.Ordinal))
+                                    results.Add(Tuple.Create($"{wsName}!{cell.Address[false, false]} [DV]", f1));
+                                string f2 = Convert.ToString(cell.Validation.Formula2);
+                                if (!string.IsNullOrEmpty(f2) && f2.StartsWith("=", StringComparison.Ordinal))
+                                    results.Add(Tuple.Create($"{wsName}!{cell.Address[false, false]} [DV]", f2));
+                            }
+                            catch { }
+                        }
+                    }
+                }
+                catch { }
+
+                // 4. Embedded worksheet chart series
+                try
+                {
+                    int coCount = Convert.ToInt32(ws.ChartObjects.Count);
+                    for (int i = 1; i <= coCount; i++)
+                    {
+                        CollectChartSeriesFormulas(ws.ChartObjects[i].Chart, $"{wsName} [Chart#{i}]", results);
+                    }
+                }
+                catch { }
+            }
+
+            // 5. Dedicated Chart sheets
+            try
+            {
+                foreach (dynamic ch in wb.Charts)
+                {
+                    string chName = Convert.ToString(ch.Name);
+                    CollectChartSeriesFormulas(ch, $"ChartSheet:{chName}", results);
+                }
+            }
+            catch { }
+
+            return results;
+        }
+
+        private static void CollectChartSeriesFormulas(dynamic chart, string prefix, List<Tuple<string, string>> target)
+        {
+            try
+            {
+                int sCount = Convert.ToInt32(chart.SeriesCollection.Count);
+                for (int s = 1; s <= sCount; s++)
                 {
                     try
                     {
-                        string f = Convert.ToString(cell.Formula);
-                        if (!string.IsNullOrEmpty(f)) formulas.Add(f);
+                        string f = Convert.ToString(chart.SeriesCollection[s].Formula);
+                        if (!string.IsNullOrEmpty(f))
+                        {
+                            target.Add(Tuple.Create($"{prefix}:S{s}", f));
+                        }
                     }
                     catch { }
                 }
             }
-            return formulas;
+            catch { }
+        }
+
+        private static List<string> FindUsageLocations(
+            string identifier,
+            string ownFullName,
+            List<Tuple<string, string>> surfaceFormulas,
+            List<NameScopeEntry> allNames,
+            int maxLocations)
+        {
+            var hits = new List<string>();
+            foreach (var sf in surfaceFormulas)
+            {
+                if (FormulaTransformer.FormulaReferencesIdentifier(sf.Item2, identifier))
+                {
+                    hits.Add(sf.Item1);
+                    if (hits.Count >= maxLocations) return hits;
+                }
+            }
+            foreach (var other in allNames)
+            {
+                if (string.Equals(other.Name, ownFullName, StringComparison.OrdinalIgnoreCase)) continue;
+                if (FormulaTransformer.FormulaReferencesIdentifier(other.RefersTo, identifier))
+                {
+                    hits.Add($"Name:{other.Name}");
+                    if (hits.Count >= maxLocations) return hits;
+                }
+            }
+            return hits;
+        }
+
+        private static HashSet<string> ComputeInUseWorkbookNames(object wbObj, IEnumerable<string> candidateNames)
+        {
+            var surfaceFormulas = CollectAllWorkbookSurfaceFormulas(wbObj);
+            var allNames = SnapshotAllNamesWithScope(wbObj);
+            var candidates = new HashSet<string>(candidateNames, StringComparer.OrdinalIgnoreCase);
+            var inUse = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            // 1. Direct usage on sheet/chart/CF/DV surfaces or from non-candidate names
+            foreach (string cand in candidates)
+            {
+                bool usedOnSurface = surfaceFormulas.Any(sf => FormulaTransformer.FormulaReferencesIdentifier(sf.Item2, cand));
+                bool usedByOtherName = allNames.Any(other =>
+                    !string.Equals(other.Name, cand, StringComparison.OrdinalIgnoreCase) &&
+                    !candidates.Contains(other.Name) &&
+                    FormulaTransformer.FormulaReferencesIdentifier(other.RefersTo, cand));
+                if (usedOnSurface || usedByOtherName)
+                {
+                    inUse.Add(cand);
+                }
+            }
+
+            // 2. Transitive dependency propagation among in-use names
+            bool expanded = true;
+            while (expanded)
+            {
+                expanded = false;
+                foreach (string active in inUse.ToList())
+                {
+                    var entry = allNames.FirstOrDefault(n => n.IsWorkbookScope && string.Equals(n.Name, active, StringComparison.OrdinalIgnoreCase));
+                    if (entry == null) continue;
+                    foreach (string cand in candidates)
+                    {
+                        if (!inUse.Contains(cand) && FormulaTransformer.FormulaReferencesIdentifier(entry.RefersTo, cand))
+                        {
+                            inUse.Add(cand);
+                            expanded = true;
+                        }
+                    }
+                }
+            }
+
+            return inUse;
         }
 
         private dynamic GetActiveWorkbookOrWarn()

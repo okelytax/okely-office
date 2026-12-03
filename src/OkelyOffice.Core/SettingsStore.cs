@@ -7,17 +7,17 @@ namespace OkelyOffice.Core
     public sealed class OkelySettings
     {
         public bool ExcelZuluUtc { get; set; } = false;
-        public bool ExcelWrapText { get; set; } = false;
+        public bool ExcelWrapText { get; set; } = true;
         public bool ExcelShowSeparateStyleShortcuts { get; set; } = false;
-        public bool ExcelFullRightClickMenus { get; set; } = true;
+        public bool ExcelReplaceMatchingFormats { get; set; } = false;
+        public bool ExcelReplaceAllSheets { get; set; } = false;
         public bool OutlookZuluUtc { get; set; } = false;
-        public bool OutlookApprovalBccGuard { get; set; } = false;
         public string ProfilePath { get; set; } = string.Empty;
     }
 
     /// <summary>
     /// Isolated per-user JSON preference store under %LOCALAPPDATA%\OkelyOffice (or an injected disposable path).
-    /// Also discovers optional external profile definitions (.json or OfficeProfile.ini).
+    /// Also discovers optional external profile definitions (OfficeProfile.ini or profile.json).
     /// Never modifies Office registry policies or live user profiles.
     /// </summary>
     public sealed class SettingsStore
@@ -117,7 +117,7 @@ namespace OkelyOffice.Core
                 return ProfileConfig.LoadFromFile(localIni);
             }
 
-            // 4. Compatible roaming %APPDATA%\Okely\OfficeFormaters\OfficeProfile.ini (skipped in isolated test directories)
+            // 4. Roaming %APPDATA%\Okely\OfficeFormaters\OfficeProfile.ini (skipped in isolated test directories)
             if (!_isCustomDirectory)
             {
                 string roamingIni = GetLegacyIniProfilePath();

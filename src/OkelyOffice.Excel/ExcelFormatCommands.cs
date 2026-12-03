@@ -9,8 +9,8 @@ using OkelyOffice.Core.Excel;
 namespace OkelyOffice.Excel
 {
     /// <summary>
-    /// Implements all scope-aware number formatting, Replace matching formats, Basis points,
-    /// and Convert amounts to text commands for Excel.
+    /// Implements all scope-aware number formatting, suffix case/spacing, Replace matching formats,
+    /// bidirectional Basis points conversion with recovery sheet, and Convert amounts to text commands for Excel.
     /// </summary>
     internal sealed class ExcelFormatCommands
     {
@@ -40,7 +40,7 @@ namespace OkelyOffice.Excel
             }
             try
             {
-                dynamic lo = rng.ListObject;
+                dynamic lo = rng.Cells[1, 1].ListObject;
                 if (lo == null)
                 {
                     reason = "Selection is not inside an Excel Table.";
@@ -87,9 +87,10 @@ namespace OkelyOffice.Excel
             }
             try
             {
-                if (Convert.ToInt32(rng.Areas.Count) != 1)
+                // Requires a single selected PivotTable value cell (xlPivotCellValue = 0)
+                if (Convert.ToInt32(rng.Areas.Count) != 1 || Convert.ToInt64(rng.CountLarge) != 1)
                 {
-                    reason = "Select cells within a single PivotTable value field.";
+                    reason = "Select a single PivotTable value cell.";
                     return false;
                 }
                 dynamic pcell = rng.Cells[1, 1].PivotCell;
@@ -98,38 +99,24 @@ namespace OkelyOffice.Excel
                     reason = "Selection is not inside a PivotTable.";
                     return false;
                 }
-                // Verify all selected cells map to the same DataField and are value cells (PivotCellType 0 = xlPivotCellValue, 1 = xlPivotCellPivotField, etc.)
                 int cellType = Convert.ToInt32(pcell.PivotCellType);
-                if (cellType != 0 && cellType != 2 && cellType != 3) // Value / Subtotal / GrandTotal
+                if (cellType != 0) // xlPivotCellValue = 0
                 {
-                    reason = "Select a PivotTable value cell rather than a heading or label.";
+                    reason = "Select a single PivotTable data value cell (not a heading, subtotal, or grand total).";
                     return false;
                 }
                 dynamic df = pcell.DataField;
                 if (df == null)
                 {
-                    reason = "No PivotTable value field found for the selection.";
+                    reason = "No PivotTable value field found for the selected cell.";
                     return false;
-                }
-                string expectedName = Convert.ToString(df.Name);
-                // Ensure unambiguous single field if multiple cells selected
-                int sampleCount = Math.Min(Convert.ToInt32(rng.Cells.Count), 50);
-                for (int i = 1; i <= sampleCount; i++)
-                {
-                    dynamic c = rng.Cells[i];
-                    dynamic pc = c.PivotCell;
-                    if (pc == null || pc.DataField == null || !string.Equals(Convert.ToString(pc.DataField.Name), expectedName, StringComparison.Ordinal))
-                    {
-                        reason = "Selection spans multiple PivotTable fields or non-value cells.";
-                        return false;
-                    }
                 }
                 pivotField = df;
                 return true;
             }
             catch
             {
-                reason = "Selection is not inside an eligible PivotTable value field.";
+                reason = "Selection is not inside an eligible PivotTable value cell.";
                 return false;
             }
         }
@@ -165,7 +152,6 @@ namespace OkelyOffice.Excel
                     return list;
                 }
 
-                // Mixed range: sample up to 64 cells across areas
                 int seen = 0;
                 foreach (dynamic area in target.Areas)
                 {
@@ -192,6 +178,49 @@ namespace OkelyOffice.Excel
             var formats = SampleActiveFormats();
             if (formats.Count == 0) return "Decimals";
             return NumberFormatEngine.GetNextDecimalLabel(formats);
+        }
+
+        public string GetNegativesButtonLabel()
+        {
+            string key = _ctrl.GetSelectionKey() + "|" + _ctrl.Scope;
+            int nextIdx = string.Equals(key, _lastNegSelectionKey, StringComparison.Ordinal)
+                ? (_negCycleIndex + 1) % 3
+                : 0;
+            switch (nextIdx)
+            {
+                case 0: return "Negatives ( )";
+                case 1: return "Negatives (-)";
+                default: return "Negatives (- *)";
+            }
+        }
+
+        public string GetCurrencyButtonLabel()
+        {
+            var formats = SampleActiveFormats();
+            if (formats.Count == 0) return "Currency";
+            CurrencyStyle next = NumberFormatEngine.GetNextCurrencyStyle(formats);
+            switch (next)
+            {
+                case CurrencyStyle.Adjacent: return "Currency ($)";
+                case CurrencyStyle.LeftAligned: return "Currency ($ *)";
+                default: return "Currency (off)";
+            }
+        }
+
+        public string GetFormatSupertip(string tag)
+        {
+            string scopeDesc = _ctrl.GetScopeMenuLabel();
+            switch (tag)
+            {
+                case "ScaleThousands": return $"Cycle thousands scaling (k suffix, hidden suffix, unscaled). {scopeDesc}.";
+                case "ScaleMillions": return $"Cycle millions scaling (m suffix, hidden suffix, unscaled). {scopeDesc}.";
+                case "ScaleBillions": return $"Cycle billions scaling (b suffix, hidden suffix, unscaled). {scopeDesc}.";
+                case "ScaleTrillions": return $"Cycle trillions scaling (t suffix, hidden suffix, unscaled). {scopeDesc}.";
+                case "Decimals": return $"Cycle 0, 1, and 2 decimal places while preserving currency, scaling, and colours. {scopeDesc}.";
+                case "Negatives": return $"Cycle parentheses, adjacent minus, and left-aligned minus. {scopeDesc}.";
+                case "Currency": return $"Cycle adjacent '$', left-aligned '$ *', and no currency symbol. {scopeDesc}.";
+                default: return scopeDesc;
+            }
         }
 
         public string GetZerosMenuLabel()
@@ -251,6 +280,12 @@ namespace OkelyOffice.Excel
                     break;
                 case "Unscaled":
                     ApplyTransformToScope(f => NumberFormatEngine.ApplyScale(f, ScaleUnit.None, false));
+                    break;
+                case "SuffixCase":
+                    ApplyTransformToScope(NumberFormatEngine.ToggleScaleSuffixCase);
+                    break;
+                case "SuffixSpacing":
+                    ApplyTransformToScope(NumberFormatEngine.ToggleScaleSuffixSpacing);
                     break;
                 case "Decimals":
                     int nextDp = NumberFormatEngine.GetNextDecimalTarget(sampleFormats);
@@ -321,7 +356,7 @@ namespace OkelyOffice.Excel
             if (!string.Equals(key, _lastNegSelectionKey, StringComparison.Ordinal))
             {
                 _lastNegSelectionKey = key;
-                _negCycleIndex = 0; // Fresh or changed selection ALWAYS starts with parentheses
+                _negCycleIndex = 0;
             }
             else
             {
@@ -367,7 +402,6 @@ namespace OkelyOffice.Excel
 
         private void ApplyTransformToScope(Func<string, FormatTransformResult> transformer)
         {
-            // Pivot Value Field scope
             if (_ctrl.Scope == ExcelFormatScope.PivotValueField)
             {
                 if (!TryResolvePivotDataField(out dynamic pf, out string reason))
@@ -383,10 +417,15 @@ namespace OkelyOffice.Excel
                     return;
                 }
                 pf.NumberFormat = res.OutputFormat;
+                try
+                {
+                    dynamic dr = pf.DataRange;
+                    if (dr != null) dr.NumberFormat = res.OutputFormat;
+                }
+                catch { }
                 return;
             }
 
-            // Table Column or Selection scope
             dynamic targetRange;
             if (_ctrl.Scope == ExcelFormatScope.TableColumn)
             {
@@ -405,14 +444,17 @@ namespace OkelyOffice.Excel
                 }
             }
 
-            // Optional Replace matching formats mode
             if (_ctrl.ReplaceMatchingFormats)
             {
                 ExecuteReplaceMatchingFormats(targetRange, transformer);
                 return;
             }
 
-            // Direct application to targetRange (preserving hidden & filtered cells in areas)
+            ApplyTransformDirectlyToRange(targetRange, transformer);
+        }
+
+        private void ApplyTransformDirectlyToRange(dynamic targetRange, Func<string, FormatTransformResult> transformer)
+        {
             int changed = 0;
             int skipped = 0;
             var skipReasons = new HashSet<string>();
@@ -421,17 +463,12 @@ namespace OkelyOffice.Excel
             _ctrl.App.ScreenUpdating = false;
             try
             {
-                // Note: In Excel COM, setting Range.NumberFormat directly on a range with filtered-out rows
-                // silently skips AutoFiltered hidden rows! Always apply cell-by-cell when filtering may be active
-                // (or on TableColumn scope) so hidden and filtered-out rows are guaranteed to be formatted.
                 bool hasFilter = _ctrl.Scope == ExcelFormatScope.TableColumn;
                 if (!hasFilter)
                 {
                     try { hasFilter = Convert.ToBoolean(targetRange.Worksheet.FilterMode); } catch { }
                 }
 
-                // Fast path when entire targetRange has uniform NumberFormat:
-                // Apply bulk first, then batch contiguous hidden-row blocks so filtered tables format quickly AND completely!
                 object uniformObj = targetRange.NumberFormat;
                 if (uniformObj != null && !(uniformObj is DBNull))
                 {
@@ -464,8 +501,16 @@ namespace OkelyOffice.Excel
                             }
                             else
                             {
-                                cell.NumberFormat = res.OutputFormat;
-                                changed++;
+                                try
+                                {
+                                    cell.NumberFormat = res.OutputFormat;
+                                    changed++;
+                                }
+                                catch
+                                {
+                                    skipped++;
+                                    skipReasons.Add("Protected or unwritable cell.");
+                                }
                             }
                         }
                     }
@@ -526,7 +571,7 @@ namespace OkelyOffice.Excel
 
         private void ExecuteReplaceMatchingFormats(dynamic seedRange, Func<string, FormatTransformResult> transformer)
         {
-            // Capture distinct source formats BEFORE modifying any cell
+            // 1. Capture exact pre-change NumberFormat map (binary Ordinal) to prevent cascading matches
             var mapping = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (dynamic area in seedRange.Areas)
             {
@@ -550,6 +595,7 @@ namespace OkelyOffice.Excel
                 return;
             }
 
+            string seedSheetName = Convert.ToString(seedRange.Worksheet.Name);
             var targetSheets = new List<dynamic>();
             if (_ctrl.ReplaceAllSheets)
             {
@@ -563,27 +609,41 @@ namespace OkelyOffice.Excel
                 targetSheets.Add(seedRange.Worksheet);
             }
 
-            // Pre-scan match counts for broad-scope confirmation
-            var matchedCells = new List<Tuple<object, string>>();
+            // 2. Scan matching cells outside the source selection itself (source selection is formatted directly)
+            var matchedExternalCells = new List<Tuple<object, string>>();
             foreach (dynamic ws in targetSheets)
             {
                 dynamic used = ws.UsedRange;
                 if (used == null) continue;
+                bool isSeedSheet = string.Equals(Convert.ToString(ws.Name), seedSheetName, StringComparison.OrdinalIgnoreCase);
+
                 foreach (dynamic cell in used.Cells)
                 {
+                    if (isSeedSheet)
+                    {
+                        try
+                        {
+                            if (_ctrl.App.Intersect(cell, seedRange) != null)
+                            {
+                                continue; // Skip source selection itself during matching-format pass
+                            }
+                        }
+                        catch { }
+                    }
+
                     string fmt = Convert.ToString(cell.NumberFormat) ?? "General";
                     if (mapping.TryGetValue(fmt, out string destFmt))
                     {
-                        matchedCells.Add(new Tuple<object, string>((object)cell, destFmt));
+                        matchedExternalCells.Add(new Tuple<object, string>((object)cell, destFmt));
                     }
                 }
             }
 
-            if (_ctrl.ReplaceAllSheets || matchedCells.Count > 100)
+            if (_ctrl.ReplaceAllSheets || matchedExternalCells.Count > 100)
             {
                 var summary = new StringBuilder();
-                summary.AppendLine($"Scope: {(_ctrl.ReplaceAllSheets ? $"All worksheets ({targetSheets.Count} sheets)" : $"Active sheet ({seedRange.Worksheet.Name})")}");
-                summary.AppendLine($"Cells matching exact source formats: {matchedCells.Count}");
+                summary.AppendLine($"Scope: {(_ctrl.ReplaceAllSheets ? $"All worksheets ({targetSheets.Count} sheets)" : $"Active sheet ({seedSheetName})")}");
+                summary.AppendLine($"Matching cells outside source selection: {matchedExternalCells.Count}");
                 var detail = new StringBuilder();
                 foreach (var kv in mapping)
                 {
@@ -595,23 +655,52 @@ namespace OkelyOffice.Excel
                 }
             }
 
+            int skippedProtected = 0;
             bool origUpdating = (bool)_ctrl.App.ScreenUpdating;
             _ctrl.App.ScreenUpdating = false;
             try
             {
-                foreach (var item in matchedCells)
+                // Format source selection directly using pre-captured map
+                foreach (dynamic area in seedRange.Areas)
+                {
+                    foreach (dynamic cell in area.Cells)
+                    {
+                        string src = Convert.ToString(cell.NumberFormat) ?? "General";
+                        if (mapping.TryGetValue(src, out string destFmt))
+                        {
+                            try { cell.NumberFormat = destFmt; }
+                            catch { skippedProtected++; }
+                        }
+                    }
+                }
+
+                // Format matching cells outside source selection, individually skipping protected/unwritable cells
+                foreach (var item in matchedExternalCells)
                 {
                     dynamic cell = item.Item1;
-                    cell.NumberFormat = item.Item2;
+                    try
+                    {
+                        cell.NumberFormat = item.Item2;
+                    }
+                    catch
+                    {
+                        skippedProtected++;
+                    }
                 }
             }
             finally
             {
                 _ctrl.App.ScreenUpdating = origUpdating;
             }
+
+            if (skippedProtected > 0)
+            {
+                UiPrompts.ShowInfo("Okely Office - Replace Matching Formats",
+                    $"Completed with {skippedProtected} protected or unwritable cell(s) skipped.");
+            }
         }
 
-        // ---- Basis points… ----
+        // ---- Basis points… (Bidirectional conversion with recovery sheet & guards) ----
 
         private void ExecuteBasisPoints()
         {
@@ -630,24 +719,57 @@ namespace OkelyOffice.Excel
                 return;
             }
 
-            // Convert rate: verify workbook's _BasisPoint constant compatibility
-            bool hasCompatibleBpConst = false;
+            bool toBps = choice == BasisPointsChoice.ConvertRate;
+            dynamic ws = rng.Worksheet;
+            dynamic wb = ws.Parent;
+
+            // Block protected sheet
             try
             {
-                dynamic wb = _ctrl.App.ActiveWorkbook;
+                if (Convert.ToBoolean(ws.ProtectContents))
+                {
+                    UiPrompts.ShowWarning("Okely Office - Basis Points", "The active worksheet is protected. Unprotect it before converting basis points.");
+                    return;
+                }
+            }
+            catch { }
+
+            // Block worksheet with a local-scope _BasisPoint name
+            try
+            {
+                foreach (dynamic nm in ws.Names)
+                {
+                    string rawName = Convert.ToString(nm.Name) ?? string.Empty;
+                    int bang = rawName.LastIndexOf('!');
+                    string localName = bang >= 0 ? rawName.Substring(bang + 1) : rawName;
+                    if (string.Equals(localName, "_BasisPoint", StringComparison.OrdinalIgnoreCase))
+                    {
+                        UiPrompts.ShowError("Okely Office - Local Name Conflict",
+                            $"Worksheet '{ws.Name}' defines a worksheet-local '_BasisPoint' name. Conversion was stopped to protect local formulas.");
+                        return;
+                    }
+                }
+            }
+            catch { }
+
+            // Ensure workbook-level _BasisPoint = =10000 (create if absent; block if incompatible)
+            bool hasWorkbookScaleName = false;
+            try
+            {
                 foreach (dynamic nm in wb.Names)
                 {
-                    if (string.Equals(Convert.ToString(nm.Name), "_BasisPoint", StringComparison.OrdinalIgnoreCase))
+                    string nmStr = Convert.ToString(nm.Name) ?? string.Empty;
+                    if (string.Equals(nmStr, "_BasisPoint", StringComparison.OrdinalIgnoreCase))
                     {
                         string refers = (Convert.ToString(nm.RefersTo) ?? string.Empty).Trim();
                         if (refers == "=10000")
                         {
-                            hasCompatibleBpConst = true;
+                            hasWorkbookScaleName = true;
                         }
                         else
                         {
                             UiPrompts.ShowError("Okely Office - Incompatible Constant",
-                                $"The workbook already defines '_BasisPoint' as '{refers}' instead of '=10000'. Rate conversion was blocked to protect existing formulas.");
+                                $"The workbook already defines '_BasisPoint' as '{refers}' instead of '=10000'. Conversion was blocked to protect existing formulas.");
                             return;
                         }
                     }
@@ -655,41 +777,116 @@ namespace OkelyOffice.Excel
             }
             catch { }
 
-            // Collect eligible numeric values / numeric formulas (skip errors, strings, blanks, dates)
-            var eligible = new List<Tuple<object, bool, object>>();
+            // Collect eligible cells across original selection (including hidden/filtered rows; never using Scope or Replace Matching)
+            var eligible = new List<Tuple<object, string, bool, object, string, string>>(); // cell, addr, isFormula, origContent, newContentOrFormula, origFmt
             int skipped = 0;
+
             foreach (dynamic area in rng.Areas)
             {
                 foreach (dynamic cell in area.Cells)
                 {
-                    object val = cell.Value2;
-                    string fmt = Convert.ToString(cell.NumberFormat) ?? "General";
-                    bool isError = false;
-                    try { isError = (bool)_ctrl.App.WorksheetFunction.IsError(cell); } catch { }
-                    if (isError || val == null || !(val is double || val is decimal || val is int) || !NumberFormatEngine.IsSafeNumericFormat(fmt, out _))
+                    try
+                    {
+                        // Skip merged cells
+                        if (Convert.ToBoolean(cell.MergeCells))
+                        {
+                            skipped++;
+                            continue;
+                        }
+                        // Skip array or dynamic spill formulas
+                        bool isArray = false;
+                        bool isSpill = false;
+                        try { isArray = Convert.ToBoolean(cell.HasArray); } catch { }
+                        try { isSpill = Convert.ToBoolean(cell.HasSpill); } catch { }
+                        if (isArray || isSpill)
+                        {
+                            skipped++;
+                            continue;
+                        }
+
+                        bool isError = false;
+                        try { isError = (bool)_ctrl.App.WorksheetFunction.IsError(cell); } catch { }
+                        object val = cell.Value2;
+                        string fmt = Convert.ToString(cell.NumberFormat) ?? "General";
+                        if (isError || val == null || !(val is double || val is decimal || val is int) || !NumberFormatEngine.IsSafeNumericFormat(fmt, out _))
+                        {
+                            skipped++;
+                            continue;
+                        }
+
+                        bool hasFormula = Convert.ToBoolean(cell.HasFormula);
+                        string addr = Convert.ToString(cell.Address[false, false]);
+
+                        if (hasFormula)
+                        {
+                            string origFormula = Convert.ToString(cell.Formula) ?? string.Empty;
+                            bool alreadyWrapped;
+                            string nextFormula = toBps
+                                ? NumberFormatEngine.ConvertFormulaToBasisPoints(origFormula, true, out alreadyWrapped)
+                                : NumberFormatEngine.ConvertFormulaFromBasisPoints(origFormula, true, out alreadyWrapped);
+
+                            if (alreadyWrapped)
+                            {
+                                skipped++;
+                                continue;
+                            }
+                            eligible.Add(Tuple.Create((object)cell, addr, true, (object)origFormula, nextFormula, fmt));
+                        }
+                        else
+                        {
+                            // Skip numeric values already formatted as bps when converting rates -> bps
+                            if (toBps && NumberFormatEngine.IsBasisPointsFormat(fmt))
+                            {
+                                skipped++;
+                                continue;
+                            }
+                            double numVal = Convert.ToDouble(val);
+                            double converted = toBps ? numVal * 10000.0 : numVal / 10000.0;
+                            eligible.Add(Tuple.Create((object)cell, addr, false, val, converted.ToString("R", System.Globalization.CultureInfo.InvariantCulture), fmt));
+                        }
+                    }
+                    catch
                     {
                         skipped++;
-                        continue;
                     }
-                    bool hasFormula = (bool)cell.HasFormula;
-                    eligible.Add(new Tuple<object, bool, object>((object)cell, hasFormula, hasFormula ? (object)Convert.ToString(cell.Formula) : val));
                 }
             }
 
             if (eligible.Count == 0)
             {
-                UiPrompts.ShowInfo("Okely Office - Basis Points", $"No eligible numeric rates found to convert ({skipped} skipped).");
+                UiPrompts.ShowInfo("Okely Office - Basis Points", $"No eligible cells found to convert ({skipped} skipped).");
                 return;
             }
 
-            string msg = $"Convert {eligible.Count} eligible cell(s) by a factor of 10,000" +
-                         (hasCompatibleBpConst ? " (using workbook constant _BasisPoint)" : "") +
-                         $" and format as bps? ({skipped} cell(s) skipped.)\n\nThis modifies cell values/formulas and clears Excel Undo.";
+            string dirLabel = toBps ? "rates to basis points (×10,000)" : "basis points to decimal rates (÷10,000)";
+            string msg = $"Convert {eligible.Count} eligible cell(s) from {dirLabel} using workbook name '_BasisPoint'? ({skipped} skipped.)\n\n" +
+                         "A recovery worksheet 'Okely_Bps_Recovery' will record original values/formulas and formats before writing. Excel Undo will be cleared.";
             if (!UiPrompts.ShowConfirm("Okely Office - Confirm Basis Points Conversion", msg))
             {
                 return;
             }
 
+            if (!hasWorkbookScaleName)
+            {
+                try
+                {
+                    dynamic added = wb.Names.Add("_BasisPoint", "=10000");
+                    try { added.Comment = "Basis-point multiplier 10,000 (0.01 = 100 bps)."; } catch { }
+                }
+                catch (Exception ex)
+                {
+                    UiPrompts.ShowError("Okely Office - Basis Points", "Could not create workbook name '_BasisPoint': " + ex.Message);
+                    return;
+                }
+            }
+
+            // Record recovery sheet BEFORE writing and verify every write
+            dynamic recoveryWs = GetOrCreateBackupSheet(wb, "Okely_Bps_Recovery");
+            int nextRow = Convert.ToInt32(recoveryWs.Cells[recoveryWs.Rows.Count, 1].End(-4162).Row) + 1;
+            string stamp = TimeService.FormatPerthTimestamp(TimeService.NowUtc);
+            string sheetName = Convert.ToString(ws.Name);
+
+            int failedWrites = 0;
             bool origUpdating = (bool)_ctrl.App.ScreenUpdating;
             _ctrl.App.ScreenUpdating = false;
             try
@@ -697,21 +894,79 @@ namespace OkelyOffice.Excel
                 foreach (var item in eligible)
                 {
                     dynamic cell = item.Item1;
-                    bool isFormula = item.Item2;
-                    if (isFormula)
+                    string addr = item.Item2;
+                    bool isFormula = item.Item3;
+                    object origContent = item.Item4;
+                    string nextStr = item.Item5;
+                    string origFmt = item.Item6;
+
+                    recoveryWs.Cells[nextRow, 1].Value2 = stamp;
+                    recoveryWs.Cells[nextRow, 2].Value2 = sheetName;
+                    recoveryWs.Cells[nextRow, 3].Value2 = addr;
+                    recoveryWs.Cells[nextRow, 4].NumberFormat = "@";
+                    recoveryWs.Cells[nextRow, 4].Value2 = Convert.ToString(origContent);
+                    recoveryWs.Cells[nextRow, 5].NumberFormat = "@";
+                    recoveryWs.Cells[nextRow, 5].Value2 = origFmt;
+                    int logRow = nextRow;
+                    nextRow++;
+
+                    try
                     {
-                        cell.Formula = NumberFormatEngine.ConvertFormulaToBasisPoints((string)item.Item3, hasCompatibleBpConst);
+                        if (isFormula)
+                        {
+                            cell.Formula = nextStr;
+                            string verify = Convert.ToString(cell.Formula) ?? string.Empty;
+                            if (!string.Equals(verify, nextStr, StringComparison.OrdinalIgnoreCase))
+                            {
+                                throw new InvalidOperationException("Formula write verification mismatch.");
+                            }
+                        }
+                        else
+                        {
+                            double targetDouble = double.Parse(nextStr, System.Globalization.CultureInfo.InvariantCulture);
+                            cell.Value2 = targetDouble;
+                            double verify = Convert.ToDouble(cell.Value2);
+                            if (Math.Abs(verify - targetDouble) > Math.Max(1e-9, Math.Abs(targetDouble) * 1e-9))
+                            {
+                                throw new InvalidOperationException("Numeric write verification mismatch.");
+                            }
+                        }
+
+                        var fmtRes = toBps
+                            ? NumberFormatEngine.ApplyBasisPointsDisplaySuffix(origFmt)
+                            : NumberFormatEngine.RemoveBasisPointsDisplaySuffix(origFmt);
+                        if (!fmtRes.Skipped)
+                        {
+                            cell.NumberFormat = fmtRes.OutputFormat;
+                        }
                     }
-                    else
+                    catch (Exception writeEx)
                     {
-                        cell.Value2 = Convert.ToDouble(item.Item3) * 10000.0;
+                        failedWrites++;
+                        // Attempt immediate restoration from recorded original
+                        try
+                        {
+                            if (isFormula) cell.Formula = Convert.ToString(origContent);
+                            else cell.Value2 = origContent;
+                            cell.NumberFormat = origFmt;
+                            recoveryWs.Cells[logRow, 6].Value2 = "FAILED & RESTORED: " + writeEx.Message;
+                        }
+                        catch
+                        {
+                            recoveryWs.Cells[logRow, 6].Value2 = "FAILED (RESTORE UNVERIFIED): " + writeEx.Message;
+                        }
                     }
-                    cell.NumberFormat = "#,##0\" bps\";(#,##0\" bps\");\"-\"_-;@";
                 }
             }
             finally
             {
                 _ctrl.App.ScreenUpdating = origUpdating;
+            }
+
+            if (failedWrites > 0)
+            {
+                UiPrompts.ShowWarning("Okely Office - Basis Points Conversion",
+                    $"Completed with {failedWrites} write failure(s) recorded and restored where possible. Inspect 'Okely_Bps_Recovery'.");
             }
         }
 
@@ -728,7 +983,7 @@ namespace OkelyOffice.Excel
             ConvertAmountsOptions opts = UiPrompts.PromptConvertAmounts(showPlainGeneralOptIn: true);
             if (!opts.Confirmed) return;
 
-            var planned = new List<Tuple<object, string, string, string>>(); // cell, addr, oldDisplay, newText
+            var planned = new List<Tuple<object, string, string, string>>();
             int skippedCount = 0;
             var previewLines = new StringBuilder();
 
@@ -828,10 +1083,9 @@ namespace OkelyOffice.Excel
                 return;
             }
 
-            // Record recoverable backup before overwriting
             dynamic wb = rng.Worksheet.Parent;
             dynamic backupWs = GetOrCreateBackupSheet(wb, "Okely_Convert_Backup");
-            int nextRow = Convert.ToInt32(backupWs.Cells[backupWs.Rows.Count, 1].End(-4162).Row) + 1; // xlUp = -4162
+            int nextRow = Convert.ToInt32(backupWs.Cells[backupWs.Rows.Count, 1].End(-4162).Row) + 1;
             string stamp = TimeService.FormatPerthTimestamp(TimeService.NowUtc);
             string srcSheetName = Convert.ToString(rng.Worksheet.Name);
 
@@ -877,6 +1131,8 @@ namespace OkelyOffice.Excel
             created.Cells[1, 3].Value2 = "Address";
             created.Cells[1, 4].Value2 = "OriginalValue";
             created.Cells[1, 5].Value2 = "OriginalNumberFormat";
+            created.Cells[1, 6].Value2 = "Status";
+            created.Range["A1:F1"].Font.Bold = true;
             return created;
         }
     }

@@ -30,10 +30,13 @@ namespace OkelyOffice.Core
     }
 
     /// <summary>
-    /// Neutral default colour palette and WCAG contrast helper for the 11 Profile Colours controls.
+    /// Neutral default colour palette and perceptual luminance contrast helper (0.299*R + 0.587*G + 0.114*B)
+    /// for the Brand Mode / Profile Colours controls across Excel, Word, PowerPoint, and Classic Outlook.
     /// </summary>
     public sealed class ColorPalette
     {
+        public const double ContrastLumaThreshold = 145.0;
+
         private static readonly Regex HexRegex = new Regex("^#?[0-9A-Fa-f]{6}$", RegexOptions.Compiled);
 
         public string Primary { get; set; } = "#1E3A5F";
@@ -45,6 +48,7 @@ namespace OkelyOffice.Core
         public string Positive { get; set; } = "#166534";
         public string Negative { get; set; } = "#991B1B";
         public string Ink { get; set; } = "#111827";
+        public string Paper { get; set; } = "#FFFFFF";
 
         public static ColorPalette CreateNeutralDefault()
         {
@@ -123,6 +127,14 @@ namespace OkelyOffice.Core
             return Color.FromArgb(r, g, b);
         }
 
+        /// <summary>
+        /// Perceptual RGB luma score (0..255) used consistently across all four Office hosts.
+        /// </summary>
+        public static double PerceptualLuma(Color color)
+        {
+            return 0.299 * color.R + 0.587 * color.G + 0.114 * color.B;
+        }
+
         public static double RelativeLuminance(Color color)
         {
             double r = LinearizeChannel(color.R / 255.0);
@@ -141,24 +153,38 @@ namespace OkelyOffice.Core
         }
 
         /// <summary>
-        /// Picks high-contrast foreground text colour (#FFFFFF or Ink/dark charcoal) for a chosen fill colour.
+        /// Picks contrasting foreground text colour for a chosen fill colour:
+        /// luma &lt; 145 selects Colour.paper (fallback white / caller lightFallback);
+        /// luma &gt;= 145 selects Colour.primary (fallback black / caller darkFallback).
         /// </summary>
-        public Color ChooseContrastingTextColor(Color fill)
+        public Color ChooseContrastingTextColor(Color fill, Color? lightFallback = null, Color? darkFallback = null)
         {
-            Color light = Color.FromArgb(255, 255, 255);
-            Color dark = TryParseHex(Ink, out Color inkColor) && RelativeLuminance(inkColor) < 0.15
-                ? inkColor
-                : Color.FromArgb(17, 24, 39);
+            double luma = PerceptualLuma(fill);
+            if (luma < ContrastLumaThreshold)
+            {
+                if (TryParseHex(Paper, out Color paperCol))
+                {
+                    return paperCol;
+                }
+                return lightFallback ?? Color.FromArgb(255, 255, 255);
+            }
 
-            double contrastLight = ContrastRatio(fill, light);
-            double contrastDark = ContrastRatio(fill, dark);
-            return contrastLight >= contrastDark ? light : dark;
+            if (TryParseHex(Primary, out Color primaryCol))
+            {
+                return primaryCol;
+            }
+            return darkFallback ?? Color.FromArgb(0, 0, 0);
         }
 
         /// <summary>
         /// Computes the exact Text and/or Fill colour to apply for a swatch given the independent Text/Fill toggles.
         /// </summary>
-        public ColorApplicationResult ResolveApplication(SwatchKind kind, bool applyText, bool applyFill)
+        public ColorApplicationResult ResolveApplication(
+            SwatchKind kind,
+            bool applyText,
+            bool applyFill,
+            Color? lightFallback = null,
+            Color? darkFallback = null)
         {
             if (!applyText && !applyFill)
             {
@@ -176,7 +202,7 @@ namespace OkelyOffice.Core
                 {
                     Applied = true,
                     FillColor = swatch,
-                    TextColor = ChooseContrastingTextColor(swatch),
+                    TextColor = ChooseContrastingTextColor(swatch, lightFallback, darkFallback),
                     Message = $"Applied {kind} fill with contrasting text."
                 };
             }
@@ -209,6 +235,10 @@ namespace OkelyOffice.Core
                 {
                     errors.Add($"Invalid hex colour for {kind}: '{hex ?? "(null)"}'. Expected #RRGGBB.");
                 }
+            }
+            if (!TryParseHex(Paper, out _))
+            {
+                errors.Add($"Invalid hex colour for Paper: '{Paper ?? "(null)"}'. Expected #RRGGBB.");
             }
             return errors;
         }

@@ -99,7 +99,7 @@ namespace OkelyOffice.Outlook
                 try { destFont = Convert.ToString(sel.Font.Name); } catch { }
                 if (string.IsNullOrWhiteSpace(destFont)) destFont = "Calibri";
             }
-            float bodySizePt = (float)(_ctrl.Profile.PreferredBodyFontSizePt ?? 11.0);
+            float bodySizePt = _ctrl.Profile.GetOutlookMailFontSizePt();
 
             RunWithUndo((object)doc, "Okely Paste & Format", () =>
             {
@@ -141,7 +141,7 @@ namespace OkelyOffice.Outlook
                 int start = Convert.ToInt32(sel.Start);
                 int end = Convert.ToInt32(sel.End);
                 string overrideFont = _ctrl.Profile.IsExternalProfileLoaded ? _ctrl.Profile.PreferredFontFamily : null;
-                float bodySizePt = (float)(_ctrl.Profile.PreferredBodyFontSizePt ?? 11.0);
+                float bodySizePt = _ctrl.Profile.GetOutlookMailFontSizePt();
                 RunWithUndo((object)doc, "Okely Format Selection", () =>
                 {
                     dynamic targetRange = doc.Range(start, end);
@@ -169,7 +169,7 @@ namespace OkelyOffice.Outlook
             int end = Convert.ToInt32(sel.End);
 
             string overrideFont = _ctrl.Profile.IsExternalProfileLoaded ? _ctrl.Profile.PreferredFontFamily : null;
-            float bodySizePt = (float)(_ctrl.Profile.PreferredBodyFontSizePt ?? 11.0);
+            float bodySizePt = _ctrl.Profile.GetOutlookMailFontSizePt();
 
             // Caret with no selection inside a table -> format that current table only!
             if (start == end)

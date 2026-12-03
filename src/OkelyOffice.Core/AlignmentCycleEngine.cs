@@ -45,8 +45,11 @@ namespace OkelyOffice.Core
 
     /// <summary>
     /// Host-accurate alignment cycling state machine.
-    /// - Excel &amp; PowerPoint: TopLeft (T-&gt;M-&gt;B), Centre (M-&gt;B-&gt;T), TopRight (T-&gt;M-&gt;B).
-    /// - Word: TopLeft is fixed Top+Left; Centre (M-&gt;B-&gt;T); TopRight (T-&gt;M-&gt;B).
+    /// - Excel &amp; PowerPoint: TopLeft (T-&gt;M-&gt;B), Centre (M-&gt;B-&gt;T), TopRight (T-&gt;M-&gt;B);
+    ///   when live uniform vertical anchor is supplied, advances Top-&gt;Middle-&gt;Bottom-&gt;Top on repeat/matching target,
+    ///   and mixed selections start at the button's configured starting anchor.
+    /// - Word: All three buttons cycle table-cell/text-box vertical alignment Top-&gt;Middle-&gt;Bottom-&gt;Top;
+    ///   mixed selections start at Top.
     /// - Classic Outlook: all three are fixed (no cycling).
     /// </summary>
     public sealed class AlignmentCycleEngine
@@ -68,7 +71,12 @@ namespace OkelyOffice.Core
             _cycleStep = 0;
         }
 
-        public AlignmentDecision Next(AlignmentButtonKind button, string targetSelectionKey, VerticalAlign? currentUniformVertical = null)
+        public AlignmentDecision Next(
+            AlignmentButtonKind button,
+            string targetSelectionKey,
+            VerticalAlign? currentUniformVertical = null,
+            bool inspectLiveState = false,
+            bool currentMatchesHorizontal = false)
         {
             HorizontalAlign h = button == AlignmentButtonKind.TopLeft
                 ? HorizontalAlign.Left
@@ -82,17 +90,37 @@ namespace OkelyOffice.Core
                 return new AlignmentDecision(h, fixedV);
             }
 
-            if (_host == OfficeHostKind.Word && button == AlignmentButtonKind.TopLeft)
+            if (inspectLiveState)
             {
+                VerticalAlign startAnchor = (_host == OfficeHostKind.Word)
+                    ? VerticalAlign.Top
+                    : (button == AlignmentButtonKind.Centre ? VerticalAlign.Middle : VerticalAlign.Top);
+
+                bool repeatClick = string.Equals(_lastTargetKey, targetSelectionKey, StringComparison.Ordinal)
+                    && _lastButton == button;
+
                 _lastTargetKey = targetSelectionKey;
                 _lastButton = button;
-                _cycleStep = 0;
-                return new AlignmentDecision(HorizontalAlign.Left, VerticalAlign.Top);
+
+                if (!currentUniformVertical.HasValue)
+                {
+                    // Mixed selection starts at configured starting anchor (Top in Word; Top/Middle in PowerPoint/Excel)
+                    return new AlignmentDecision(h, startAnchor);
+                }
+
+                if (repeatClick || currentMatchesHorizontal)
+                {
+                    return new AlignmentDecision(h, AdvanceTopMiddleBottom(currentUniformVertical.Value));
+                }
+
+                return new AlignmentDecision(h, startAnchor);
             }
 
-            VerticalAlign[] cycle = button == AlignmentButtonKind.Centre
-                ? new[] { VerticalAlign.Middle, VerticalAlign.Bottom, VerticalAlign.Top }
-                : new[] { VerticalAlign.Top, VerticalAlign.Middle, VerticalAlign.Bottom };
+            VerticalAlign[] cycle = (_host == OfficeHostKind.Word)
+                ? new[] { VerticalAlign.Top, VerticalAlign.Middle, VerticalAlign.Bottom }
+                : (button == AlignmentButtonKind.Centre
+                    ? new[] { VerticalAlign.Middle, VerticalAlign.Bottom, VerticalAlign.Top }
+                    : new[] { VerticalAlign.Top, VerticalAlign.Middle, VerticalAlign.Bottom });
 
             bool isRepeat = string.Equals(_lastTargetKey, targetSelectionKey, StringComparison.Ordinal)
                 && _lastButton == button;
@@ -109,6 +137,16 @@ namespace OkelyOffice.Core
             }
 
             return new AlignmentDecision(h, cycle[_cycleStep]);
+        }
+
+        public static VerticalAlign AdvanceTopMiddleBottom(VerticalAlign current)
+        {
+            switch (current)
+            {
+                case VerticalAlign.Top: return VerticalAlign.Middle;
+                case VerticalAlign.Middle: return VerticalAlign.Bottom;
+                default: return VerticalAlign.Top;
+            }
         }
     }
 }

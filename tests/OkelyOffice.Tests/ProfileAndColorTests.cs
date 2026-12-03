@@ -23,18 +23,20 @@ namespace OkelyOffice.Tests
         }
 
         [Test]
-        public static void DarkAndLightFillChooseHighContrastText()
+        public static void PerceptualLuma145ContrastChoosesPaperOrPrimary()
         {
             var pal = ColorPalette.CreateNeutralDefault();
+            // Dark fill (luma < 145) -> Paper (#FFFFFF)
             var darkResult = pal.ResolveApplication(SwatchKind.Primary, applyText: true, applyFill: true);
             Assert.IsTrue(darkResult.Applied);
-            Assert.IsTrue(ColorPalette.ContrastRatio(darkResult.FillColor.Value, darkResult.TextColor.Value) >= 4.5);
+            Assert.IsTrue(ColorPalette.PerceptualLuma(darkResult.FillColor.Value) < 145.0);
             Assert.AreEqual(Color.FromArgb(255, 255, 255), darkResult.TextColor.Value);
 
+            // Light fill (luma >= 145) -> Primary
             var lightResult = pal.ResolveApplication(SwatchKind.Highlight, applyText: true, applyFill: true);
             Assert.IsTrue(lightResult.Applied);
-            Assert.IsTrue(ColorPalette.ContrastRatio(lightResult.FillColor.Value, lightResult.TextColor.Value) >= 4.5);
-            Assert.AreEqual(pal.GetColor(SwatchKind.Ink), lightResult.TextColor.Value);
+            Assert.IsTrue(ColorPalette.PerceptualLuma(lightResult.FillColor.Value) >= 145.0);
+            Assert.AreEqual(pal.GetColor(SwatchKind.Primary), lightResult.TextColor.Value);
         }
 
         [Test]
@@ -64,7 +66,7 @@ namespace OkelyOffice.Tests
                 ""label"": ""Neutral Team Profile"",
                 ""defaultCurrencySymbol"": ""£"",
                 ""preferredFontFamily"": ""Segoe UI"",
-                ""preferredBodyFontSizePt"": 10.5,
+                ""preferredBodyFontSizePt"": 10,
                 ""palette"": { ""primary"": ""#123456"", ""accent"": ""#234567"" },
                 ""bulletPreset"": { ""marginToBulletCm"": 0.25, ""bulletToTextCm"": 0.35 }
             }";
@@ -84,13 +86,12 @@ namespace OkelyOffice.Tests
             Assert.IsFalse(invalid.HasBrandProfile);
             Assert.IsFalse(invalid.HasValidBulletPreset);
             Assert.IsTrue(invalid.ValidationErrors.Count >= 2);
-            // Defaults remain intact and usable!
             Assert.AreEqual("#1E3A5F", invalid.Palette.Primary);
             Assert.IsFalse(ProfileConfig.CreateDefault().HasBrandProfile);
         }
 
         [Test]
-        public static void OfficeProfileIniParsesValidSchemaAndRejectsBadSchema()
+        public static void OfficeProfileIniRequiresSchema1ParsesAllKeysAndFallsBackPerKey()
         {
             string validIni = @"
 Schema=1
@@ -101,32 +102,58 @@ Colour.primary=112233
 Colour.accent=#445566
 Colour.positive=008000
 Colour.negative=CC0000
+Colour.paper=FAFAFA
+Colour.inputfill=DDEEFF
+Colour.modelinput=0033AA
+Colour.referenceLink=225588
+ModelBackupMarker=CustomBackupMarker
+BulletFont=Symbol
 BulletIndentCm=0.50
 MailFont=Calibri
-MailFontSize=10.5
+MailFontSize=10
 TableHeader=112233
 TableHeaderText=FFFFFF
 TableGrid=CCCCCC
 ApprovalGreeting=Hello team
-ApprovalBccPlaceholder=donotsend
 ";
             var parsed = ProfileConfig.ParseIni(validIni);
             Assert.IsTrue(parsed.HasBrandProfile);
+            Assert.IsTrue(parsed.HasValidExcelQuickStyles);
+            Assert.IsTrue(parsed.HasValidBulletPreset);
             Assert.AreEqual("Custom Theme", parsed.Label);
             Assert.AreEqual("Navy", parsed.GetSwatchLabel(SwatchKind.Primary));
             Assert.AreEqual("#112233", parsed.Palette.Primary);
             Assert.AreEqual("#445566", parsed.Palette.Accent);
-            Assert.IsTrue(parsed.HasValidBulletPreset);
-            Assert.AreNear(0.0, parsed.BulletPreset.MarginToBulletCm);
-            Assert.AreNear(0.50, parsed.BulletPreset.BulletToTextCm);
-            Assert.AreEqual("Calibri", parsed.PreferredFontFamily);
-            Assert.AreNear(10.5, parsed.PreferredBodyFontSizePt.Value);
+            Assert.AreEqual("#FAFAFA", parsed.PaperHex);
+            Assert.AreEqual("#DDEEFF", parsed.InputFillHex);
+            Assert.AreEqual("#0033AA", parsed.ModelInputHex);
+            Assert.AreEqual("#225588", parsed.ReferenceLinkHex);
+            Assert.AreEqual("CustomBackupMarker", parsed.ModelBackupMarker);
+            Assert.AreEqual("Symbol", parsed.BulletFont);
+            Assert.AreNear(0.50, parsed.GetEffectiveBulletPreset(clampOutlookRange: true).BulletToTextCm);
+            Assert.AreEqual(10, parsed.GetOutlookMailFontSizePt());
             Assert.AreEqual("Hello team", parsed.ApprovalGreeting);
             Assert.AreEqual("donotsend", parsed.ApprovalBccPlaceholder);
 
-            var badSchema = ProfileConfig.ParseIni("Schema=99\r\nProfileLabel=Bad\r\nColour.primary=ZZZZZZ\r\n");
-            Assert.IsFalse(badSchema.HasBrandProfile);
-            Assert.IsTrue(badSchema.ValidationErrors.Count >= 2);
+            // Q3: Invalid optional keys fall back individually without disabling valid Schema=1 profile
+            var partialFallback = ProfileConfig.ParseIni("Schema=1\r\nColour.primary=ZZZZZZ\r\nMailFontSize=10.5\r\nBulletIndentCm=9.5\r\n");
+            Assert.IsTrue(partialFallback.HasBrandProfile);
+            Assert.AreEqual("#1E3A5F", partialFallback.Palette.Primary); // default fallback
+            Assert.AreEqual(11, partialFallback.GetOutlookMailFontSizePt()); // non-integer falls back to 11
+            Assert.AreNear(0.0, partialFallback.GetEffectiveBulletPreset(clampOutlookRange: true).BulletToTextCm); // >5 cm falls back to 0 in Outlook
+
+            // Missing or wrong Schema leaves profile empty
+            Assert.IsFalse(ProfileConfig.ParseIni("ProfileLabel=NoSchema\r\nColour.primary=112233\r\n").HasBrandProfile);
+            Assert.IsFalse(ProfileConfig.ParseIni("Schema=99\r\nProfileLabel=Bad\r\n").HasBrandProfile);
+
+            // Q6: Default settings check
+            var defaults = new OkelySettings();
+            Assert.IsTrue(defaults.ExcelWrapText);
+            Assert.IsFalse(defaults.ExcelZuluUtc);
+            Assert.IsFalse(defaults.ExcelReplaceMatchingFormats);
+            Assert.IsFalse(defaults.ExcelReplaceAllSheets);
+            Assert.IsFalse(defaults.ExcelShowSeparateStyleShortcuts);
+            Assert.IsFalse(defaults.OutlookZuluUtc);
         }
     }
 }

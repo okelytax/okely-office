@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using OkelyOffice.Core;
 using OkelyOffice.Core.Excel;
 
 namespace OkelyOffice.Tests
@@ -8,23 +9,32 @@ namespace OkelyOffice.Tests
     public static class ExcelCoreTests
     {
         [Test]
-        public static void ScalingCyclesThroughSuffixNoSuffixAndUnscaled()
+        public static void ScalingCyclesThroughSuffixNoSuffixAndUnscaledAndTogglesCaseAndSpacing()
         {
-            string start = "#,##0;(#,##0);\"-\"_-;@";
+            string start = "#,##0.00_);(#,##0.00);\"-\"_);@_)";
 
             // Step 1: unscaled -> Millions with visible "m"
             var next1 = NumberFormatEngine.DetermineNextScaleState(new[] { start }, ScaleUnit.Millions);
             Assert.AreEqual(ScaleUnit.Millions, next1.Item1);
             Assert.IsTrue(next1.Item2);
             var step1 = NumberFormatEngine.ApplyScale(start, next1.Item1, next1.Item2);
-            Assert.AreEqual("#,##0,,\"m\";(#,##0,,\"m\");\"-\"_-;@", step1.OutputFormat);
+            Assert.AreEqual("#,##0.00,,\"m\"_);(#,##0.00,,\"m\");\"-\"_);@_)", step1.OutputFormat);
 
-            // Step 2: Millions with suffix -> Millions with no suffix (headed column)
+            // Q10: Suffix case ("m" -> "M") and suffix spacing ("M" -> " M")
+            var upper = NumberFormatEngine.ToggleScaleSuffixCase(step1.OutputFormat);
+            Assert.IsTrue(upper.Changed);
+            Assert.AreEqual("#,##0.00,,\"M\"_);(#,##0.00,,\"M\");\"-\"_);@_)", upper.OutputFormat);
+
+            var spaced = NumberFormatEngine.ToggleScaleSuffixSpacing(upper.OutputFormat);
+            Assert.IsTrue(spaced.Changed);
+            Assert.AreEqual("#,##0.00,,\" M\"_);(#,##0.00,,\" M\");\"-\"_);@_)", spaced.OutputFormat);
+
+            // Step 2: Millions with suffix -> Millions with no suffix
             var next2 = NumberFormatEngine.DetermineNextScaleState(new[] { step1.OutputFormat }, ScaleUnit.Millions);
             Assert.AreEqual(ScaleUnit.Millions, next2.Item1);
             Assert.IsFalse(next2.Item2);
             var step2 = NumberFormatEngine.ApplyScale(step1.OutputFormat, next2.Item1, next2.Item2);
-            Assert.AreEqual("#,##0,,;(#,##0,,);\"-\"_-;@", step2.OutputFormat);
+            Assert.AreEqual("#,##0.00,,_);(#,##0.00,,);\"-\"_);@_)", step2.OutputFormat);
 
             // Step 3: Millions no suffix -> Unscaled
             var next3 = NumberFormatEngine.DetermineNextScaleState(new[] { step2.OutputFormat }, ScaleUnit.Millions);
@@ -42,86 +52,140 @@ namespace OkelyOffice.Tests
             Assert.AreEqual(2, NumberFormatEngine.GetNextDecimalTarget(new[] { "General" }));
             Assert.AreEqual(2, NumberFormatEngine.GetNextDecimalTarget(new[] { "#,##0", "#,##0.00" }));
 
-            // Surgical precision change preserving [Blue], [Red], currency, zero section, and text section
-            string custom = "[Blue]$#,##0;[Red]($#,##0);\"nil\";\"Text: \"@";
+            // Surgical precision change preserving [Color10]/[Color11], currency, zero section, and text section
+            string custom = "[Color10]\"$\"#,##0_);[Color11](\"$\"#,##0);\"nil\"_);\"Text: \"@_)";
             var updated = NumberFormatEngine.SetDecimalPlaces(custom, 2);
             Assert.IsTrue(updated.Changed);
-            Assert.AreEqual("[Blue]$#,##0.00;[Red]($#,##0.00);\"nil\";\"Text: \"@", updated.OutputFormat);
+            Assert.AreEqual("[Color10]\"$\"#,##0.00_);[Color11](\"$\"#,##0.00);\"nil\"_);\"Text: \"@_)", updated.OutputFormat);
         }
 
         [Test]
-        public static void DateFormatIsSafelySkippedByNumericMutators()
+        public static void UnsupportedFormatsAreSafelySkippedByNumericMutators()
         {
-            var res = NumberFormatEngine.SetDecimalPlaces("yyyy-mm-dd", 2);
-            Assert.IsTrue(res.Skipped);
-            Assert.AreEqual("yyyy-mm-dd", res.OutputFormat);
+            Assert.IsTrue(NumberFormatEngine.SetDecimalPlaces("yyyy-mm-dd", 2).Skipped);
+            Assert.IsTrue(NumberFormatEngine.SetDecimalPlaces("[>100]#,##0;#,##0", 2).Skipped);
+            Assert.IsTrue(NumberFormatEngine.SetDecimalPlaces("[$-409]#,##0.00", 2).Skipped);
+            Assert.IsTrue(NumberFormatEngine.SetDecimalPlaces("[h]:mm:ss", 2).Skipped);
+            Assert.IsTrue(NumberFormatEngine.SetDecimalPlaces("#,##0\\x", 2).Skipped);
         }
 
         [Test]
-        public static void NegativesCurrencyZerosDrCrArrowsAndBpsWorkCorrectly()
+        public static void ExactQ8NumberFormatsAndBidirectionalBpsFormulasWorkCorrectly()
         {
-            // Negatives cycle
-            string baseFmt = "#,##0.00;-#,##0.00;\"-\"_-;@";
-            var paren = NumberFormatEngine.ApplyNegativeStyle(baseFmt, NegativeStyle.Parentheses);
-            Assert.AreEqual(NegativeStyle.Parentheses, NumberFormatEngine.DetectNegativeStyle(paren.OutputFormat));
-            var adj = NumberFormatEngine.ApplyNegativeStyle(paren.OutputFormat, NegativeStyle.AdjacentMinus);
-            Assert.AreEqual(NegativeStyle.AdjacentMinus, NumberFormatEngine.DetectNegativeStyle(adj.OutputFormat));
-            var left = NumberFormatEngine.ApplyNegativeStyle(adj.OutputFormat, NegativeStyle.LeftAlignedMinus);
-            Assert.AreEqual(NegativeStyle.LeftAlignedMinus, NumberFormatEngine.DetectNegativeStyle(left.OutputFormat));
+            string baseFmt = NumberFormatEngine.DefaultFinanceFormat;
+            Assert.AreEqual("#,##0.00_);(#,##0.00);\"-\"_);@_)", baseFmt);
 
-            // Currency cycle
+            // Zeros exact strings
+            Assert.AreEqual("#,##0.00_);(#,##0.00);#,##0.00_);@_)", NumberFormatEngine.SetZeroDisplayMode(baseFmt, ZeroDisplayMode.Zero).OutputFormat);
+            Assert.AreEqual("#,##0.00_);(#,##0.00);\"-\"_);@_)", NumberFormatEngine.SetZeroDisplayMode(baseFmt, ZeroDisplayMode.Dash).OutputFormat);
+            Assert.AreEqual("#,##0.00_);(#,##0.00);\"nil\"_);@_)", NumberFormatEngine.SetZeroDisplayMode(baseFmt, ZeroDisplayMode.Nil).OutputFormat);
+            Assert.AreEqual("#,##0.00_);(#,##0.00);;@_)", NumberFormatEngine.SetZeroDisplayMode(baseFmt, ZeroDisplayMode.Blank).OutputFormat);
+
+            // Currency exact strings
             var currAdj = NumberFormatEngine.ApplyCurrencyStyle(baseFmt, CurrencyStyle.Adjacent, "$");
-            Assert.AreEqual(CurrencyStyle.Adjacent, NumberFormatEngine.DetectCurrencyStyle(currAdj.OutputFormat));
+            Assert.AreEqual("\"$\"#,##0.00_);(\"$\"#,##0.00);\"-\"_);@_)", currAdj.OutputFormat);
             var currLeft = NumberFormatEngine.ApplyCurrencyStyle(currAdj.OutputFormat, CurrencyStyle.LeftAligned, "$");
-            Assert.AreEqual(CurrencyStyle.LeftAligned, NumberFormatEngine.DetectCurrencyStyle(currLeft.OutputFormat));
+            Assert.AreEqual("\"$ \" * #,##0.00_);\"$ \" * (#,##0.00);\"-\"_);@_)", currLeft.OutputFormat);
             var currNone = NumberFormatEngine.ApplyCurrencyStyle(currLeft.OutputFormat, CurrencyStyle.None, "$");
-            Assert.AreEqual(CurrencyStyle.None, NumberFormatEngine.DetectCurrencyStyle(currNone.OutputFormat));
+            Assert.AreEqual(baseFmt, currNone.OutputFormat);
 
-            // Zeros modes & Mixed detection
-            var zDash = NumberFormatEngine.SetZeroDisplayMode(baseFmt, ZeroDisplayMode.Dash);
-            var zNil = NumberFormatEngine.SetZeroDisplayMode(baseFmt, ZeroDisplayMode.Nil);
-            var zBlank = NumberFormatEngine.SetZeroDisplayMode(baseFmt, ZeroDisplayMode.Blank);
-            var zZero = NumberFormatEngine.SetZeroDisplayMode(baseFmt, ZeroDisplayMode.Zero);
-            Assert.AreEqual(ZeroDisplayMode.Dash, NumberFormatEngine.DetectZeroModeSingle(zDash.OutputFormat));
-            Assert.AreEqual(ZeroDisplayMode.Nil, NumberFormatEngine.DetectZeroModeSingle(zNil.OutputFormat));
-            Assert.AreEqual(ZeroDisplayMode.Blank, NumberFormatEngine.DetectZeroModeSingle(zBlank.OutputFormat));
-            Assert.AreEqual(ZeroDisplayMode.Zero, NumberFormatEngine.DetectZeroModeSingle(zZero.OutputFormat));
-            Assert.AreEqual(ZeroDisplayMode.Mixed, NumberFormatEngine.DetectZeroMode(new[] { zDash.OutputFormat, zNil.OutputFormat }));
+            // Negatives exact strings
+            var adjMinus = NumberFormatEngine.ApplyNegativeStyle(baseFmt, NegativeStyle.AdjacentMinus);
+            Assert.AreEqual("#,##0.00_);-#,##0.00;\"-\"_);@_)", adjMinus.OutputFormat);
+            var leftMinus = NumberFormatEngine.ApplyNegativeStyle(adjMinus.OutputFormat, NegativeStyle.LeftAlignedMinus);
+            Assert.AreEqual("#,##0.00_);\"- \" * #,##0.00;\"-\"_);@_)", leftMinus.OutputFormat);
+            var paren = NumberFormatEngine.ApplyNegativeStyle(leftMinus.OutputFormat, NegativeStyle.Parentheses);
+            Assert.AreEqual(baseFmt, paren.OutputFormat);
 
-            // DR/CR and Arrows
-            var drcr = NumberFormatEngine.ApplyDebitCreditStyle(baseFmt, DebitCreditStyle.AdjacentDrCr);
-            Assert.AreEqual(DebitCreditStyle.AdjacentDrCr, NumberFormatEngine.DetectDebitCreditStyle(drcr.OutputFormat));
-            var arrow = NumberFormatEngine.ApplyMovementArrowStyle(baseFmt, MovementArrowStyle.LeftAlignedUpDown);
-            Assert.AreEqual(MovementArrowStyle.LeftAlignedUpDown, NumberFormatEngine.DetectMovementArrowStyle(arrow.OutputFormat));
+            // DR/CR, Arrows, and Basis Points exact strings
+            Assert.AreEqual("\"DR \" #,##0.00_);\"CR \" (#,##0.00);\"-\"_);@_)", NumberFormatEngine.ApplyDebitCreditStyle(baseFmt, DebitCreditStyle.AdjacentDrCr).OutputFormat);
+            Assert.AreEqual("\"↑ \" #,##0.00_);\"↓ \" (#,##0.00);\"-\"_);@_)", NumberFormatEngine.ApplyMovementArrowStyle(baseFmt, MovementArrowStyle.AdjacentUpDown).OutputFormat);
+            Assert.AreEqual("#,##0.00\" bps\"_);(#,##0.00\" bps\");\"-\"_);@_)", NumberFormatEngine.ApplyBasisPointsDisplaySuffix(baseFmt).OutputFormat);
 
-            // Basis points formula helper
-            Assert.AreEqual("=(A1/B1)*_BasisPoint", NumberFormatEngine.ConvertFormulaToBasisPoints("=A1/B1", useBasisPointConstant: true));
-            Assert.AreEqual("=(A1/B1)*10000", NumberFormatEngine.ConvertFormulaToBasisPoints("=A1/B1", useBasisPointConstant: false));
+            // Bidirectional Basis points formula wrap & inverse unwrap
+            string toBps = NumberFormatEngine.ConvertFormulaToBasisPoints("=A1/B1", true, out bool already1);
+            Assert.IsFalse(already1);
+            Assert.AreEqual("=(A1/B1)*_BasisPoint", toBps);
+
+            string repeated = NumberFormatEngine.ConvertFormulaToBasisPoints(toBps, true, out bool already2);
+            Assert.IsTrue(already2);
+            Assert.AreEqual(toBps, repeated);
+
+            string unwrapped = NumberFormatEngine.ConvertFormulaFromBasisPoints(toBps, true, out bool already3);
+            Assert.IsFalse(already3);
+            Assert.AreEqual("=A1/B1", unwrapped);
+
+            string toRate = NumberFormatEngine.ConvertFormulaFromBasisPoints("=C1", true, out bool already4);
+            Assert.IsFalse(already4);
+            Assert.AreEqual("=(C1)/_BasisPoint", toRate);
         }
 
         [Test]
-        public static void ModelAndFinanceStyleCatalogCountsAndFlagsMatchSpec()
+        public static void ModelQuickAndFinanceStyleCatalogsMatchQ17Q18Q19Spec()
         {
             Assert.AreEqual(25, ModelStyleCatalog.All.Count);
             Assert.IsTrue(ModelStyleCatalog.All.All(s => !s.IncludeNumber && !s.IncludeAlignment && !s.IncludeProtection));
-            Assert.NotNull(ModelStyleCatalog.All.FirstOrDefault(s => s.CompactName == "A_H1"));
-            Assert.NotNull(ModelStyleCatalog.All.FirstOrDefault(s => s.CompactName == "A_Input"));
-            Assert.NotNull(ModelStyleCatalog.All.FirstOrDefault(s => s.CompactName == "A_WIP"));
 
+            var title = ModelStyleCatalog.FindByRoleKey("Title");
+            var h1 = ModelStyleCatalog.FindByRoleKey("H1");
+            var h2 = ModelStyleCatalog.FindByRoleKey("H2");
+            var input = ModelStyleCatalog.FindByRoleKey("Input");
+            var calc = ModelStyleCatalog.FindByRoleKey("Calculation");
+            var linkBook = ModelStyleCatalog.FindByRoleKey("LinkBook");
+            var wip = ModelStyleCatalog.FindByRoleKey("WIP");
+            Assert.AreNear(6.0, title.SizeOffsetPt);
+            Assert.AreNear(4.0, h1.SizeOffsetPt);
+            Assert.AreNear(2.0, h2.SizeOffsetPt);
+            Assert.AreEqual(BorderEdgeStyle.Medium, input.LeftBorder);
+            Assert.AreEqual(BorderEdgeStyle.Thin, calc.LeftBorder);
+            Assert.AreEqual(BorderEdgeStyle.Thin, calc.RightBorder);
+            Assert.AreEqual(BorderEdgeStyle.Double, linkBook.LeftBorder);
+            Assert.AreEqual(BorderEdgeStyle.DashedThin, wip.BottomBorder);
+
+            // Arbitrary prefix support (Q18)
+            Assert.AreEqual("A_H1", ModelStyleCatalog.GetStyleNameForPrefix(h1, "A_"));
+            Assert.AreEqual("Heading 1", ModelStyleCatalog.GetStyleNameForPrefix(h1, ""));
+            Assert.AreEqual("Custom_Heading 1", ModelStyleCatalog.GetStyleNameForPrefix(h1, "Custom_"));
+
+            // 19 Built-in Quick Styles (Q19)
+            Assert.AreEqual(19, ModelStyleCatalog.BuiltInQuickStyles.Count);
+            Assert.IsTrue(ModelStyleCatalog.BuiltInQuickStyles.Any(q => q.Name == "Normal"));
+            Assert.IsTrue(ModelStyleCatalog.BuiltInQuickStyles.Any(q => q.Name == "Explanatory Text"));
+            Assert.IsTrue(ModelStyleCatalog.BuiltInQuickStyles.Any(q => q.Name == "Warning Text"));
+
+            // 26 Z_ finance styles + FF recognition
             var fin = FinanceStyleCatalog.DefaultAll;
             Assert.AreEqual(26, fin.Count);
             Assert.IsTrue(fin.All(s => s.Name.StartsWith("Z_", StringComparison.Ordinal)));
             Assert.IsTrue(fin.All(s => s.IncludeNumber && !s.IncludeFont && !s.IncludeAlignment && !s.IncludeBorder && !s.IncludePatterns && !s.IncludeProtection));
+            Assert.IsTrue(FinanceStyleCatalog.IsRecognizedFinanceStyleName("Z_0.00"));
+            Assert.IsTrue(FinanceStyleCatalog.IsRecognizedFinanceStyleName("FF 0.00"));
         }
 
         [Test]
-        public static void DefinedNameCatalogHas29PickerNamesPlusSeparateTaxReviewAndDependencyGraph()
+        public static void DefinedNameCatalogHas29PickerNamesPlusSeparateTaxReviewAndQ25Q26Signatures()
         {
             Assert.AreEqual(29, DefinedNameCatalog.PickerNames.Count);
             Assert.IsFalse(DefinedNameCatalog.PickerNames.Any(n => n.Name == "Okely_Tax_Analysis_SearchTerms"));
             Assert.AreEqual("Okely_Tax_Analysis_SearchTerms", DefinedNameCatalog.TaxReviewFunction.Name);
 
-            // Dependency resolution puts Okely_TestThreshold before Okely_Narrative_Analysis
+            // Q26: 6-parameter ETS forecast functions + Okely_Check text check
+            var departs = DefinedNameCatalog.FindByName("Okely_Forecast_DepartsFromETS");
+            var within = DefinedNameCatalog.FindByName("Okely_Forecast_WithinETSCI");
+            Assert.AreEqual(6, departs.Parameters.Length);
+            Assert.AreEqual(6, within.Parameters.Length);
+            Assert.Contains("FORECAST.ETS.CONFINT", departs.Formula);
+            Assert.Contains("FORECAST.ETS.CONFINT", within.Formula);
+            Assert.Contains("\"TEXT\"", DefinedNameCatalog.FindByName("Okely_Check").Formula);
+
+            // Q25: Okely_Narrative_Analysis defaults to ALL/ANY and calls Okely_Percent_Change; Okely_Narrative_Movement accepts label
+            var narrAnalysis = DefinedNameCatalog.FindByName("Okely_Narrative_Analysis");
+            Assert.Contains("\"ALL\"", narrAnalysis.Formula);
+            Assert.Contains("Okely_Percent_Change", narrAnalysis.Formula);
+            Assert.Contains("Review: from zero", DefinedNameCatalog.FindByName("Okely_SignificantMovement").Formula);
+            Assert.AreEqual(7, DefinedNameCatalog.FindByName("Okely_Narrative_Movement").Parameters.Length);
+
+            // Dependency resolution puts Okely_TestThreshold and Okely_Percent_Change before Okely_Narrative_Analysis
             var order = DefinedNameCatalog.ResolveInstallOrder(new[] { "Okely_Narrative_Analysis" });
             int idxThresh = order.FindIndex(x => x.Name == "Okely_TestThreshold");
             int idxPct = order.FindIndex(x => x.Name == "Okely_Percent_Change");
@@ -140,22 +204,19 @@ namespace OkelyOffice.Tests
         }
 
         [Test]
-        public static void FormulaTransformerHandlesPrefixRemovalCollisionsAndInlining()
+        public static void FormulaTransformerHandlesPrefixRemovalCollisionsAndInliningGuards()
         {
-            // String literals must never be rewritten
             string formula = "=IF(A1=\"Okely_SafeDivide\", Okely_SafeDivide(B1, C1), 0)";
             Assert.IsTrue(FormulaTransformer.FormulaReferencesIdentifier(formula, "Okely_SafeDivide"));
             string renamed = FormulaTransformer.ReplaceIdentifierInFormula(formula, "Okely_SafeDivide", "SafeDivide");
             Assert.AreEqual("=IF(A1=\"Okely_SafeDivide\", SafeDivide(B1, C1), 0)", renamed);
 
-            // Collision check
             var proposals = FormulaTransformer.ProposeStripOkelyPrefix(
                 new[] { "Okely_SafeDivide", "Okely_ETR" },
                 new[] { "Okely_SafeDivide", "Okely_ETR", "ETR" });
             Assert.IsFalse(proposals.First(p => p.OldName == "Okely_SafeDivide").HasCollision);
             Assert.IsTrue(proposals.First(p => p.OldName == "Okely_ETR").HasCollision);
 
-            // Inline standalone formula
             var installed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
                 { "Okely_SafeDivide", DefinedNameCatalog.FindByName("Okely_SafeDivide").Formula }
@@ -164,17 +225,32 @@ namespace OkelyOffice.Tests
             Assert.IsTrue(inlined.Success);
             Assert.DoesNotContain("Okely_SafeDivide", inlined.InlinedFormula);
             Assert.Contains("LAMBDA(num,den,[fallback]", inlined.InlinedFormula);
+
+            // Q29: Structured reference involving library name is rejected
+            var badStruct = FormulaTransformer.TryInlineLibraryCalls("=SUM(Table1[Okely_SafeDivide])", installed);
+            Assert.IsFalse(badStruct.Success);
         }
 
         [Test]
-        public static void ReferenceFormatterQuotesSheetsEscapesApostrophesAndFormatsFormulas()
+        public static void ReferenceFormatterQuotesSheetsEscapesApostrophesAndRejectsMultiArea()
         {
-            Assert.AreEqual("'O''Brien Summary'!A1:B10", ReferenceFormatter.FormatSheetCellReference("O'Brien Summary", new[] { "$A$1:$B$10" }, asFormula: false));
-            Assert.AreEqual("='Model Sheet'!C2,'Model Sheet'!E4:F8", ReferenceFormatter.FormatSheetCellReference("Model Sheet", new[] { "$C$2", "$E$4:$F$8" }, asFormula: true));
+            Assert.AreEqual("'O''Brien Summary'!A1:B10", ReferenceFormatter.FormatSingleAreaReference("O'Brien Summary", "$A$1:$B$10", asFormula: false));
+            Assert.AreEqual("='Model Sheet'!C2", ReferenceFormatter.FormatSingleAreaReference("Model Sheet", "$C$2", asFormula: true));
+
+            bool threw = false;
+            try
+            {
+                ReferenceFormatter.FormatSheetCellReference("Model Sheet", new[] { "$C$2", "$E$4:$F$8" }, asFormula: true);
+            }
+            catch (ArgumentException)
+            {
+                threw = true;
+            }
+            Assert.IsTrue(threw);
         }
 
         [Test]
-        public static void TaxReviewCatalogContains63ValidRegexesCoveringKeyAustralianTaxTerms()
+        public static void TaxReviewCatalogContains63ValidRegexesAndUsesTblSearchTerms()
         {
             Assert.AreEqual(63, TaxReviewCatalog.DefaultRows.Count);
             foreach (var row in TaxReviewCatalog.DefaultRows)
@@ -202,12 +278,11 @@ namespace OkelyOffice.Tests
             Assert.IsTrue(matchedRoots.Contains("FX"));
             Assert.IsTrue(matchedRoots.Contains("Blackhole expenditure / Business Related costs"));
 
-            // Verify zero-base movement labels and structured table usage in DefinedNameCatalog
             string pctFormula = DefinedNameCatalog.FindByName("Okely_Percent_Change").Formula;
             Assert.Contains("Positive from Zero", pctFormula);
             Assert.Contains("Zero from Positive", pctFormula);
             string taxFormula = DefinedNameCatalog.TaxReviewFunction.Formula;
-            Assert.Contains("Okely_Tax_Analysis_Rules[#Data]", taxFormula);
+            Assert.Contains("tbl_Okely_Tax_Analysis_SearchTerms[#Data]", taxFormula);
         }
     }
 }

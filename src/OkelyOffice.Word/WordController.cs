@@ -168,7 +168,30 @@ namespace OkelyOffice.Word
                     ? AlignmentButtonKind.Centre
                     : AlignmentButtonKind.TopRight;
 
-            AlignmentDecision dec = _alignmentCycle.Next(btn, targetKey);
+            bool hasShapes = TryGetSelectedTextShapes((object)sel, out List<dynamic> shapes);
+            List<dynamic> cells = null;
+            bool hasCells = !hasShapes && _tableAndBullet.TryResolveTargetCells((object)sel, out cells);
+
+            VerticalAlign? currentUniformV = null;
+            bool matchesH = false;
+            if (hasShapes)
+            {
+                currentUniformV = InspectUniformShapeVerticalAnchor(shapes);
+                matchesH = true;
+            }
+            else if (hasCells)
+            {
+                currentUniformV = InspectUniformCellVerticalAlign(cells);
+                matchesH = true;
+            }
+
+            AlignmentDecision dec = _alignmentCycle.Next(
+                btn,
+                targetKey,
+                currentUniformVertical: currentUniformV,
+                inspectLiveState: hasShapes || hasCells,
+                currentMatchesHorizontal: matchesH);
+
             int wdAlignH = dec.Horizontal == HorizontalAlign.Left ? 0 // wdAlignParagraphLeft
                          : dec.Horizontal == HorizontalAlign.Center ? 1 // wdAlignParagraphCenter
                          : 2; // wdAlignParagraphRight
@@ -179,24 +202,31 @@ namespace OkelyOffice.Word
                           : dec.Vertical == VerticalAlign.Middle ? 3 // msoAnchorMiddle
                           : 4; // msoAnchorBottom
 
+            int savedStart = -1, savedEnd = -1;
+            try { savedStart = Convert.ToInt32(sel.Start); savedEnd = Convert.ToInt32(sel.End); } catch { }
+
             RunWithUndo("Okely Alignment", () =>
             {
-                if (TryGetSelectedTextShapes((object)sel, out List<dynamic> shapes))
+                if (hasShapes)
                 {
                     foreach (dynamic shp in shapes)
                     {
-                        shp.TextFrame.TextRange.ParagraphFormat.Alignment = wdAlignH;
+                        try { shp.TextFrame.TextRange.ParagraphFormat.Alignment = wdAlignH; } catch { }
                         try { shp.TextFrame.VerticalAnchor = msoAnchor; } catch { }
                     }
                     return;
                 }
 
-                if (_tableAndBullet.TryResolveTargetCells((object)sel, out List<dynamic> cells))
+                if (hasCells)
                 {
                     foreach (dynamic cell in cells)
                     {
-                        cell.Range.ParagraphFormat.Alignment = wdAlignH;
-                        cell.VerticalAlignment = wdCellV;
+                        try
+                        {
+                            cell.Range.ParagraphFormat.Alignment = wdAlignH;
+                            cell.VerticalAlignment = wdCellV;
+                        }
+                        catch { }
                     }
                     return;
                 }
@@ -204,6 +234,45 @@ namespace OkelyOffice.Word
                 // Ordinary paragraphs: horizontal alignment only
                 sel.ParagraphFormat.Alignment = wdAlignH;
             });
+
+            if (!hasShapes && savedStart >= 0 && savedEnd >= savedStart)
+            {
+                try { sel.SetRange(savedStart, savedEnd); } catch { }
+            }
+        }
+
+        private static VerticalAlign? InspectUniformCellVerticalAlign(List<dynamic> cells)
+        {
+            VerticalAlign? uniform = null;
+            foreach (dynamic cell in cells)
+            {
+                try
+                {
+                    int v = Convert.ToInt32(cell.VerticalAlignment);
+                    VerticalAlign mapped = v == 0 ? VerticalAlign.Top : v == 1 ? VerticalAlign.Middle : VerticalAlign.Bottom;
+                    if (!uniform.HasValue) uniform = mapped;
+                    else if (uniform.Value != mapped) return null; // Mixed
+                }
+                catch { }
+            }
+            return uniform;
+        }
+
+        private static VerticalAlign? InspectUniformShapeVerticalAnchor(List<dynamic> shapes)
+        {
+            VerticalAlign? uniform = null;
+            foreach (dynamic shp in shapes)
+            {
+                try
+                {
+                    int v = Convert.ToInt32(shp.TextFrame.VerticalAnchor);
+                    VerticalAlign mapped = v == 1 ? VerticalAlign.Top : v == 3 ? VerticalAlign.Middle : VerticalAlign.Bottom;
+                    if (!uniform.HasValue) uniform = mapped;
+                    else if (uniform.Value != mapped) return null; // Mixed
+                }
+                catch { }
+            }
+            return uniform;
         }
 
         // ---- Profile Colours (11 controls) ----
@@ -512,26 +581,41 @@ namespace OkelyOffice.Word
             shapes = new List<dynamic>();
             try
             {
-                // wdSelectionShape = 8, wdSelectionInlineShape = 7, or caret inside a shape's StoryType == wdTextFrameStory (5)
                 int selType = Convert.ToInt32(sel.Type);
                 if (selType == 8 && sel.ShapeRange != null && Convert.ToInt32(sel.ShapeRange.Count) > 0)
                 {
                     foreach (dynamic shp in sel.ShapeRange)
                     {
-                        try
-                        {
-                            if (Convert.ToInt32(shp.TextFrame.HasText) != 0 || shp.TextFrame != null)
-                            {
-                                shapes.Add(shp);
-                            }
-                        }
-                        catch { }
+                        CollectWordTextShapesRecursive(shp, shapes);
                     }
                     return shapes.Count > 0;
                 }
             }
             catch { }
             return false;
+        }
+
+        private static void CollectWordTextShapesRecursive(dynamic shp, List<dynamic> target)
+        {
+            try
+            {
+                int shpType = 0;
+                try { shpType = Convert.ToInt32(shp.Type); } catch { }
+                if (shpType == 6) // msoGroup = 6
+                {
+                    foreach (dynamic child in shp.GroupItems)
+                    {
+                        CollectWordTextShapesRecursive(child, target);
+                    }
+                    return;
+                }
+
+                if (Convert.ToInt32(shp.TextFrame.HasText) != 0 || shp.TextFrame != null)
+                {
+                    target.Add(shp);
+                }
+            }
+            catch { }
         }
 
         private string BuildSelectionTargetKey(dynamic sel)

@@ -24,7 +24,6 @@ namespace OkelyOffice.Tests
             var pass1 = DraftParagraphAnalyzer.ApplyPlanInMemory(blocks);
             var pass2 = DraftParagraphAnalyzer.ApplyPlanInMemory(pass1);
 
-            // Idempotency: exact same count and kinds after 2nd pass
             Assert.AreEqual(pass1.Count, pass2.Count);
             for (int i = 0; i < pass1.Count; i++)
             {
@@ -32,25 +31,27 @@ namespace OkelyOffice.Tests
                 Assert.AreEqual(pass1[i].Text, pass2[i].Text);
             }
 
-            // Verify exact structural expectations:
-            // First | Blank | Second | Blank | Item 1 | Item 2 | Blank | Table | Blank | Closing | Blank | Kind regards, | Alex Rivera
             Assert.AreEqual(13, pass1.Count);
             Assert.AreEqual(DraftBlockKind.Blank, pass1[1].Kind);
             Assert.AreEqual(DraftBlockKind.ListItem, pass1[4].Kind);
-            Assert.AreEqual(DraftBlockKind.ListItem, pass1[5].Kind); // No blank between adjacent list items!
-            Assert.AreEqual(DraftBlockKind.Blank, pass1[6].Kind);    // Single blank before table!
+            Assert.AreEqual(DraftBlockKind.ListItem, pass1[5].Kind);
+            Assert.AreEqual(DraftBlockKind.Blank, pass1[6].Kind);
             Assert.AreEqual(DraftBlockKind.Table, pass1[7].Kind);
-            Assert.AreEqual(DraftBlockKind.Blank, pass1[8].Kind);    // Single blank after table!
+            Assert.AreEqual(DraftBlockKind.Blank, pass1[8].Kind);
             Assert.AreEqual("Kind regards,", pass1[11].Text);
-            Assert.AreEqual("Alex Rivera", pass1[12].Text);          // Sign-off stays consecutive with sender name!
+            Assert.AreEqual("Alex Rivera", pass1[12].Text);
         }
 
         [Test]
-        public static void NumericColumnAnalyzerRightAlignsAmountsAndPreservesIdsLeadingZerosAndMixedColumns()
+        public static void NumericColumnAnalyzerRightAlignsAmountsMarksNaAsTextAndPreservesIds()
         {
-            // Genuine numeric column with parentheses, currency, and neutral placeholders
-            var amounts = NumericColumnAnalyzer.ClassifyColumn(1, "Amount (AUD)", new[] { "$1,250.00", "($450.50)", "-", "nil", "N/A", "2,000" });
+            // Genuine numeric column with parentheses, currency, and allowed placeholders (-, –, —, nil, empty)
+            var amounts = NumericColumnAnalyzer.ClassifyColumn(1, "Amount (AUD)", new[] { "$1,250.00", "($450.50)", "-", "–", "nil", "", "2,000" });
             Assert.IsTrue(amounts.ShouldRightAlign);
+
+            // Q42: "N/A" marks the column as text (not a numeric placeholder)
+            var withNa = NumericColumnAnalyzer.ClassifyColumn(1, "Amount", new[] { "$1,250.00", "N/A", "2,000" });
+            Assert.IsFalse(withNa.ShouldRightAlign);
 
             // Leading-zero account identifier column must NOT be right-aligned
             var accountId = NumericColumnAnalyzer.ClassifyColumn(2, "Code", new[] { "001245", "009876", "000412" });
@@ -70,28 +71,31 @@ namespace OkelyOffice.Tests
         }
 
         [Test]
-        public static void ExportNamingServiceHandlesUnicodeCollisionsAndTimezoneToggle()
+        public static void ExportNamingServiceUsesQ44Q45TimestampsUnderscoresPromptPatternAndCollision2()
         {
             var instant = new DateTimeOffset(2026, 1, 1, 16, 0, 0, TimeSpan.Zero);
 
-            string perthName = ExportNamingService.BuildEmailExportFileName(instant, "Résumé: Q1/Q2 Review — Café", useUtc: false);
-            Assert.Contains("2026-01-02 000000 AWST", perthName);
-            Assert.Contains("Résumé", perthName);
-            Assert.Contains("Café", perthName);
+            string perthName = ExportNamingService.BuildEmailExportFileName(instant, "Résumé: Q1/Q2 Review — Café...", useUtc: false);
+            Assert.Contains("2026-01-02T000000+0800", perthName);
+            Assert.Contains("Résumé_ Q1_Q2 Review — Café", perthName);
             Assert.DoesNotContain(":", perthName);
             Assert.DoesNotContain("/", perthName);
+            Assert.IsFalse(perthName.EndsWith("..msg", StringComparison.Ordinal));
 
-            string utcDraftName = ExportNamingService.BuildEmailExportFileName(instant, "Draft Note", useUtc: true, isUnsentDraftExport: true, prefixTag: "Review Draft");
-            Assert.Contains("Review Draft - 2026-01-01 160000 UTC [DraftExport]", utcDraftName);
+            string promptName = ExportNamingService.BuildPromptExportFileName(instant, isUnsentDraft: true, "Draft Note", PromptExportKind.ReviewDraft, useUtc: true);
+            Assert.AreEqual("2026-01-01T160000Z_draft_Draft Note_review-draft.msg", promptName);
 
-            // Collision avoidance never silently replaces existing files
+            // Collisions start at " (2)" then increment to " (3)"
             var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
-                @"C:\Exports\test.msg",
-                @"C:\Exports\test (1).msg"
+                @"C:\Exports\test.msg"
             };
-            string unique = ExportNamingService.ResolveUniquePath(@"C:\Exports", "test.msg", p => existing.Contains(p));
-            Assert.AreEqual(@"C:\Exports\test (2).msg", unique);
+            string firstCollision = ExportNamingService.ResolveUniquePath(@"C:\Exports", "test.msg", p => existing.Contains(p));
+            Assert.AreEqual(@"C:\Exports\test (2).msg", firstCollision);
+
+            existing.Add(@"C:\Exports\test (2).msg");
+            string secondCollision = ExportNamingService.ResolveUniquePath(@"C:\Exports", "test.msg", p => existing.Contains(p));
+            Assert.AreEqual(@"C:\Exports\test (3).msg", secondCollision);
         }
 
         [Test]
@@ -100,7 +104,6 @@ namespace OkelyOffice.Tests
             var sentUtc = new DateTimeOffset(2026, 1, 1, 16, 0, 0, TimeSpan.Zero);      // Fri 2 Jan 2026 00:00 Perth
             var receivedUtc = new DateTimeOffset(2026, 1, 1, 16, 5, 0, TimeSpan.Zero);  // Fri 2 Jan 2026 00:05 Perth
 
-            // Received mail: Email time uses ReceivedInstant (00:05 Perth / 16:05 GMT), Sender+day uses SentInstant (00:00 Perth)
             var receivedMail = new MailTimingInput
             {
                 IsSent = true,
@@ -123,16 +126,13 @@ namespace OkelyOffice.Tests
             Assert.IsTrue(senderTimeLocal.Success);
             Assert.AreEqual("Jordan Chen (Friday, 2 January 2026 00:00 Perth)", senderTimeLocal.ClipboardText);
 
-            // Sent-folder copy uses SentInstant for Email time
             receivedMail.IsInSentFolder = true;
             var sentEmailTime = ItemTimeFormatter.FormatEmailTime(receivedMail);
             Assert.Contains("00:00 Perth", sentEmailTime.ClipboardText);
 
-            // Unsent draft rejected
             var unsent = ItemTimeFormatter.FormatEmailTime(new MailTimingInput { IsSent = false, SentInstant = sentUtc });
             Assert.IsFalse(unsent.Success);
 
-            // All-day appointment: no invented clock time or GMT instant
             var allDay = ItemTimeFormatter.FormatMeetingTime(new AppointmentTimingInput
             {
                 OrganiserDisplayName = "Alex Rivera",
@@ -143,7 +143,6 @@ namespace OkelyOffice.Tests
             Assert.Contains("all-day", allDay.ClipboardText);
             Assert.DoesNotContain("GMT", allDay.ClipboardText);
 
-            // Recurring series master rejected
             var series = ItemTimeFormatter.FormatMeetingTime(new AppointmentTimingInput
             {
                 OrganiserDisplayName = "Alex Rivera",
@@ -156,21 +155,17 @@ namespace OkelyOffice.Tests
         [Test]
         public static void ApprovalSubjectHeadingIdempotencyExternalPromptsAndThanksAgainWork()
         {
-            // Thanks again sign-off detection
             Assert.IsTrue(DraftParagraphAnalyzer.IsSignOffLine("Thanks again,"));
 
-            // Subject prefix normalisation
             Assert.AreEqual("[FOR REVIEW] RE: Q3 Tax Update", PromptTemplates.FormatApprovalSubject("RE: FW: [FOR REVIEW] [] Q3 Tax Update"));
             Assert.AreEqual("[FOR REVIEW] RE: Budget Note", PromptTemplates.FormatApprovalSubject("Budget Note"));
 
-            // Approval heading never leaks Bcc & detects already-prepared drafts
             string heading = PromptTemplates.BuildApprovalHeadingText("Hi", "alice@example.invalid", "bob@example.invalid", isForwardedMail: false);
             Assert.Contains("DRAFT\rTo: alice@example.invalid\rCc: bob@example.invalid", heading);
             Assert.DoesNotContain("Bcc", heading);
             Assert.IsTrue(PromptTemplates.IsAlreadyPreparedApprovalText(heading + "Proposed body text.", "Hi"));
             Assert.IsFalse(PromptTemplates.IsAlreadyPreparedApprovalText("Regular email body.", "Hi"));
 
-            // External editable Prompt_*.txt override + untrusted source boundary
             string tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "OkelyPromptTest_" + Guid.NewGuid().ToString("N"));
             System.IO.Directory.CreateDirectory(tempDir);
             try

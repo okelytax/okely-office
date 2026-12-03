@@ -113,7 +113,9 @@ namespace OkelyOffice.IntegrationTests
                     mTop > 0.25f && mTop < 0.32f && Math.Abs(mBot) < 0.01f && mLeft > 0.25f && mLeft < 0.32f,
                     $"Top={mTop}, Bottom={mBot}, Left={mLeft}");
 
-                // Alignment TopLeft vertical cycle: Top(1) -> Middle(3) -> Bottom(4)
+                // Alignment TopLeft vertical cycle: starting from Bottom-Right -> Top(1) -> Middle(3) -> Bottom(4)
+                tb1.TextFrame2.VerticalAnchor = 4;
+                tb1.TextFrame2.TextRange.ParagraphFormat.Alignment = 3;
                 addInObj.InvokeCommand("Align", "TopLeft");
                 int v1 = Convert.ToInt32(tb1.TextFrame2.VerticalAnchor);
                 addInObj.InvokeCommand("Align", "TopLeft");

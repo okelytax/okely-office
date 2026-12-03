@@ -15,7 +15,7 @@ namespace OkelyOffice.Excel
         [DispId(1558)]
         void SheetSelectionChange([MarshalAs(UnmanagedType.IDispatch)] object sh, [MarshalAs(UnmanagedType.IDispatch)] object target);
 
-        [DispId(1559)]
+        [DispId(1560)]
         void SheetBeforeRightClick([MarshalAs(UnmanagedType.IDispatch)] object sh, [MarshalAs(UnmanagedType.IDispatch)] object target, [In, Out] ref bool cancel);
 
         [DispId(1561)]

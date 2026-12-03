@@ -232,14 +232,14 @@ namespace OkelyOffice.Outlook
 
                 if (tag == "Reset")
                 {
-                    ApplyBulletGeometry(doc.Application, targetRange, BulletGeometry.DefaultReset, ensureBulletApplied: true);
+                    ApplyBulletGeometry(doc.Application, targetRange, BulletGeometry.DefaultReset, ensureBulletApplied: true, bulletFont: _ctrl.Profile.BulletFont);
                     return;
                 }
 
                 if (tag == "ProfileDefault")
                 {
-                    var bp = _ctrl.Profile.BulletPreset;
-                    ApplyBulletGeometry(doc.Application, targetRange, new BulletGeometry(bp.MarginToBulletCm, bp.BulletToTextCm), ensureBulletApplied: true);
+                    BulletProfilePreset bp = _ctrl.Profile.GetEffectiveBulletPreset(clampOutlookRange: true);
+                    ApplyBulletGeometry(doc.Application, targetRange, new BulletGeometry(0.0, bp.BulletToTextCm), ensureBulletApplied: true, bulletFont: _ctrl.Profile.BulletFont);
                     return;
                 }
 
@@ -251,10 +251,10 @@ namespace OkelyOffice.Outlook
 
                     if (tag == "MbInc") geom = geom.AdjustMargin(0.10);
                     else if (tag == "MbDec") geom = geom.AdjustMargin(-0.10);
-                    else if (tag == "BtInc") geom = geom.AdjustGap(0.10);
-                    else if (tag == "BtDec") geom = geom.AdjustGap(-0.10);
+                    else if (tag == "BtInc") geom = geom.AdjustGap(0.10, minGapCm: 0.10);
+                    else if (tag == "BtDec") geom = geom.AdjustGap(-0.10, minGapCm: 0.10);
 
-                    ApplyBulletGeometry(doc.Application, p.Range, geom, ensureBulletApplied: false);
+                    ApplyBulletGeometry(doc.Application, p.Range, geom, ensureBulletApplied: false, bulletFont: _ctrl.Profile.BulletFont);
                 }
             });
         }
@@ -311,7 +311,12 @@ namespace OkelyOffice.Outlook
         public void ApplySwatch(string swatchTag, object context)
         {
             if (!Enum.TryParse(swatchTag, true, out SwatchKind kind)) return;
-            ColorApplicationResult res = _ctrl.Profile.Palette.ResolveApplication(kind, _ctrl.ColorTextMode, _ctrl.ColorFillMode);
+            ColorApplicationResult res = _ctrl.Profile.Palette.ResolveApplication(
+                kind,
+                _ctrl.ColorTextMode,
+                _ctrl.ColorFillMode,
+                lightFallback: System.Drawing.SystemColors.Window,
+                darkFallback: System.Drawing.SystemColors.ControlText);
             if (!res.Applied)
             {
                 UiPrompts.ShowInfo("Okely Office - Profile Colours", res.Message);
@@ -504,8 +509,9 @@ namespace OkelyOffice.Outlook
             }
         }
 
-        private static void ApplyBulletGeometry(dynamic wordApp, dynamic range, BulletGeometry geom, bool ensureBulletApplied)
+        private static void ApplyBulletGeometry(dynamic wordApp, dynamic range, BulletGeometry geom, bool ensureBulletApplied, string bulletFont = null)
         {
+            int trailingChar = geom.UsesTrailingSpace ? 1 : 0; // wdTrailingSpace=1 (<0.15 cm), wdTrailingTab=0 (>=0.15 cm)
             if (ensureBulletApplied)
             {
                 dynamic gallery = wordApp.ListGalleries[1];
@@ -514,7 +520,11 @@ namespace OkelyOffice.Outlook
                 level.NumberPosition = (float)geom.MarkerPositionPt;
                 level.TextPosition = (float)geom.TextPositionPt;
                 level.TabPosition = (float)geom.TextPositionPt;
-                level.TrailingCharacter = 0;
+                level.TrailingCharacter = trailingChar;
+                if (!string.IsNullOrWhiteSpace(bulletFont))
+                {
+                    try { level.Font.Name = bulletFont; } catch { }
+                }
                 range.ListFormat.ApplyListTemplateWithLevel(template, ContinuePreviousList: false, ApplyTo: 0, DefaultListBehavior: 2);
             }
             try
@@ -527,6 +537,11 @@ namespace OkelyOffice.Outlook
                     lvl.NumberPosition = (float)geom.MarkerPositionPt;
                     lvl.TextPosition = (float)geom.TextPositionPt;
                     lvl.TabPosition = (float)geom.TextPositionPt;
+                    lvl.TrailingCharacter = trailingChar;
+                    if (!string.IsNullOrWhiteSpace(bulletFont))
+                    {
+                        try { lvl.Font.Name = bulletFont; } catch { }
+                    }
                 }
             }
             catch { }

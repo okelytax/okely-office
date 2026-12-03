@@ -5,6 +5,8 @@ namespace OkelyOffice.Core
 {
     public struct BulletGeometry
     {
+        public const double TrailingSpaceThresholdCm = 0.15;
+
         public double MarginToBulletCm { get; }
         public double BulletToTextCm { get; }
 
@@ -18,6 +20,12 @@ namespace OkelyOffice.Core
         public double TextPositionPt => GeometryHelpers.CmToPoints(MarginToBulletCm + BulletToTextCm);
         public double HangingIndentPt => -GeometryHelpers.CmToPoints(BulletToTextCm);
 
+        /// <summary>
+        /// Word/Outlook bullet trailing separator rule: gaps below 0.15 cm (including 0) use a trailing space;
+        /// gaps at or above 0.15 cm use a trailing tab.
+        /// </summary>
+        public bool UsesTrailingSpace => BulletToTextCm < TrailingSpaceThresholdCm;
+
         public static BulletGeometry DefaultReset => new BulletGeometry(0.0, 0.10);
 
         public BulletGeometry AdjustMargin(double deltaCm)
@@ -25,9 +33,10 @@ namespace OkelyOffice.Core
             return new BulletGeometry(Math.Max(0.0, MarginToBulletCm + deltaCm), BulletToTextCm);
         }
 
-        public BulletGeometry AdjustGap(double deltaCm)
+        public BulletGeometry AdjustGap(double deltaCm, double minGapCm = 0.0)
         {
-            return new BulletGeometry(MarginToBulletCm, Math.Max(0.0, BulletToTextCm + deltaCm));
+            double floor = Math.Max(0.0, minGapCm);
+            return new BulletGeometry(MarginToBulletCm, Math.Max(floor, BulletToTextCm + deltaCm));
         }
 
         public static BulletGeometry FromWordIndents(double leftIndentPt, double firstLineIndentPt)

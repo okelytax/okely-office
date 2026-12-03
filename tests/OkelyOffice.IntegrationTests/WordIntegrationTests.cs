@@ -121,22 +121,20 @@ namespace OkelyOffice.IntegrationTests
                     Math.Abs(Convert.ToSingle(t2.Cell(1, 1).Range.ParagraphFormat.SpaceAfter) - 18f) < 0.1f,
                     $"c22='{c22AfterWhole}', neighbor='{neighborText}'");
 
-                // Alignment cycles: TopLeft stays Top, Centre cycles Middle -> Bottom -> Top
+                // Alignment cycles (Q33): table cells cycle Top(0) -> Middle(1) -> Bottom(3) -> Top(0)
+                t1.Cell(1, 1).VerticalAlignment = 3; // Start from Bottom so first click on TopLeft cycles to Top(0)
                 t1.Cell(1, 1).Select();
                 addInObj.InvokeCommand("Align", "TopLeft");
-                int tl1 = Convert.ToInt32(t1.Cell(1, 1).VerticalAlignment);
+                int v1 = Convert.ToInt32(t1.Cell(1, 1).VerticalAlignment);
                 addInObj.InvokeCommand("Align", "TopLeft");
-                int tl2 = Convert.ToInt32(t1.Cell(1, 1).VerticalAlignment);
-
-                addInObj.InvokeCommand("Align", "Centre");
-                int c1 = Convert.ToInt32(t1.Cell(1, 1).VerticalAlignment);
-                addInObj.InvokeCommand("Align", "Centre");
-                int c2 = Convert.ToInt32(t1.Cell(1, 1).VerticalAlignment);
-                addInObj.InvokeCommand("Align", "Centre");
-                int c3 = Convert.ToInt32(t1.Cell(1, 1).VerticalAlignment);
-                ctx.Check("Word", "Alignment TopLeft fixed + Centre cycles Middle->Bottom->Top",
-                    tl1 == 0 && tl2 == 0 && c1 == 1 && c2 == 3 && c3 == 0,
-                    $"TL=({tl1},{tl2}), Centre=({c1},{c2},{c3})");
+                int v2 = Convert.ToInt32(t1.Cell(1, 1).VerticalAlignment);
+                addInObj.InvokeCommand("Align", "TopLeft");
+                int v3 = Convert.ToInt32(t1.Cell(1, 1).VerticalAlignment);
+                addInObj.InvokeCommand("Align", "TopLeft");
+                int v4 = Convert.ToInt32(t1.Cell(1, 1).VerticalAlignment);
+                ctx.Check("Word", "Alignment cycles table-cell vertical alignment Top->Centre->Bottom->Top",
+                    v1 == 0 && v2 == 1 && v3 == 3 && v4 == 0,
+                    $"VerticalAlignments=({v1},{v2},{v3},{v4})");
 
                 // Copy Table / Paste Table preserves target cell text
                 t1.TopPadding = 5.0f;

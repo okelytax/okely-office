@@ -14,21 +14,29 @@ namespace OkelyOffice.Outlook
         void NewExplorer([MarshalAs(UnmanagedType.IDispatch)] object explorer);
     }
 
+    /// <summary>
+    /// DispIds verified directly against Microsoft Outlook ExplorerEvents_10 ({0006300F-0000-0000-C000-000000000046}):
+    /// FolderSwitch=61442 (0xF002), SelectionChange=61447 (0xF007), Close=61448 (0xF008),
+    /// InlineResponse=64658 (0xFC92), InlineResponseClose=64662 (0xFC96).
+    /// </summary>
     [ComImport]
     [Guid("0006300F-0000-0000-C000-000000000046")]
     [InterfaceType(ComInterfaceType.InterfaceIsIDispatch)]
     internal interface IOutlookExplorerEvents10
     {
         [DispId(61442)]
+        void FolderSwitch();
+
+        [DispId(61447)]
         void SelectionChange();
 
         [DispId(61448)]
         void Close();
 
-        [DispId(64662)]
+        [DispId(64658)]
         void InlineResponse([MarshalAs(UnmanagedType.IDispatch)] object item);
 
-        [DispId(64666)]
+        [DispId(64662)]
         void InlineResponseClose();
     }
 
@@ -66,6 +74,11 @@ namespace OkelyOffice.Outlook
         }
 
         public void Attach(ComEventSubscription subscription) => _subscription = subscription;
+
+        public void FolderSwitch()
+        {
+            try { _controller.InvalidateAllRibbons(); } catch { }
+        }
 
         public void SelectionChange()
         {

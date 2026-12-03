@@ -128,6 +128,9 @@ namespace OkelyOffice.Excel
         public string GetBillionsLabel(IRibbonControl control) => Controller.GetScaleButtonLabel(3);
         public string GetTrillionsLabel(IRibbonControl control) => Controller.GetScaleButtonLabel(4);
         public string GetDecimalsLabel(IRibbonControl control) => Controller.GetDecimalsButtonLabel();
+        public string GetNegativesLabel(IRibbonControl control) => Controller.GetNegativesButtonLabel();
+        public string GetCurrencyLabel(IRibbonControl control) => Controller.GetCurrencyButtonLabel();
+        public string GetFormatSupertip(IRibbonControl control) => Controller.GetFormatSupertip(control.Tag);
         public string GetZerosMenuLabel(IRibbonControl control) => Controller.GetZerosMenuLabel();
         public string GetZeroMixedLabel(IRibbonControl control) => Controller.GetZeroMixedLabel();
 
@@ -167,9 +170,8 @@ namespace OkelyOffice.Excel
         public bool GetZuluPressed(IRibbonControl control) => Controller.ZuluUtc;
         public void OnZuluToggle(IRibbonControl control, bool pressed) => Controller.SetZuluUtc(pressed);
         public string GetCopyTimeLabel(IRibbonControl control) => Controller.ZuluUtc ? "Time (UTC)" : "Time (Perth)";
+        public string GetCopyTimeSupertip(IRibbonControl control) => Controller.GetCopyTimeSupertip();
         public bool GetCopyLinkRangeEnabled(IRibbonControl control) => Controller.IsCopyLinkToRangeEnabled();
-        public bool GetFullRightClickPressed(IRibbonControl control) => Controller.FullRightClickMenus;
-        public void OnFullRightClickToggle(IRibbonControl control, bool pressed) => Controller.SetFullRightClickMenus(pressed);
         public string GetBuildIndicatorLabel(IRibbonControl control) => Controller.GetBuildIndicatorLabel();
         public void OnToolAction(IRibbonControl control) => Controller.ExecuteToolAction(control.Tag);
     }

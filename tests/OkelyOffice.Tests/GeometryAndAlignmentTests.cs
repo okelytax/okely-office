@@ -24,11 +24,12 @@ namespace OkelyOffice.Tests
         }
 
         [Test]
-        public static void BulletGeometryFloorsAtZeroAndPreservesIndependentDistance()
+        public static void BulletGeometryFloorsTrailingSpaceThresholdAndIndentsWorkCorrectly()
         {
             var g = BulletGeometry.DefaultReset;
             Assert.AreNear(0.0, g.MarginToBulletCm);
             Assert.AreNear(0.10, g.BulletToTextCm);
+            Assert.IsTrue(g.UsesTrailingSpace); // < 0.15 cm uses trailing space (Q30)
 
             g = g.AdjustMargin(0.10);
             Assert.AreNear(0.10, g.MarginToBulletCm);
@@ -39,14 +40,18 @@ namespace OkelyOffice.Tests
             Assert.AreNear(0.0, g.MarginToBulletCm);
             Assert.AreNear(0.10, g.BulletToTextCm);
 
-            // Adjusting gap preserves margin
+            // Adjusting gap >= 0.15 cm switches to trailing tab
             g = g.AdjustMargin(0.30).AdjustGap(0.10);
             Assert.AreNear(0.30, g.MarginToBulletCm);
             Assert.AreNear(0.20, g.BulletToTextCm);
+            Assert.IsFalse(g.UsesTrailingSpace);
 
-            g = g.AdjustGap(-0.50);
-            Assert.AreNear(0.30, g.MarginToBulletCm);
-            Assert.AreNear(0.0, g.BulletToTextCm);
+            // Word/Outlook B>T floor at 0.10 cm vs PowerPoint floor at 0.0 cm
+            var wordGap = g.AdjustGap(-0.50, minGapCm: 0.10);
+            Assert.AreNear(0.10, wordGap.BulletToTextCm);
+
+            var pptGap = g.AdjustGap(-0.50, minGapCm: 0.0);
+            Assert.AreNear(0.0, pptGap.BulletToTextCm);
 
             // Wrapped line alignment math: TextPosition = Margin + Gap, Hanging = -Gap
             var g2 = new BulletGeometry(0.25, 0.40);
@@ -58,30 +63,24 @@ namespace OkelyOffice.Tests
         }
 
         [Test]
-        public static void AlignmentCyclesMatchEachHostSpecification()
+        public static void AlignmentCyclesMatchEachHostSpecificationIncludingMixedLiveState()
         {
-            // Word: TopLeft stays fixed; Centre cycles M->B->T; TopRight cycles T->M->B
+            // Word (Q33): all three buttons cycle Top -> Middle -> Bottom -> Top; mixed selection starts at Top
             var word = new AlignmentCycleEngine(OfficeHostKind.Word);
-            Assert.AreEqual(VerticalAlign.Top, word.Next(AlignmentButtonKind.TopLeft, "sel1").Vertical);
-            Assert.AreEqual(VerticalAlign.Top, word.Next(AlignmentButtonKind.TopLeft, "sel1").Vertical);
+            Assert.AreEqual(VerticalAlign.Top, word.Next(AlignmentButtonKind.TopLeft, "sel1", null, inspectLiveState: true).Vertical);
+            Assert.AreEqual(VerticalAlign.Middle, word.Next(AlignmentButtonKind.TopLeft, "sel1", VerticalAlign.Top, inspectLiveState: true, currentMatchesHorizontal: true).Vertical);
+            Assert.AreEqual(VerticalAlign.Bottom, word.Next(AlignmentButtonKind.TopLeft, "sel1", VerticalAlign.Middle, inspectLiveState: true, currentMatchesHorizontal: true).Vertical);
+            Assert.AreEqual(VerticalAlign.Top, word.Next(AlignmentButtonKind.TopLeft, "sel1", VerticalAlign.Bottom, inspectLiveState: true, currentMatchesHorizontal: true).Vertical);
 
-            Assert.AreEqual(VerticalAlign.Middle, word.Next(AlignmentButtonKind.Centre, "sel1").Vertical);
-            Assert.AreEqual(VerticalAlign.Bottom, word.Next(AlignmentButtonKind.Centre, "sel1").Vertical);
-            Assert.AreEqual(VerticalAlign.Top, word.Next(AlignmentButtonKind.Centre, "sel1").Vertical);
-            Assert.AreEqual(VerticalAlign.Middle, word.Next(AlignmentButtonKind.Centre, "sel1").Vertical);
+            // Word mixed selection on Centre starts at Top
+            Assert.AreEqual(VerticalAlign.Top, word.Next(AlignmentButtonKind.Centre, "selMixed", null, inspectLiveState: true).Vertical);
 
-            Assert.AreEqual(VerticalAlign.Top, word.Next(AlignmentButtonKind.TopRight, "sel1").Vertical);
-            Assert.AreEqual(VerticalAlign.Middle, word.Next(AlignmentButtonKind.TopRight, "sel1").Vertical);
-            Assert.AreEqual(VerticalAlign.Bottom, word.Next(AlignmentButtonKind.TopRight, "sel1").Vertical);
-
-            // PowerPoint & Excel: TopLeft ALSO cycles T->M->B
+            // PowerPoint (Q39): mixed selection starts at button anchor (Top for TopLeft, Middle for Centre); uniform advances T->M->B->T
             var ppt = new AlignmentCycleEngine(OfficeHostKind.PowerPoint);
-            Assert.AreEqual(VerticalAlign.Top, ppt.Next(AlignmentButtonKind.TopLeft, "tbl1").Vertical);
-            Assert.AreEqual(VerticalAlign.Middle, ppt.Next(AlignmentButtonKind.TopLeft, "tbl1").Vertical);
-            Assert.AreEqual(VerticalAlign.Bottom, ppt.Next(AlignmentButtonKind.TopLeft, "tbl1").Vertical);
-
-            // Fresh selection resets cycle
-            Assert.AreEqual(VerticalAlign.Top, ppt.Next(AlignmentButtonKind.TopLeft, "tbl2").Vertical);
+            Assert.AreEqual(VerticalAlign.Top, ppt.Next(AlignmentButtonKind.TopLeft, "tbl1", null, inspectLiveState: true).Vertical);
+            Assert.AreEqual(VerticalAlign.Middle, ppt.Next(AlignmentButtonKind.TopLeft, "tbl1", VerticalAlign.Top, inspectLiveState: true, currentMatchesHorizontal: true).Vertical);
+            Assert.AreEqual(VerticalAlign.Bottom, ppt.Next(AlignmentButtonKind.TopLeft, "tbl1", VerticalAlign.Middle, inspectLiveState: true, currentMatchesHorizontal: true).Vertical);
+            Assert.AreEqual(VerticalAlign.Middle, ppt.Next(AlignmentButtonKind.Centre, "tblMixed", null, inspectLiveState: true).Vertical);
 
             // Outlook: all three fixed, never cycle
             var ol = new AlignmentCycleEngine(OfficeHostKind.Outlook);

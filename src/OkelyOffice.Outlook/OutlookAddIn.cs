@@ -148,8 +148,6 @@ namespace OkelyOffice.Outlook
 
         public void OnExportAction(IRibbonControl control) => Controller.ExecuteExportOrApprovalAction(control.Tag, control.Context);
         public string GetSaveFolderSupertip(IRibbonControl control) => Controller.GetSaveFolderSupertip();
-        public bool GetApprovalBccGuardPressed(IRibbonControl control) => Controller.ApprovalBccGuard;
-        public void OnApprovalBccGuardToggle(IRibbonControl control, bool pressed) => Controller.SetApprovalBccGuard(pressed);
 
         public void OnCopyDetailAction(IRibbonControl control) => Controller.ExecuteCopyDetailAction(control.Tag, control.Context);
 

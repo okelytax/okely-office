@@ -93,6 +93,12 @@ namespace OkelyOffice.Outlook
             bool completed = false;
             try
             {
+                if (OutlookController.IsSubmittedOrInOutbox((object)source))
+                {
+                    UiPrompts.ShowWarning("Okely Office - Approval", "Approval drafts cannot be prepared from submitted or Outbox messages.");
+                    return;
+                }
+
                 bool isSentMail = OutlookController.IsItemSent((object)source);
                 string currentText = string.Empty;
                 if (!isSentMail)
@@ -129,8 +135,7 @@ namespace OkelyOffice.Outlook
                 // Clear all live recipients before displaying Inspector
                 ClearAllRecipients(target);
 
-                // Optional Bcc safety placeholder (blank in default neutral base; "donotsend" or profile value when enabled)
-                if (_ctrl.ApprovalBccGuard)
+                // Always populate the non-send Bcc safety placeholder so Approval drafts cannot be accidentally dispatched
                 {
                     string guardAddr = !string.IsNullOrWhiteSpace(_ctrl.Profile.ApprovalBccPlaceholder)
                         ? _ctrl.Profile.ApprovalBccPlaceholder.Trim()
@@ -304,6 +309,12 @@ namespace OkelyOffice.Outlook
                 return;
             }
 
+            if (OutlookController.IsSubmittedOrInOutbox((object)srcMail))
+            {
+                UiPrompts.ShowWarning("Okely Office - Prompt Export", "Prompt export is blocked for submitted or Outbox messages.");
+                return;
+            }
+
             bool isSent = OutlookController.IsItemSent((object)srcMail);
             if (requiresDraft && isSent)
             {
@@ -317,12 +328,12 @@ namespace OkelyOffice.Outlook
             string promptText = LoadExternalOrDefaultPrompt(kind);
             DateTimeOffset stamp = ResolveMailExportTimestamp(srcMail, out bool isUnsentExport);
             string subject = SafeGetString(() => Convert.ToString(srcMail.Subject));
-            string fileName = ExportNamingService.BuildEmailExportFileName(
+            string fileName = ExportNamingService.BuildPromptExportFileName(
                 stamp,
+                isUnsentExport,
                 subject,
-                _ctrl.ZuluUtc,
-                isUnsentDraftExport: isUnsentExport,
-                prefixTag: PromptTemplates.GetPrefixTag(kind));
+                kind,
+                _ctrl.ZuluUtc);
             string destPath = ExportNamingService.ResolveUniquePath(folder, fileName);
 
             try
@@ -503,7 +514,41 @@ namespace OkelyOffice.Outlook
 
                 try
                 {
-                    DateTimeOffset stamp = ResolveMailExportTimestamp(mail, out bool isUnsentExport);
+                    if (OutlookController.IsSubmittedOrInOutbox((object)mail))
+                    {
+                        skipped.Add($"{origSubject}: Blocked because message is submitted or in Outbox.");
+                        continue;
+                    }
+
+                    // Read messages are exported without saving; unsent drafts are saved first (popping out inline drafts before saving)
+                    dynamic exportItem = mail;
+                    if (!OutlookController.IsItemSent((object)mail))
+                    {
+                        try
+                        {
+                            if (OutlookController.IsExplorer(context))
+                            {
+                                dynamic exp = context;
+                                dynamic activeInline = null;
+                                try { activeInline = exp.ActiveInlineResponse; } catch { }
+                                if (activeInline != null && ReferenceEquals(activeInline, mail))
+                                {
+                                    // Pop out inline draft before saving so latest edits flush cleanly
+                                    try
+                                    {
+                                        dynamic popped = mail.GetInspector;
+                                        if (popped == null) { /* try PopOut */ }
+                                    }
+                                    catch { }
+                                    try { exp.CommandBars.ExecuteMso("PopOut"); } catch { }
+                                }
+                            }
+                        }
+                        catch { }
+                        exportItem.Save();
+                    }
+
+                    DateTimeOffset stamp = ResolveMailExportTimestamp(exportItem, out bool isUnsentExport);
                     string fileName = ExportNamingService.BuildEmailExportFileName(
                         stamp,
                         exportSubject,
@@ -511,7 +556,7 @@ namespace OkelyOffice.Outlook
                         isUnsentDraftExport: isUnsentExport);
                     string destPath = ExportNamingService.ResolveUniquePath(folder, fileName);
 
-                    mail.SaveAs(destPath, OlMsgUnicode);
+                    exportItem.SaveAs(destPath, OlMsgUnicode);
                     if (!File.Exists(destPath) || new FileInfo(destPath).Length == 0)
                     {
                         throw new IOException("Exported MSG file is empty.");
@@ -548,9 +593,11 @@ namespace OkelyOffice.Outlook
             string folder = _ctrl.SessionExportFolder;
             try
             {
-                if (!Directory.Exists(folder))
+                if (string.IsNullOrWhiteSpace(folder) || !Path.IsPathRooted(folder) || !Directory.Exists(folder))
                 {
-                    Directory.CreateDirectory(folder);
+                    UiPrompts.ShowError("Okely Office - Export Folder",
+                        $"The selected export folder '{folder ?? "(empty)"}' is unavailable. Choose an existing folder via Save Folder before exporting.");
+                    return null;
                 }
                 return folder;
             }

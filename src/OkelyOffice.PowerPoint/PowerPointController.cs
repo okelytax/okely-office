@@ -183,6 +183,10 @@ namespace OkelyOffice.PowerPoint
                             CollectUnitsFromShape((object)shp, false, null, units);
                         }
                     }
+                    else if (IsGroupShape(shp))
+                    {
+                        CollectUnitsFromShape((object)shp, false, null, units);
+                    }
                     else if (HasTextFrame(shp))
                     {
                         units.Add(new PptTargetUnit { Shape = shp });
@@ -206,6 +210,11 @@ namespace OkelyOffice.PowerPoint
             try { return Convert.ToInt32(shp.HasTable) == -1; } catch { return false; }
         }
 
+        private static bool IsGroupShape(dynamic shp)
+        {
+            try { return Convert.ToInt32(shp.Type) == 6; } catch { return false; } // msoGroup = 6
+        }
+
         private static bool HasTextFrame(dynamic shp)
         {
             try { return Convert.ToInt32(shp.HasTextFrame) == -1; } catch { return false; }
@@ -214,6 +223,19 @@ namespace OkelyOffice.PowerPoint
         private static void CollectUnitsFromShape(object shpObj, bool selectedCellsOnly, object activeTextRange2, List<PptTargetUnit> units)
         {
             dynamic shp = shpObj;
+            if (IsGroupShape(shp))
+            {
+                try
+                {
+                    foreach (dynamic child in shp.GroupItems)
+                    {
+                        CollectUnitsFromShape((object)child, selectedCellsOnly, activeTextRange2, units);
+                    }
+                }
+                catch { }
+                return;
+            }
+
             if (IsTableShape(shp))
             {
                 dynamic tbl = shp.Table;
@@ -223,17 +245,24 @@ namespace OkelyOffice.PowerPoint
                 {
                     for (int c = 1; c <= cols; c++)
                     {
-                        dynamic cell = tbl.Cell(r, c);
-                        bool isSel = false;
-                        try { isSel = Convert.ToBoolean(cell.Selected); } catch { }
-                        if (!selectedCellsOnly || isSel)
+                        try
                         {
-                            units.Add(new PptTargetUnit
+                            dynamic cell = tbl.Cell(r, c);
+                            bool isSel = false;
+                            try { isSel = Convert.ToBoolean(cell.Selected); } catch { }
+                            if (!selectedCellsOnly || isSel)
                             {
-                                Shape = cell.Shape,
-                                Cell = cell,
-                                SelectedTextRange2 = selectedCellsOnly ? activeTextRange2 : null
-                            });
+                                units.Add(new PptTargetUnit
+                                {
+                                    Shape = cell.Shape,
+                                    Cell = cell,
+                                    SelectedTextRange2 = selectedCellsOnly ? activeTextRange2 : null
+                                });
+                            }
+                        }
+                        catch
+                        {
+                            // Merged or inaccessible cells are safely skipped
                         }
                     }
                 }
@@ -309,13 +338,46 @@ namespace OkelyOffice.PowerPoint
                 return;
             }
 
+            // Capture whole-table shape if a single table object is selected so selection can be restored afterward
+            dynamic wholeTableShapeToRestore = null;
+            try
+            {
+                dynamic sel = _app.ActiveWindow.Selection;
+                if (Convert.ToInt32(sel.Type) == 2 && Convert.ToInt32(sel.ShapeRange.Count) == 1 && IsTableShape(sel.ShapeRange[1]))
+                {
+                    bool anyCellSelected = false;
+                    dynamic tbl = sel.ShapeRange[1].Table;
+                    int rows = Convert.ToInt32(tbl.Rows.Count);
+                    int cols = Convert.ToInt32(tbl.Columns.Count);
+                    for (int r = 1; r <= rows && !anyCellSelected; r++)
+                    {
+                        for (int c = 1; c <= cols; c++)
+                        {
+                            try { if (Convert.ToBoolean(tbl.Cell(r, c).Selected)) { anyCellSelected = true; break; } } catch { }
+                        }
+                    }
+                    if (!anyCellSelected) wholeTableShapeToRestore = sel.ShapeRange[1];
+                }
+            }
+            catch { }
+
             AlignmentButtonKind btn = tag == "TopLeft"
                 ? AlignmentButtonKind.TopLeft
                 : tag == "Centre"
                     ? AlignmentButtonKind.Centre
                     : AlignmentButtonKind.TopRight;
 
-            AlignmentDecision dec = _alignmentCycle.Next(btn, key);
+            int desiredMsoAlign = btn == AlignmentButtonKind.TopLeft ? 1 : btn == AlignmentButtonKind.Centre ? 2 : 3;
+            VerticalAlign? currentUniformV = InspectUniformVerticalAnchor(units);
+            bool alreadyH = AllMatchHorizontalAlignment(units, desiredMsoAlign);
+
+            AlignmentDecision dec = _alignmentCycle.Next(
+                btn,
+                key,
+                currentUniformVertical: currentUniformV,
+                inspectLiveState: true,
+                currentMatchesHorizontal: alreadyH);
+
             int msoAlign = dec.Horizontal == HorizontalAlign.Left ? 1 // msoAlignLeft
                          : dec.Horizontal == HorizontalAlign.Center ? 2 // msoAlignCenter
                          : 3; // msoAlignRight
@@ -325,11 +387,52 @@ namespace OkelyOffice.PowerPoint
 
             foreach (var u in units)
             {
-                dynamic tf2 = u.Shape.TextFrame2;
-                tf2.VerticalAnchor = msoAnchor;
-                dynamic tr = u.SelectedTextRange2 ?? tf2.TextRange;
-                tr.ParagraphFormat.Alignment = msoAlign;
+                try
+                {
+                    dynamic tf2 = u.Shape.TextFrame2;
+                    tf2.VerticalAnchor = msoAnchor;
+                    dynamic tr = u.SelectedTextRange2 ?? tf2.TextRange;
+                    tr.ParagraphFormat.Alignment = msoAlign;
+                }
+                catch { }
             }
+
+            if (wholeTableShapeToRestore != null)
+            {
+                try { wholeTableShapeToRestore.Select(); } catch { }
+            }
+        }
+
+        private static VerticalAlign? InspectUniformVerticalAnchor(List<PptTargetUnit> units)
+        {
+            VerticalAlign? uniform = null;
+            foreach (var u in units)
+            {
+                try
+                {
+                    int v = Convert.ToInt32(u.Shape.TextFrame2.VerticalAnchor);
+                    VerticalAlign mapped = v == 1 ? VerticalAlign.Top : v == 3 ? VerticalAlign.Middle : VerticalAlign.Bottom;
+                    if (!uniform.HasValue) uniform = mapped;
+                    else if (uniform.Value != mapped) return null; // Mixed
+                }
+                catch { }
+            }
+            return uniform;
+        }
+
+        private static bool AllMatchHorizontalAlignment(List<PptTargetUnit> units, int expectedMsoAlign)
+        {
+            if (units.Count == 0) return false;
+            foreach (var u in units)
+            {
+                try
+                {
+                    dynamic tr = u.SelectedTextRange2 ?? u.Shape.TextFrame2.TextRange;
+                    if (Convert.ToInt32(tr.ParagraphFormat.Alignment) != expectedMsoAlign) return false;
+                }
+                catch { return false; }
+            }
+            return true;
         }
 
         public void ApplySwatch(string swatchTag)

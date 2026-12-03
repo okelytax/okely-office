@@ -84,7 +84,6 @@
           <button id="btnExpRespond" label="Respond" imageMso="Reply" onAction="OnExportAction" tag="Respond" />
           <button id="btnExpReviewDraft" label="Review draft" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="ReviewDraft" />
           <button id="btnExpChangeDraft" label="Change draft" imageMso="ReviewRejectChange" onAction="OnExportAction" tag="ChangeDraft" />
-          <checkBox id="chkExpBccGuard" label="Bcc 'donotsend'" getPressed="GetApprovalBccGuardPressed" onAction="OnApprovalBccGuardToggle" supertip="Optional safety guard: populate Bcc with 'donotsend' on Approval drafts so they cannot be accidentally dispatched." />
         </group>
 
         <!-- Save Email -->

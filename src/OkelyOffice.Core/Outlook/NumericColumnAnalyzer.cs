@@ -15,9 +15,9 @@ namespace OkelyOffice.Core.Outlook
     /// Classifies table columns for Classic Outlook draft table formatting.
     /// Right-aligns genuine numeric/amount columns while strictly preserving:
     /// - Columns labelled as ID, Account, Code, Ref, Reference, Year, FY, BSB, ABN, ACN, Phone, Date, Number/No.
-    /// - Leading-zero account/reference identifiers (e.g., "001245").
-    /// - Mixed text-and-amount columns.
-    /// - Neutral placeholders ("-", "–", "—", "nil", "n/a", "tbc", "tbd", blank) are ignored when deciding numeric status.
+    /// - Leading-zero account/reference identifiers (e.g., "001245") and bare 4-digit calendar year columns.
+    /// - Mixed text-and-amount columns (including "N/A", which marks a column as text).
+    /// - Only empty cells, "-", en dash "–", em dash "—", and "nil" count as neutral placeholders.
     /// </summary>
     public static class NumericColumnAnalyzer
     {
@@ -25,14 +25,14 @@ namespace OkelyOffice.Core.Outlook
             @"(?:^|\b)(?:id|ids|identifier|account|acct|acc\b|code|codes|ref|reference|ref\.|year|years|yr|fy|calendar\s*year|tax\s*year|bsb|abn|acn|tfn|ssn|ein|iban|swift|phone|tel|mobile|fax|postcode|zip|date|period|no\.|num|number|invoice\s*#|order\s*#|ticket|case\s*#)(?:\b|$)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        // Strictly empty, '-', en dash, em dash, or 'nil' (N/A marks a column as text)
         private static readonly Regex NeutralPlaceholderRegex = new Regex(
-            @"^(?:[-–—]+|nil|n/?a|none|tbc|tbd|\.\.\.|\*)$",
+            @"^(?:[-–—]+|nil)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        // Matches clear financial/numeric amounts:
-        //   1,234.50 | -1234 | (1,234.50) | $1,234.50 | ($1,234.50) | -$500 | AUD 1,200 | 12.5% | (4.2%) | 25 bps | $1.5m | (2.4k)
+        // Matches signed or parenthesised numeric/currency/percentage amounts (2-3 letter currency code or $, €, £, ¥)
         private static readonly Regex GenuineAmountRegex = new Regex(
-            @"^(?:\(\s*)?(?:[-+−]\s*)?(?:(?:AUD|USD|EUR|GBP|NZD|CAD|SGD|HKD|JPY|CHF)\s+|(?:A|AU|US|NZ|CA|HK|SG)?\$|£|€|¥)?\s*(?<num>(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(?:[kmbtKMBT]|%|\s*bps|\s*DR|\s*CR)?(?:\s*\))?$",
+            @"^(?:\(\s*)?(?:[-+−]\s*)?(?:(?:[A-Z]{2,3}\s+)|(?:A|AU|US|NZ|CA|HK|SG)?\$|£|€|¥)?\s*(?<num>(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(?:[kmbtKMBT]|%|\s*bps|\s*DR|\s*CR)?(?:\s*\))?$",
             RegexOptions.Compiled);
 
         // Reject 4-digit plain years (e.g. 2024, 2025, 2026) when unformatted (no currency/sign/decimal/comma)
@@ -56,7 +56,6 @@ namespace OkelyOffice.Core.Outlook
         {
             string cleaned = CleanCellValue(cellText);
             if (cleaned.Length < 2) return false;
-            // Leading zero followed by another digit (not decimal "0.50") -> e.g. "001245", "0412345678", "062-000"
             return cleaned[0] == '0' && char.IsDigit(cleaned[1]);
         }
 
@@ -66,7 +65,6 @@ namespace OkelyOffice.Core.Outlook
             if (cleaned.Length == 0) return false;
             if (IsLeadingZeroIdentifier(cleaned)) return false;
 
-            // Balanced parentheses check
             bool startsOpen = cleaned.StartsWith("(", StringComparison.Ordinal);
             bool endsClose = cleaned.EndsWith(")", StringComparison.Ordinal);
             if (startsOpen != endsClose) return false;
@@ -75,7 +73,6 @@ namespace OkelyOffice.Core.Outlook
             if (!m.Success) return false;
 
             string numCore = m.Groups["num"].Value;
-            // Even with currency/parens, reject leading-zero integer codes like "00123"
             if (numCore.Length > 1 && numCore[0] == '0' && numCore[1] != '.') return false;
 
             return true;

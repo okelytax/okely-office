@@ -33,13 +33,12 @@ namespace OkelyOffice.Core
 
     /// <summary>
     /// Converts identifiable currency-labelled amounts in text or eligible Excel numeric cells into scaled text
-    /// (e.g., $1,250,000 -&gt; $1.25m) while strictly skipping dates, identifiers, percentages, already-scaled tokens, and unlabelled numbers.
+    /// (e.g., $1,250,000 -&gt; $1.25m) using half-away-from-zero rounding while strictly skipping dates, identifiers,
+    /// invoice/reference/account/ID/month-name contexts, percentages, already-scaled tokens, and unlabelled numbers.
     /// </summary>
     public static class CurrencyAmountConverter
     {
-        // Matches currency-labelled amounts:
-        //   $1,250,000 | -$1,250,000.50 | ($1,250,000) | A$500,000 | US$1,200,000 | AUD 2,500,000 | £750,000 | €3,200,000
-        // Rejects tokens followed immediately by letters (already scaled like $1.2m or identifiers), % or / or -digits (dates/codes).
+        // Matches currency-labelled amounts including balanced parentheses ($1,250,000) while flagging any trailing suffix.
         private static readonly Regex CurrencyTokenRegex = new Regex(
             @"(?:(?<open>\()\s*)?(?:(?<sign>[-+−])\s*)?(?<curr>(?:AUD|USD|EUR|GBP|NZD|CAD|SGD|HKD|JPY|CHF)\s+|(?:A|AU|US|NZ|CA|HK|SG)?\$|£|€|¥)\s*(?<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?<suffix>[A-Za-z%]+)?(?<close>\))?",
             RegexOptions.Compiled);
@@ -47,6 +46,16 @@ namespace OkelyOffice.Core
         private static readonly Regex PlainNumericOrNonCurrencyTokenRegex = new Regex(
             @"\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{2,4}|\d+(?:\.\d+)?%|0\d{2,}|\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\b",
             RegexOptions.Compiled);
+
+        // Preceding identifier/date context that disqualifies an immediately following token
+        private static readonly Regex PrecedingContextRegex = new Regex(
+            @"\b(?:invoice|inv\.?|reference|ref\.?|identifier|ident\.?|account|acct\.?|acc\.?|id|no\.?|number|code|order|ticket|case|jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december)\s*(?:[#:]|\s)*$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        // Immediately following month-name context (e.g., "$12 Jan")
+        private static readonly Regex FollowingMonthRegex = new Regex(
+            @"^\s+(?:jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december)\b",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         public static double GetDivisor(AmountScaleUnit unit)
         {
@@ -77,6 +86,9 @@ namespace OkelyOffice.Core
             return decimals >= 0 && decimals <= 6;
         }
 
+        /// <summary>
+        /// Formats a scaled numeric value using midpoint rounding away from zero (matching Int(abs(scaled) * factor + 0.5)).
+        /// </summary>
         public static string FormatScaledNumericValue(
             decimal value,
             AmountScaleUnit unit,
@@ -90,13 +102,13 @@ namespace OkelyOffice.Core
             }
             decimal divisor = (decimal)GetDivisor(unit);
             decimal scaled = value / divisor;
-            decimal absScaled = Math.Abs(scaled);
+            decimal absRounded = Math.Round(Math.Abs(scaled), decimals, MidpointRounding.AwayFromZero);
             string format = decimals == 0 ? "#,##0" : "#,##0." + new string('0', decimals);
-            string formattedNum = absScaled.ToString(format, CultureInfo.InvariantCulture);
+            string formattedNum = absRounded.ToString(format, CultureInfo.InvariantCulture);
             string suffix = GetLowerSuffix(unit);
             string prefix = currencyPrefix ?? string.Empty;
 
-            if (scaled < 0)
+            if (scaled < 0 && absRounded > 0)
             {
                 return useParenthesesForNegative
                     ? $"({prefix}{formattedNum}{suffix})"
@@ -107,7 +119,7 @@ namespace OkelyOffice.Core
 
         /// <summary>
         /// Previews surgical replacement of currency-labelled amounts inside a plain text segment.
-        /// For Word ranges containing fields, split the text around fields BEFORE passing non-field segments here.
+        /// For Word ranges containing fields, guard or split around fields BEFORE passing non-field segments here.
         /// </summary>
         public static TextConversionPreview PreviewTextConversion(string text, AmountScaleUnit unit, int decimals, string locationLabel = "Selection")
         {
@@ -138,82 +150,66 @@ namespace OkelyOffice.Core
                 string curr = m.Groups["curr"].Value;
                 string numStr = m.Groups["num"].Value;
 
-                // Reject mismatched parentheses like "($1,000" or "$1,000)" where paren belongs outside
                 bool hasBalancedParens = !string.IsNullOrEmpty(open) && !string.IsNullOrEmpty(close);
                 string leadingOuter = (!hasBalancedParens && !string.IsNullOrEmpty(open)) ? open : string.Empty;
                 string trailingOuter = (!hasBalancedParens && !string.IsNullOrEmpty(close)) ? close : string.Empty;
 
-                // Skip already-scaled tokens or percentage/unit tokens
+                // Skip already-scaled tokens or percentage/unit tokens (e.g. $1.2m, ($1.2m), $(1.2m))
                 if (!string.IsNullOrEmpty(suffix))
                 {
-                    preview.SkippedCount++;
-                    preview.Changes.Add(new AmountConversionChange
-                    {
-                        Location = locationLabel,
-                        Original = raw,
-                        Replacement = raw,
-                        Converted = false,
-                        Reason = $"Skipped token with existing suffix '{suffix}'."
-                    });
+                    AddSkip(preview, locationLabel, raw, $"Skipped token with existing suffix '{suffix}'.");
                     continue;
                 }
 
-                // Check for leading zero identifier like $00123
+                // Skip leading-zero identifier like $00123
                 if (numStr.Length > 1 && numStr[0] == '0' && numStr[1] != '.')
                 {
-                    preview.SkippedCount++;
-                    preview.Changes.Add(new AmountConversionChange
-                    {
-                        Location = locationLabel,
-                        Original = raw,
-                        Replacement = raw,
-                        Converted = false,
-                        Reason = "Skipped leading-zero identifier."
-                    });
+                    AddSkip(preview, locationLabel, raw, "Skipped leading-zero identifier.");
                     continue;
                 }
 
-                // Check surrounding character boundaries (avoid matching inside IDs like REF-$100-AB or dates)
-                if (m.Index > 0 && char.IsLetterOrDigit(text[m.Index - 1]))
+                // Check surrounding character boundaries: reject alphanumeric, '/', ':', or '-' adjacency
+                if (m.Index > 0)
                 {
-                    preview.SkippedCount++;
-                    preview.Changes.Add(new AmountConversionChange
+                    char prevChar = text[m.Index - 1];
+                    if (char.IsLetterOrDigit(prevChar) || prevChar == '/' || prevChar == ':' || prevChar == '-')
                     {
-                        Location = locationLabel,
-                        Original = raw,
-                        Replacement = raw,
-                        Converted = false,
-                        Reason = "Skipped ambiguous alphanumeric token."
-                    });
+                        AddSkip(preview, locationLabel, raw, "Skipped token adjacent to alphanumeric, '/', ':', or '-'.");
+                        continue;
+                    }
+                }
+
+                int endIdx = m.Index + m.Length;
+                if (endIdx < text.Length)
+                {
+                    char nextChar = text[endIdx];
+                    if (nextChar == '/' || nextChar == ':' || nextChar == '-')
+                    {
+                        AddSkip(preview, locationLabel, raw, "Skipped token adjacent to '/', ':', or '-'.");
+                        continue;
+                    }
+                }
+
+                // Check preceding invoice/reference/identifier/account/ID/month-name context
+                int lookbackStart = Math.Max(0, m.Index - 32);
+                string preceding = text.Substring(lookbackStart, m.Index - lookbackStart);
+                if (PrecedingContextRegex.IsMatch(preceding))
+                {
+                    AddSkip(preview, locationLabel, raw, "Skipped token in invoice/reference/account/ID/month context.");
                     continue;
                 }
-                int endIdx = m.Index + m.Length;
-                if (endIdx < text.Length && (text[endIdx] == '/' || text[endIdx] == '-' && endIdx + 1 < text.Length && char.IsDigit(text[endIdx + 1])))
+
+                int lookaheadLen = Math.Min(20, text.Length - endIdx);
+                if (lookaheadLen > 0 && FollowingMonthRegex.IsMatch(text.Substring(endIdx, lookaheadLen)))
                 {
-                    preview.SkippedCount++;
-                    preview.Changes.Add(new AmountConversionChange
-                    {
-                        Location = locationLabel,
-                        Original = raw,
-                        Replacement = raw,
-                        Converted = false,
-                        Reason = "Skipped ambiguous date/identifier token."
-                    });
+                    AddSkip(preview, locationLabel, raw, "Skipped token adjacent to a month name.");
                     continue;
                 }
 
                 string cleanNum = numStr.Replace(",", string.Empty);
                 if (!decimal.TryParse(cleanNum, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal parsed))
                 {
-                    preview.SkippedCount++;
-                    preview.Changes.Add(new AmountConversionChange
-                    {
-                        Location = locationLabel,
-                        Original = raw,
-                        Replacement = raw,
-                        Converted = false,
-                        Reason = "Could not parse numeric amount."
-                    });
+                    AddSkip(preview, locationLabel, raw, "Could not parse numeric amount.");
                     continue;
                 }
 
@@ -257,19 +253,24 @@ namespace OkelyOffice.Core
                 }
                 if (!overlaps)
                 {
-                    preview.SkippedCount++;
-                    preview.Changes.Add(new AmountConversionChange
-                    {
-                        Location = locationLabel,
-                        Original = nm.Value,
-                        Replacement = nm.Value,
-                        Converted = false,
-                        Reason = ClassifySkippedToken(nm.Value)
-                    });
+                    AddSkip(preview, locationLabel, nm.Value, ClassifySkippedToken(nm.Value));
                 }
             }
 
             return preview;
+        }
+
+        private static void AddSkip(TextConversionPreview preview, string location, string raw, string reason)
+        {
+            preview.SkippedCount++;
+            preview.Changes.Add(new AmountConversionChange
+            {
+                Location = location,
+                Original = raw,
+                Replacement = raw,
+                Converted = false,
+                Reason = reason
+            });
         }
 
         private static string ClassifySkippedToken(string token)

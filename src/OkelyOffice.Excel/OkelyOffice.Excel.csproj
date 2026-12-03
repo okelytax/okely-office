@@ -35,7 +35,6 @@
     <Compile Include="ExcelFormatCommands.cs" />
     <Compile Include="ExcelStyleCommands.cs" />
     <Compile Include="ExcelLambdaCommands.cs" />
-    <Compile Include="ExcelContextMenuManager.cs" />
     <EmbeddedResource Include="Ribbon\ExcelRibbon.xml" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

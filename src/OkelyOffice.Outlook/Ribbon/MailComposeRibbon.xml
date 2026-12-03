@@ -131,7 +131,6 @@
           <button id="btnOlRespond" label="Respond" imageMso="Reply" onAction="OnExportAction" tag="Respond" />
           <button id="btnOlReviewDraft" label="Review draft" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="ReviewDraft" />
           <button id="btnOlChangeDraft" label="Change draft" imageMso="ReviewRejectChange" onAction="OnExportAction" tag="ChangeDraft" />
-          <checkBox id="chkOlBccGuard" label="Bcc 'donotsend'" getPressed="GetApprovalBccGuardPressed" onAction="OnApprovalBccGuardToggle" />
           <button id="btnOlComposeSave" label="Save Email" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" />
           <button id="btnOlComposeSaveSubj" label="Subject" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmailSubject" />
           <button id="btnOlComposeSaveFolder" label="Save Folder" imageMso="FileOpen" onAction="OnExportAction" tag="SaveFolder" getSupertip="GetSaveFolderSupertip" />

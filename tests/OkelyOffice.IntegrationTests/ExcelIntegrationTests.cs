@@ -74,9 +74,11 @@ namespace OkelyOffice.IntegrationTests
                     xml.Contains("ContextMenuColumn") && xml.Contains("ContextMenuColumnLayout") &&
                     xml.Contains("ContextMenuListRange") && xml.Contains("ContextMenuListRangeLayout") &&
                     xml.Contains("ContextMenuPivotTable");
-                ctx.Check("Excel", "Ribbon XML valid with all 9 contextMenus, Home insertAfterMso, keytips, and profile visibility",
-                    hasAll9Menus && xml.Contains("insertAfterMso=\"GroupNumber\"") && xml.Contains("keytip=\"OO\"") && xml.Contains("GetBrandProfileVisible"),
-                    "Missing expected context menus, Home placement, keytips, or profile visibility attributes.",
+                ctx.Check("Excel", "Ribbon XML valid with 9 contextMenus, Suffix case/spacing, First Sheet, Home insertAfterMso, keytips, and no right-click hide toggle",
+                    hasAll9Menus && xml.Contains("insertAfterMso=\"GroupNumber\"") && xml.Contains("keytip=\"OO\"") &&
+                    xml.Contains("GetBrandProfileVisible") && xml.Contains("SuffixCase") && xml.Contains("SuffixSpacing") &&
+                    xml.Contains("FirstSheet") && !xml.Contains("FullRightClick"),
+                    "Missing expected context menus, suffix controls, First Sheet, or unexpected FullRightClick toggle.",
                     $"{xml.Length} chars");
 
                 wb = app.Workbooks.Add();
@@ -116,19 +118,24 @@ namespace OkelyOffice.IntegrationTests
                     Convert.ToString(ws.Range["B2"].NumberFormat).Contains("\"m\"") && Convert.ToInt32(ws.Range["B2"].Font.Color) == fontColorBefore,
                     $"NumFmt={ws.Range["B2"].NumberFormat}");
 
-                // 4. Number-format scaling cycle: 1,000,000 -> 1m -> 1 (no suffix) -> 1,000,000
+                // 4. Number-format scaling cycle + Suffix Case/Spacing toggles
                 ws.Range["C2"].Value2 = 1000000.0;
-                ws.Range["C2"].NumberFormat = "#,##0;(#,##0);\"-\"_-;@";
+                ws.Range["C2"].NumberFormat = "#,##0.00_);(#,##0.00);\"-\"_);@_)";
                 ws.Range["C2"].Select();
                 addInObj.InvokeCommand("Format", "ScaleMillions");
                 string fmtM1 = Convert.ToString(ws.Range["C2"].NumberFormat);
+                addInObj.InvokeCommand("Format", "SuffixCase");
+                string fmtM1Upper = Convert.ToString(ws.Range["C2"].NumberFormat);
+                addInObj.InvokeCommand("Format", "SuffixSpacing");
+                string fmtM1Spaced = Convert.ToString(ws.Range["C2"].NumberFormat);
                 addInObj.InvokeCommand("Format", "ScaleMillions");
                 string fmtM2 = Convert.ToString(ws.Range["C2"].NumberFormat);
                 addInObj.InvokeCommand("Format", "ScaleMillions");
                 string fmtM3 = Convert.ToString(ws.Range["C2"].NumberFormat);
-                ctx.Check("Excel", "Millions scale 3-step cycle (m -> no suffix -> unscaled)",
-                    fmtM1.Contains(",,\"m\"") && fmtM2.Contains(",,") && !fmtM2.Contains("\"m\"") && !fmtM3.Contains(",,"),
-                    $"Step1={fmtM1} | Step2={fmtM2} | Step3={fmtM3}");
+                ctx.Check("Excel", "Millions scale 3-step cycle + Suffix Case/Spacing toggles",
+                    fmtM1.Contains(",,\"m\"") && fmtM1Upper.Contains(",,\"M\"") && fmtM1Spaced.Contains(",,\" M\"") &&
+                    fmtM2.Contains(",,") && !fmtM2.Contains("\"M\"") && !fmtM3.Contains(",,"),
+                    $"Step1={fmtM1} | Upper={fmtM1Upper} | Spaced={fmtM1Spaced} | Step2={fmtM2} | Step3={fmtM3}");
 
                 // 5. Decimals mixed starts at 2 and preserves custom multi-section tokens
                 ws.Range["D2"].Value2 = 123.45;
@@ -174,13 +181,21 @@ namespace OkelyOffice.IntegrationTests
                 ws.Range["A15"].Formula2 = "=Okely_Format_Initials(\"  alex   rivera \")";
                 ws.Range["A16"].Formula2 = "=Okely_TestThreshold(100, 0, 50, 0.1, \"DIFF\", \"ANY\")"; // Conclusive TRUE via amount test even though pct is from-zero!
                 ws.Range["A17"].Formula2 = "=Okely_TestThreshold(100, 0, 500, 0.1, \"DIFF\", \"BOTH\")"; // Conclusive FALSE via amount test!
-                ws.Range["A18"].Formula2 = "=Okely_SignificantMovement(100, 0, 50, 0.1, \"DIFF\", \"PERCENT\")"; // Indeterminate -> Review from zero!
+                ws.Range["A18"].Formula2 = "=Okely_SignificantMovement(100, 0, 50, 0.1, \"DIFF\", \"PERCENT\")"; // Indeterminate -> Review: from zero!
                 ws.Range["A19"].Formula2 = "=Okely_Tax_Analysis_SearchTerms(\"AASB 16 lease depreciation adjustment\", , , 500, 100, 50, 0.1)";
                 ws.Range["A20"].Value2 = "Widget * Special";
                 ws.Range["B20"].Value2 = "MatchedLiteralWildcard";
                 ws.Range["A21"].Formula2 = "=Okely_SearchContains(\"*\", A20:A20, B20:B20)"; // Wildcard treated literally!
                 ws.Range["A22"].Formula2 = "=Okely_Percent_Change(100, 0)";
                 ws.Range["A23"].Formula2 = "=Okely_Percent_Change(0, 100)";
+                ws.Range["A24"].Formula2 = "=Okely_Narrative_Analysis(120, 100, 50, 0.1)"; // ALL/ANY passes -> returns Okely_Percent_Change = 0.2
+                ws.Range["A25"].Formula2 = "=Okely_Narrative_Movement(\"Revenue\", 100, 100, 50, 0.1)"; // Equal -> Immaterial unchanged
+                ws.Range["A26"].Formula2 = "=Okely_Check(\"bad\", 100, 0)"; // Text input -> TEXT
+                // Historical series for 6-param Okely_Forecast_WithinETSCI / DepartsFromETS
+                ws.Range["H2"].Value2 = 100.0; ws.Range["H3"].Value2 = 105.0; ws.Range["H4"].Value2 = 110.0; ws.Range["H5"].Value2 = 115.0; ws.Range["H6"].Value2 = 120.0;
+                ws.Range["I2"].Value2 = 2021; ws.Range["I3"].Value2 = 2022; ws.Range["I4"].Value2 = 2023; ws.Range["I5"].Value2 = 2024; ws.Range["I6"].Value2 = 2025;
+                ws.Range["A27"].Formula2 = "=Okely_Forecast_WithinETSCI(2026, 125, 125, H2:H6, I2:I6, 0)";
+                ws.Range["A28"].Formula2 = "=Okely_Forecast_DepartsFromETS(2026, 500, 125, H2:H6, I2:I6, 0)";
                 app.CalculateFullRebuild();
 
                 ctx.Check("Excel", "Live Excel LAMBDA evaluation: _BasisPoint & Okely_Tax_Amount(110,10%)=10",
@@ -197,16 +212,39 @@ namespace OkelyOffice.IntegrationTests
                     $"A12={ws.Range["A12"].Value2}, A13={ws.Range["A13"].Value2}, A14={ws.Range["A14"].Value2}, A15={ws.Range["A15"].Value2}, A21={ws.Range["A21"].Value2}");
 
                 string taxResult = Convert.ToString(ws.Range["A19"].Value2);
-                int taxRuleRows = Convert.ToInt32(wb.Worksheets["Okely_Tax_Analysis"].ListObjects["Okely_Tax_Analysis_Rules"].ListRows.Count);
-                ctx.Check("Excel", "Live Excel LAMBDA evaluation: Materiality, Zero-base labels & 63-row Tax Review",
+                dynamic taxWs = wb.Worksheets["Okely_Tax_Analysis"];
+                int taxRuleRows = Convert.ToInt32(taxWs.ListObjects["tbl_Okely_Tax_Analysis_SearchTerms"].ListRows.Count);
+                string taxTitleB2 = Convert.ToString(taxWs.Range["B2"].Value2) ?? string.Empty;
+                string taxHeaderD4 = Convert.ToString(taxWs.Range["D4"].Value2) ?? string.Empty;
+                ctx.Check("Excel", "Live Excel LAMBDA evaluation: Materiality, Narrative, 6-param ETS Forecast, & B4 63-row Tax Review",
                     Convert.ToBoolean(ws.Range["A16"].Value2) == true &&
                     Convert.ToBoolean(ws.Range["A17"].Value2) == false &&
-                    Convert.ToString(ws.Range["A18"].Value2) == "Review from zero" &&
+                    Convert.ToString(ws.Range["A18"].Value2) == "Review: from zero" &&
                     Convert.ToString(ws.Range["A22"].Value2) == "Positive from Zero" &&
                     Convert.ToString(ws.Range["A23"].Value2) == "Zero from Positive" &&
+                    Math.Abs(Convert.ToDouble(ws.Range["A24"].Value2) - 0.2) < 1e-6 &&
+                    Convert.ToString(ws.Range["A25"].Value2).Contains("Immaterial: Revenue was unchanged at 100.0") &&
+                    Convert.ToString(ws.Range["A26"].Value2) == "TEXT" &&
+                    Convert.ToBoolean(ws.Range["A27"].Value2) == true &&
+                    Convert.ToBoolean(ws.Range["A28"].Value2) == true &&
                     taxRuleRows == 63 &&
+                    taxTitleB2.Contains("Tax Review") &&
+                    taxHeaderD4 == "Recommended REGEX Pattern" &&
                     taxResult.Contains("Depreciation") && taxResult.Contains("Lease") && taxResult.Contains("AASB 16"),
-                    $"A16={ws.Range["A16"].Value2}, A17={ws.Range["A17"].Value2}, A18={ws.Range["A18"].Value2}, A19={taxResult}, A22={ws.Range["A22"].Value2}, A23={ws.Range["A23"].Value2}, Rows={taxRuleRows}");
+                    $"A16={ws.Range["A16"].Value2}, A17={ws.Range["A17"].Value2}, A18={ws.Range["A18"].Value2}, A19={taxResult}, A24={ws.Range["A24"].Value2}, A25={ws.Range["A25"].Value2}, A26={ws.Range["A26"].Value2}, A27={ws.Range["A27"].Value2}, A28={ws.Range["A28"].Value2}, Rows={taxRuleRows}, B2={taxTitleB2}, D4={taxHeaderD4}");
+
+                // 7a. Show Names 8-column report & First Sheet navigation
+                addInObj.InvokeCommand("Lambda", "ShowNames");
+                dynamic namesWs = wb.Worksheets["Okely_Defined_Names"];
+                string h1 = Convert.ToString(namesWs.Cells[1, 1].Value2);
+                string h2 = Convert.ToString(namesWs.Cells[1, 2].Value2);
+                string h6 = Convert.ToString(namesWs.Cells[1, 6].Value2);
+                string h8 = Convert.ToString(namesWs.Cells[1, 8].Value2);
+                addInObj.InvokeCommand("Tool", "FirstSheet");
+                string activeAfterFirstSheet = Convert.ToString(wb.ActiveSheet.Name);
+                ctx.Check("Excel", "Show Names emits 8-column audit sheet & First Sheet returns to first visible worksheet",
+                    h1 == "Name" && h2 == "Value" && h6 == "Installation Status" && h8 == "Used By" && activeAfterFirstSheet == "O'Brien Summary",
+                    $"Headers=({h1},{h2},{h6},{h8}), ActiveSheet={activeAfterFirstSheet}");
 
                 // 7b. Native Excel IconSetCondition (Flags) and 3-stop ColorScale + text-movement rules!
                 ws.Range["E2"].Value2 = 15;

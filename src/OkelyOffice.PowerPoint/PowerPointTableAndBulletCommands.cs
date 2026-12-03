@@ -16,6 +16,8 @@ namespace OkelyOffice.PowerPoint
         public int? FontColorRgb { get; set; }
         public bool FillVisible { get; set; }
         public int? FillColorRgb { get; set; }
+        public bool LineVisible { get; set; }
+        public int? LineColorRgb { get; set; }
         public float MarginTop { get; set; }
         public float MarginBottom { get; set; }
         public float MarginLeft { get; set; }
@@ -114,6 +116,7 @@ namespace OkelyOffice.PowerPoint
                         float savedLeft = Convert.ToSingle(pf.LeftIndent);
                         float savedFirst = Convert.ToSingle(pf.FirstLineIndent);
                         pf.Bullet.Type = 0; // msoBulletNone
+                        try { u.Shape.TextFrame.TextRange.Paragraphs(i).ParagraphFormat.Bullet.Visible = 0; } catch { }
                         pf.LeftIndent = savedLeft;
                         pf.FirstLineIndent = savedFirst;
                         continue;
@@ -123,9 +126,11 @@ namespace OkelyOffice.PowerPoint
                     {
                         var g = BulletGeometry.DefaultReset;
                         pf.Bullet.Type = 1; // msoBulletUnnumbered
-                        pf.Bullet.Character = 8226; // standard round bullet '•'
+                        pf.Bullet.Character = 8226;
+                        try { u.Shape.TextFrame.TextRange.Paragraphs(i).ParagraphFormat.Bullet.Visible = -1; } catch { }
                         pf.LeftIndent = (float)g.TextPositionPt;
                         pf.FirstLineIndent = (float)g.HangingIndentPt;
+                        SyncShapeRulerLevel(u.Shape, pf, g);
                         continue;
                     }
 
@@ -135,13 +140,27 @@ namespace OkelyOffice.PowerPoint
 
                     if (tag == "BulletInc") current = current.AdjustMargin(0.10);
                     else if (tag == "BulletDec") current = current.AdjustMargin(-0.10);
-                    else if (tag == "GapInc") current = current.AdjustGap(0.10);
-                    else if (tag == "GapDec") current = current.AdjustGap(-0.10);
+                    else if (tag == "GapInc") current = current.AdjustGap(0.10, minGapCm: 0.0);
+                    else if (tag == "GapDec") current = current.AdjustGap(-0.10, minGapCm: 0.0);
 
                     pf.LeftIndent = (float)current.TextPositionPt;
                     pf.FirstLineIndent = (float)current.HangingIndentPt;
+                    SyncShapeRulerLevel(u.Shape, pf, current);
                 }
             }
+        }
+
+        private static void SyncShapeRulerLevel(dynamic shape, dynamic pf, BulletGeometry geom)
+        {
+            try
+            {
+                int lvl = 1;
+                try { lvl = Math.Max(1, Math.Min(5, Convert.ToInt32(pf.IndentLevel))); } catch { }
+                dynamic rulerLvl = shape.TextFrame.Ruler.Levels[lvl];
+                rulerLvl.FirstMargin = (float)geom.MarkerPositionPt;
+                rulerLvl.LeftMargin = (float)geom.TextPositionPt;
+            }
+            catch { }
         }
 
         // ---- Clean Table (reaches EVERY cell including last cell; idempotent; preserves bullets/data/neighbouring tables) ----
@@ -243,6 +262,16 @@ namespace OkelyOffice.PowerPoint
             }
             catch { }
 
+            try
+            {
+                snap.LineVisible = Convert.ToInt32(shp.Line.Visible) == -1;
+                if (snap.LineVisible)
+                {
+                    snap.LineColorRgb = Convert.ToInt32(shp.Line.ForeColor.RGB);
+                }
+            }
+            catch { }
+
             if (src.IsTableCell)
             {
                 try
@@ -300,6 +329,20 @@ namespace OkelyOffice.PowerPoint
                 {
                     try { shp.Fill.Visible = 0; } catch { }
                 }
+
+                try
+                {
+                    if (_snapshot.LineVisible && _snapshot.LineColorRgb.HasValue)
+                    {
+                        shp.Line.Visible = -1;
+                        shp.Line.ForeColor.RGB = _snapshot.LineColorRgb.Value;
+                    }
+                    else
+                    {
+                        shp.Line.Visible = 0;
+                    }
+                }
+                catch { }
 
                 if (!string.IsNullOrEmpty(_snapshot.FontName)) tr.Font.Name = _snapshot.FontName;
                 if (_snapshot.FontSize > 0) tr.Font.Size = _snapshot.FontSize;

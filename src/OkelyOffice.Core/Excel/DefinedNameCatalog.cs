@@ -18,9 +18,9 @@ namespace OkelyOffice.Core.Excel
     }
 
     /// <summary>
-    /// Original workbook-level defined-name catalogue for all 29 Add Names items (5 constants + 24 LAMBDA functions)
+    /// Workbook-level defined-name catalogue for all 29 Add Names items (5 constants + 24 LAMBDA functions)
     /// plus the separate 30th Tax Review function (Okely_Tax_Analysis_SearchTerms).
-    /// All LAMBDA parameters and LET variables avoid Excel A1 cell addresses (e.g., AMT1, D1) and reserved R1C1 names (C, R).
+    /// All LAMBDA parameters and LET variables avoid Excel A1 cell addresses and reserved R1C1 names (C, R).
     /// </summary>
     public static class DefinedNameCatalog
     {
@@ -30,7 +30,8 @@ namespace OkelyOffice.Core.Excel
             "XLOOKUP", "XMATCH", "FILTER", "UNIQUE", "SORT", "SORTBY", "SEQUENCE",
             "VSTACK", "HSTACK", "TOCOL", "TOROW", "TEXTSPLIT", "TEXTJOIN", "CONCAT",
             "ISOMITTED", "IFNA", "SWITCH", "IFS", "CHOOSEROWS", "CHOOSECOLS",
-            "TAKE", "DROP", "WRAPROWS", "WRAPCOLS", "REGEXTEST", "REGEXEXTRACT", "REGEXREPLACE"
+            "TAKE", "DROP", "WRAPROWS", "WRAPCOLS", "REGEXTEST", "REGEXEXTRACT", "REGEXREPLACE",
+            "FORECAST.ETS.CONFINT"
         };
 
         private static readonly List<DefinedNameSpec> AllSpecs = BuildCatalog();
@@ -90,8 +91,7 @@ namespace OkelyOffice.Core.Excel
         }
 
         /// <summary>
-        /// Converts clean Excel 365 formula syntax into OOXML _xlfn./_xlpm. representation
-        /// (useful for static OOXML serialization; live Excel COM Names.Add accepts clean spec.Formula directly).
+        /// Converts clean Excel 365 formula syntax into OOXML _xlfn./_xlpm. representation.
         /// </summary>
         public static string ToExcelComRefersTo(string cleanFormula)
         {
@@ -292,25 +292,25 @@ namespace OkelyOffice.Core.Excel
                 {
                     Name = "Okely_Check",
                     Category = "Numeric and financial",
-                    Description = "Compare two amounts rounded to precision digits left of decimal. Returns TRUE if equal, else second minus first.",
+                    Description = "Compare two amounts rounded via ROUND(x,-Precision). Returns TRUE if equal, else b-a; text in any argument returns TEXT.",
                     Parameters = new[] { "first_val", "second_val", "precision" },
-                    Formula = "=LAMBDA(first_val,second_val,[precision],LET(prec,IF(ISOMITTED(precision),0,precision),IF(ISERROR(first_val),first_val,IF(ISERROR(second_val),second_val,IF(ROUND(first_val,-prec)=ROUND(second_val,-prec),TRUE,second_val-first_val)))))"
+                    Formula = "=LAMBDA(first_val,second_val,[precision],LET(prec,IF(ISOMITTED(precision),0,precision),IF(ISERROR(first_val),first_val,IF(ISERROR(second_val),second_val,IF(ISERROR(prec),prec,IF(OR(ISTEXT(first_val),ISTEXT(second_val),ISTEXT(prec)),\"TEXT\",IF(ROUND(first_val,-prec)=ROUND(second_val,-prec),TRUE,second_val-first_val)))))))"
                 },
                 new DefinedNameSpec
                 {
                     Name = "Okely_Forecast_DepartsFromETS",
                     Category = "Numeric and financial",
-                    Description = "Return TRUE when rounded absolute variance exceeds rounded ETS confidence interval.",
-                    Parameters = new[] { "variance", "conf_int", "decimals" },
-                    Formula = "=LAMBDA(variance,conf_int,[decimals],LET(dec,IF(ISOMITTED(decimals),2,decimals),IF(ISERROR(variance),variance,IF(ISERROR(conf_int),conf_int,ROUND(ABS(variance),dec)>ROUND(ABS(conf_int),dec)))))"
+                    Description = "Return TRUE when ROUND(ABS(TargetAmount-ComparisonAmount),-Precision) exceeds rounded ETS confidence interval; #N/A on error.",
+                    Parameters = new[] { "TargetYear", "TargetAmount", "ComparisonAmount", "AmountsExceptLastYear", "YearsExceptLast", "Precision" },
+                    Formula = "=LAMBDA(TargetYear,TargetAmount,ComparisonAmount,AmountsExceptLastYear,YearsExceptLast,[Precision],IFERROR(LET(prec,IF(ISOMITTED(Precision),0,Precision),cnt,COUNT(AmountsExceptLastYear),tl,IF(COLUMNS(AmountsExceptLastYear)>ROWS(AmountsExceptLastYear),SEQUENCE(1,cnt,TargetYear-cnt,1),SEQUENCE(cnt,1,TargetYear-cnt,1)),ci,FORECAST.ETS.CONFINT(TargetYear,AmountsExceptLastYear,tl),ROUND(ABS(TargetAmount-ComparisonAmount),-prec)>ROUND(ci,-prec)),NA()))"
                 },
                 new DefinedNameSpec
                 {
                     Name = "Okely_Forecast_WithinETSCI",
                     Category = "Numeric and financial",
-                    Description = "Return TRUE when rounded absolute variance is inside or on the ETS confidence interval.",
-                    Parameters = new[] { "variance", "conf_int", "decimals" },
-                    Formula = "=LAMBDA(variance,conf_int,[decimals],LET(dec,IF(ISOMITTED(decimals),2,decimals),IF(ISERROR(variance),variance,IF(ISERROR(conf_int),conf_int,ROUND(ABS(variance),dec)<=ROUND(ABS(conf_int),dec)))))"
+                    Description = "Return TRUE when ROUND(ABS(TargetAmount-ComparisonAmount),-Precision) is <= rounded ETS confidence interval; #N/A on error.",
+                    Parameters = new[] { "TargetYear", "TargetAmount", "ComparisonAmount", "AmountsExceptLastYear", "YearsExceptLast", "Precision" },
+                    Formula = "=LAMBDA(TargetYear,TargetAmount,ComparisonAmount,AmountsExceptLastYear,YearsExceptLast,[Precision],IFERROR(LET(prec,IF(ISOMITTED(Precision),0,Precision),cnt,COUNT(AmountsExceptLastYear),tl,IF(COLUMNS(AmountsExceptLastYear)>ROWS(AmountsExceptLastYear),SEQUENCE(1,cnt,TargetYear-cnt,1),SEQUENCE(cnt,1,TargetYear-cnt,1)),ci,FORECAST.ETS.CONFINT(TargetYear,AmountsExceptLastYear,tl),ROUND(ABS(TargetAmount-ComparisonAmount),-prec)<=ROUND(ci,-prec)),NA()))"
                 },
                 new DefinedNameSpec
                 {
@@ -400,36 +400,36 @@ namespace OkelyOffice.Core.Excel
                 {
                     Name = "Okely_TestThreshold",
                     Category = "Materiality and movement",
-                    Description = "Evaluate materiality thresholds across CY/PY/EITHER/DIFF/ALL bases and AMOUNT/PERCENT/ANY/BOTH modes.",
+                    Description = "Evaluate materiality thresholds across CY/PY/EITHER/DIFF/ALL bases and AMOUNT/PERCENT/ANY/BOTH modes (defaults DIFF/ANY; unknown falls back to DIFF/ANY).",
                     Parameters = new[] { "curr_amt", "prior_amt", "abs_t", "pct_t", "basis", "mode" },
-                    Formula = "=LAMBDA(curr_amt,prior_amt,[abs_t],[pct_t],[basis],[mode],IF(ISERROR(curr_amt),curr_amt,IF(ISERROR(prior_amt),prior_amt,IF(OR(ISTEXT(curr_amt),ISTEXT(prior_amt)),\"TEXT\",LET(cv,N(curr_amt),pv,N(prior_amt),dv,ABS(cv-pv),bs,UPPER(TRIM(IF(ISOMITTED(basis),\"DIFF\",IF(basis=\"\",\"DIFF\",basis)))),md,UPPER(TRIM(IF(ISOMITTED(mode),\"ANY\",IF(mode=\"\",\"ANY\",mode)))),ab_on,IF(ISOMITTED(abs_t),FALSE,IF(OR(ISBLANK(abs_t),abs_t=\"\"),FALSE,AND(ISNUMBER(abs_t),abs_t>0))),pc_on,IF(ISOMITTED(pct_t),FALSE,IF(OR(ISBLANK(pct_t),pct_t=\"\"),FALSE,AND(ISNUMBER(pct_t),pct_t>0))),bval,SWITCH(bs,\"CY\",ABS(cv),\"PY\",ABS(pv),\"EITHER\",MAX(ABS(cv),ABS(pv)),\"DIFF\",dv,\"ALL\",MAX(ABS(cv),ABS(pv),dv),NA()),IF(ISNA(bval),NA(),LET(amt_hit,IF(ab_on,bval>=abs_t,FALSE),pct_indet,AND(pv=0,cv<>0),pct_hit,IF(NOT(pc_on),FALSE,IF(AND(pv=0,cv=0),FALSE,IF(pct_indet,NA(),(dv/ABS(pv))>=pct_t))),SWITCH(md,\"AMOUNT\",IF(NOT(ab_on),\"NO THRESHOLD\",amt_hit),\"PERCENT\",IF(NOT(pc_on),\"NO THRESHOLD\",IF(pct_indet,NA(),pct_hit)),\"ANY\",IF(AND(NOT(ab_on),NOT(pc_on)),\"NO THRESHOLD\",IF(AND(ab_on,amt_hit),TRUE,IF(AND(pc_on,pct_indet),NA(),IF(AND(pc_on,pct_hit),TRUE,FALSE)))),\"BOTH\",IF(OR(NOT(ab_on),NOT(pc_on)),\"NO THRESHOLD\",IF(NOT(amt_hit),FALSE,IF(pct_indet,NA(),pct_hit))),NA()))))))))"
+                    Formula = "=LAMBDA(curr_amt,prior_amt,[abs_t],[pct_t],[basis],[mode],LET(at_in,IF(ISOMITTED(abs_t),0,IF(ISBLANK(abs_t),0,abs_t)),pt_in,IF(ISOMITTED(pct_t),0,IF(ISBLANK(pct_t),0,pct_t)),IF(ISERROR(curr_amt),curr_amt,IF(ISERROR(prior_amt),prior_amt,IF(ISERROR(at_in),at_in,IF(ISERROR(pt_in),pt_in,IF(OR(ISTEXT(curr_amt),ISTEXT(prior_amt),ISTEXT(at_in),ISTEXT(pt_in)),\"TEXT\",LET(cv,N(curr_amt),pv,N(prior_amt),dv,ABS(cv-pv),at,ABS(N(at_in)),pt,ABS(N(pt_in)),ab_on,at>0,pc_on,pt>0,bs,UPPER(TRIM(IF(ISOMITTED(basis),\"DIFF\",IF(basis=\"\",\"DIFF\",basis)))),md,UPPER(TRIM(IF(ISOMITTED(mode),\"ANY\",IF(mode=\"\",\"ANY\",mode)))),bval,SWITCH(bs,\"CY\",ABS(cv),\"PY\",ABS(pv),\"EITHER\",MAX(ABS(cv),ABS(pv)),\"ALL\",MAX(ABS(cv),ABS(pv),dv),dv),amt_hit,IF(ab_on,bval>=at,FALSE),pct_indet,AND(pv=0,cv<>0),pct_hit,IF(NOT(pc_on),FALSE,IF(AND(pv=0,cv=0),FALSE,IF(pct_indet,NA(),(dv/ABS(pv))>=pt))),SWITCH(md,\"AMOUNT\",IF(NOT(ab_on),\"NO THRESHOLD\",amt_hit),\"PERCENT\",IF(NOT(pc_on),\"NO THRESHOLD\",IF(pct_indet,NA(),pct_hit)),\"BOTH\",IF(OR(NOT(ab_on),NOT(pc_on)),\"NO THRESHOLD\",IF(NOT(amt_hit),FALSE,IF(pct_indet,NA(),pct_hit))),IF(AND(NOT(ab_on),NOT(pc_on)),\"NO THRESHOLD\",IF(AND(ab_on,amt_hit),TRUE,IF(AND(pc_on,pct_indet),NA(),IF(AND(pc_on,pct_hit),TRUE,FALSE)))))))))))))"
                 },
                 new DefinedNameSpec
                 {
                     Name = "Okely_SignificantMovement",
                     Category = "Materiality and movement",
-                    Description = "Return Significant, Not significant, or Review from zero for indeterminate cases.",
+                    Description = "Return Significant, Not significant, Review: from zero, No materiality, or TEXT. Equal CY and PY returns Not significant.",
                     Parameters = new[] { "curr_amt", "prior_amt", "abs_t", "pct_t", "basis", "mode" },
                     Dependencies = new[] { "Okely_TestThreshold" },
-                    Formula = "=LAMBDA(curr_amt,prior_amt,[abs_t],[pct_t],[basis],[mode],LET(at,IF(ISOMITTED(abs_t),0,abs_t),pt,IF(ISOMITTED(pct_t),0,pct_t),bs,IF(ISOMITTED(basis),\"DIFF\",basis),md,IF(ISOMITTED(mode),\"ANY\",mode),res,Okely_TestThreshold(curr_amt,prior_amt,at,pt,bs,md),IF(ISNA(res),\"Review from zero\",IF(ISERROR(res),res,IF(ISTEXT(res),res,IF(res,\"Significant\",\"Not significant\"))))))"
+                    Formula = "=LAMBDA(curr_amt,prior_amt,[abs_t],[pct_t],[basis],[mode],LET(at,IF(ISOMITTED(abs_t),0,abs_t),pt,IF(ISOMITTED(pct_t),0,pct_t),bs,IF(ISOMITTED(basis),\"DIFF\",basis),md,IF(ISOMITTED(mode),\"ANY\",mode),res,Okely_TestThreshold(curr_amt,prior_amt,at,pt,bs,md),IF(ISNA(res),\"Review: from zero\",IF(ISERROR(res),res,IF(res=\"NO THRESHOLD\",\"No materiality\",IF(ISTEXT(res),res,IF(AND(res,curr_amt<>prior_amt),\"Significant\",\"Not significant\")))))))"
                 },
                 new DefinedNameSpec
                 {
                     Name = "Okely_Narrative_Movement",
                     Category = "Materiality and movement",
-                    Description = "Readable CY/PY movement narrative with direction, threshold result, and review indicator for from-zero movement.",
-                    Parameters = new[] { "curr_amt", "prior_amt", "abs_t", "pct_t", "basis", "mode" },
+                    Description = "Readable CY/PY movement narrative with label, materiality prefix, unchanged/from-zero phrasing, absolute change, and % change.",
+                    Parameters = new[] { "item_label", "curr_amt", "prior_amt", "abs_t", "pct_t", "basis", "mode" },
                     Dependencies = new[] { "Okely_TestThreshold", "Okely_Percent_Change" },
-                    Formula = "=LAMBDA(curr_amt,prior_amt,[abs_t],[pct_t],[basis],[mode],LET(at,IF(ISOMITTED(abs_t),0,abs_t),pt,IF(ISOMITTED(pct_t),0,pct_t),bs,IF(ISOMITTED(basis),\"DIFF\",basis),md,IF(ISOMITTED(mode),\"ANY\",mode),IF(ISERROR(curr_amt),curr_amt,IF(ISERROR(prior_amt),prior_amt,IF(OR(ISTEXT(curr_amt),ISTEXT(prior_amt)),\"TEXT\",LET(cv,N(curr_amt),pv,N(prior_amt),chg,cv-pv,dir,IF(chg>0,\"Increased\",IF(chg<0,\"Decreased\",\"Unchanged\")),pct,Okely_Percent_Change(cv,pv),pct_txt,IF(ISNUMBER(pct),TEXT(pct,\"0.0%\"),pct),res,Okely_TestThreshold(cv,pv,at,pt,bs,md),status,IF(ISNA(res),\"Review from zero\",IF(ISTEXT(res),res,IF(res,\"Material\",\"Immaterial\"))),dir&\" by \"&TEXT(ABS(chg),\"#,##0.00\")&\" (\"&pct_txt&\") from \"&TEXT(pv,\"#,##0.00\")&\" to \"&TEXT(cv,\"#,##0.00\")&\" [\"&status&\"]\"))))))"
+                    Formula = "=LAMBDA(item_label,curr_amt,prior_amt,[abs_t],[pct_t],[basis],[mode],LET(at,IF(ISOMITTED(abs_t),0,abs_t),pt,IF(ISOMITTED(pct_t),0,pct_t),bs,IF(ISOMITTED(basis),\"DIFF\",basis),md,IF(ISOMITTED(mode),\"ANY\",mode),res,Okely_TestThreshold(curr_amt,prior_amt,at,pt,bs,md),IF(res=\"TEXT\",\"TEXT\",IF(AND(ISERROR(res),NOT(ISNA(res))),res,LET(lbl,IF(TRIM(item_label&\"\")=\"\",\"Amount\",TRIM(item_label&\"\")),cv,N(curr_amt),pv,N(prior_amt),chg,cv-pv,pct,Okely_Percent_Change(cv,pv),pfx,IF(ISNA(res),\"Review: from zero. \",IF(res=\"NO THRESHOLD\",\"\",IF(res,\"Material: \",\"Immaterial: \"))),IF(cv=pv,pfx&lbl&\" was unchanged at \"&TEXT(cv,\"#,##0.0\"),IF(pv=0,pfx&lbl&IF(cv>0,\" increased from zero to \",\" decreased from zero to \")&TEXT(cv,\"#,##0.0\"),pfx&lbl&IF(chg>0,\" increased by \",\" decreased by \")&TEXT(ABS(chg),\"#,##0.0\")&IF(ISNUMBER(pct),\" (\"&TEXT(ABS(pct),\"0.0%\")&\")\",\"\"))))))))"
                 },
                 new DefinedNameSpec
                 {
                     Name = "Okely_Narrative_Analysis",
                     Category = "Materiality and movement",
-                    Description = "Return movement narrative if material, Immaterial otherwise, preserving indeterminate reason.",
+                    Description = "Defaults to ALL/ANY; returns Okely_Percent_Change when material, else Immaterial, Review: from zero, No materiality, or TEXT.",
                     Parameters = new[] { "curr_amt", "prior_amt", "abs_t", "pct_t", "basis", "mode" },
-                    Dependencies = new[] { "Okely_TestThreshold", "Okely_Narrative_Movement" },
-                    Formula = "=LAMBDA(curr_amt,prior_amt,[abs_t],[pct_t],[basis],[mode],LET(at,IF(ISOMITTED(abs_t),0,abs_t),pt,IF(ISOMITTED(pct_t),0,pct_t),bs,IF(ISOMITTED(basis),\"DIFF\",basis),md,IF(ISOMITTED(mode),\"ANY\",mode),res,Okely_TestThreshold(curr_amt,prior_amt,at,pt,bs,md),IF(ISNA(res),\"Review from zero: \"&Okely_Narrative_Movement(curr_amt,prior_amt,at,pt,bs,md),IF(ISERROR(res),res,IF(res=\"NO THRESHOLD\",\"NO THRESHOLD\",IF(res=\"TEXT\",\"TEXT\",IF(res,Okely_Narrative_Movement(curr_amt,prior_amt,at,pt,bs,md),\"Immaterial\")))))))"
+                    Dependencies = new[] { "Okely_TestThreshold", "Okely_Percent_Change" },
+                    Formula = "=LAMBDA(curr_amt,prior_amt,[abs_t],[pct_t],[basis],[mode],LET(at,IF(ISOMITTED(abs_t),0,abs_t),pt,IF(ISOMITTED(pct_t),0,pct_t),bs,IF(ISOMITTED(basis),\"ALL\",basis),md,IF(ISOMITTED(mode),\"ANY\",mode),res,Okely_TestThreshold(curr_amt,prior_amt,at,pt,bs,md),IF(ISNA(res),\"Review: from zero\",IF(ISERROR(res),res,IF(res=\"NO THRESHOLD\",\"No materiality\",IF(res=\"TEXT\",\"TEXT\",IF(res,Okely_Percent_Change(curr_amt,prior_amt),\"Immaterial\")))))))"
                 },
 
                 // -------------------------
@@ -439,11 +439,11 @@ namespace OkelyOffice.Core.Excel
                 {
                     Name = "Okely_Tax_Analysis_SearchTerms",
                     Category = "Tax Review",
-                    Description = "Case-insensitive regex review against structured Okely_Tax_Analysis_Rules table combined with materiality finding.",
+                    Description = "Case-insensitive regex review against tbl_Okely_Tax_Analysis_SearchTerms combined with materiality finding.",
                     Parameters = new[] { "desc_a", "desc_b", "desc_c", "curr_amt", "prior_amt", "abs_t", "pct_t", "basis", "mode" },
                     Dependencies = new[] { "Okely_TestThreshold" },
                     IsSeparateTaxReview = true,
-                    Formula = "=LAMBDA(desc_a,[desc_b],[desc_c],[curr_amt],[prior_amt],[abs_t],[pct_t],[basis],[mode],LET(da,IF(ISERROR(desc_a),\"\",TRIM(desc_a&\"\")),db,IF(ISOMITTED(desc_b),\"\",IF(ISERROR(desc_b),\"\",TRIM(desc_b&\"\"))),dc,IF(ISOMITTED(desc_c),\"\",IF(ISERROR(desc_c),\"\",TRIM(desc_c&\"\"))),has_cy,NOT(ISOMITTED(curr_amt)),has_py,NOT(ISOMITTED(prior_amt)),at,IF(ISOMITTED(abs_t),0,abs_t),pt,IF(ISOMITTED(pct_t),0,pct_t),bs,IF(ISOMITTED(basis),\"EITHER\",IF(basis=\"\",\"EITHER\",basis)),md,IF(ISOMITTED(mode),\"ANY\",IF(mode=\"\",\"ANY\",mode)),full_desc,TRIM(da&\" \"&db&\" \"&dc),match_txt,IF(OR(ISERROR(desc_a),full_desc=\"\"),\"Incomplete description\",LET(roots,CHOOSECOLS(Okely_Tax_Analysis_Rules[#Data],2),pats,CHOOSECOLS(Okely_Tax_Analysis_Rules[#Data],3),hits,MAP(roots,pats,LAMBDA(rt,pat,IF(TRIM(pat&\"\")=\"\",\"\",LET(ok,IFERROR(REGEXTEST(full_desc,pat,1),\"#PATTERN\"),IF(ok=\"#PATTERN\",\"Invalid pattern: \"&pat,IF(ok,TRIM(rt&\"\"),\"\")))))),nonempty,FILTER(hits,hits<>\"\",\"\"),IF(INDEX(nonempty,1)=\"\",\"OK\",\"[\"&TEXTJOIN(\", \",TRUE,UNIQUE(nonempty))&\"]\"))),cy_bad,IF(has_cy,OR(ISERROR(curr_amt),ISTEXT(curr_amt)),FALSE),py_bad,IF(has_py,OR(ISERROR(prior_amt),ISTEXT(prior_amt)),FALSE),mov_txt,IF(OR(cy_bad,py_bad),\"Unusable amount input\",IF(AND(NOT(has_cy),NOT(has_py)),\"\",LET(cv,IF(has_cy,N(curr_amt),0),pv,IF(has_py,N(prior_amt),0),chg,cv-pv,res,Okely_TestThreshold(cv,pv,at,pt,bs,md),detail,\"CY \"&TEXT(cv,\"#,##0.00\")&\", PY \"&TEXT(pv,\"#,##0.00\")&\", Change \"&TEXT(chg,\"+#,##0.00;-#,##0.00;0.00\"),IF(ISNA(res),\"Review: from zero (\"&detail&\")\",IF(res=\"NO THRESHOLD\",\"Review (\"&detail&\")\",IF(ISERROR(res),\"Invalid option\",IF(res,detail,\"Immaterial\"))))))),IF(mov_txt=\"\",match_txt,match_txt&\" | \"&mov_txt)))"
+                    Formula = "=LAMBDA(desc_a,[desc_b],[desc_c],[curr_amt],[prior_amt],[abs_t],[pct_t],[basis],[mode],LET(da,IF(ISERROR(desc_a),\"\",TRIM(desc_a&\"\")),db,IF(ISOMITTED(desc_b),\"\",IF(ISERROR(desc_b),\"\",TRIM(desc_b&\"\"))),dc,IF(ISOMITTED(desc_c),\"\",IF(ISERROR(desc_c),\"\",TRIM(desc_c&\"\"))),has_cy,NOT(ISOMITTED(curr_amt)),has_py,NOT(ISOMITTED(prior_amt)),at,IF(ISOMITTED(abs_t),0,abs_t),pt,IF(ISOMITTED(pct_t),0,pct_t),bs,IF(ISOMITTED(basis),\"EITHER\",IF(basis=\"\",\"EITHER\",basis)),md,IF(ISOMITTED(mode),\"ANY\",IF(mode=\"\",\"ANY\",mode)),full_desc,TRIM(da&\" \"&db&\" \"&dc),match_txt,IF(OR(ISERROR(desc_a),full_desc=\"\"),\"Incomplete description\",LET(roots,CHOOSECOLS(tbl_Okely_Tax_Analysis_SearchTerms[#Data],2),pats,CHOOSECOLS(tbl_Okely_Tax_Analysis_SearchTerms[#Data],3),hits,MAP(roots,pats,LAMBDA(rt,pat,IF(TRIM(pat&\"\")=\"\",\"\",LET(ok,IFERROR(REGEXTEST(full_desc,pat,1),\"#PATTERN\"),IF(ok=\"#PATTERN\",\"Invalid pattern: \"&pat,IF(ok,TRIM(rt&\"\"),\"\")))))),nonempty,FILTER(hits,hits<>\"\",\"\"),IF(INDEX(nonempty,1)=\"\",\"OK\",\"[\"&TEXTJOIN(\", \",TRUE,UNIQUE(nonempty))&\"]\"))),cy_bad,IF(has_cy,OR(ISERROR(curr_amt),ISTEXT(curr_amt)),FALSE),py_bad,IF(has_py,OR(ISERROR(prior_amt),ISTEXT(prior_amt)),FALSE),mov_txt,IF(OR(cy_bad,py_bad),\"Unusable amount input\",IF(AND(NOT(has_cy),NOT(has_py)),\"\",LET(cv,IF(has_cy,N(curr_amt),0),pv,IF(has_py,N(prior_amt),0),chg,cv-pv,res,Okely_TestThreshold(cv,pv,at,pt,bs,md),detail,\"CY \"&TEXT(cv,\"#,##0.00\")&\", PY \"&TEXT(pv,\"#,##0.00\")&\", Change \"&TEXT(chg,\"+#,##0.00;-#,##0.00;0.00\"),IF(ISNA(res),\"Review: from zero (\"&detail&\")\",IF(res=\"NO THRESHOLD\",\"Review (\"&detail&\")\",IF(ISERROR(res),\"Invalid option\",IF(res,detail,\"Immaterial\"))))))),IF(mov_txt=\"\",match_txt,match_txt&\" | \"&mov_txt)))"
                 }
             };
         }

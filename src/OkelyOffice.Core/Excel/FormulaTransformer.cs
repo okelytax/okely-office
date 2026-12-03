@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace OkelyOffice.Core.Excel
 {
@@ -28,6 +27,9 @@ namespace OkelyOffice.Core.Excel
     /// </summary>
     public static class FormulaTransformer
     {
+        public const int MaxExcelFormulaLength = 8192;
+        public const int DefaultMaxInlinePasses = 20;
+
         /// <summary>
         /// Checks whether an Excel formula references a specific defined-name identifier outside string literals.
         /// </summary>
@@ -115,18 +117,21 @@ namespace OkelyOffice.Core.Excel
                     continue;
                 }
                 string stripped = name.Substring("Okely_".Length);
-                bool collidesExisting = existing.Contains(stripped);
-                bool collidesBatch = !proposedSet.Add(stripped);
+                bool blankTarget = string.IsNullOrWhiteSpace(stripped);
+                bool collidesExisting = !blankTarget && existing.Contains(stripped);
+                bool collidesBatch = !blankTarget && !proposedSet.Add(stripped);
                 proposals.Add(new RenameProposal
                 {
                     OldName = name,
                     ProposedName = stripped,
-                    HasCollision = collidesExisting || collidesBatch,
-                    CollisionReason = collidesExisting
-                        ? $"Workbook already contains a name '{stripped}'."
-                        : collidesBatch
-                            ? $"Duplicate proposed name '{stripped}' in selection."
-                            : null
+                    HasCollision = blankTarget || collidesExisting || collidesBatch,
+                    CollisionReason = blankTarget
+                        ? "Target name would be blank."
+                        : collidesExisting
+                            ? $"Workbook already contains a name '{stripped}'."
+                            : collidesBatch
+                                ? $"Duplicate proposed name '{stripped}' in selection."
+                                : null
                 });
             }
             return proposals;
@@ -134,14 +139,13 @@ namespace OkelyOffice.Core.Excel
 
         /// <summary>
         /// Inlines supported library constant and LAMBDA function calls inside a formula
-        /// into a standalone Excel formula using standard LET/LAMBDA invocation syntax:
-        /// e.g. =Okely_SafeDivide(A1, B1, 0) -&gt; =(LAMBDA(num,den,fallback,...))(A1, B1, 0)
-        /// expanding transitive dependencies as well.
+        /// into a standalone Excel formula over up to 20 passes, checking quote balance, circular
+        /// dependencies, structured-reference clashes, and Excel's 8,192-character formula limit.
         /// </summary>
         public static InlineFormulaResult TryInlineLibraryCalls(
             string formula,
             IDictionary<string, string> installedNameFormulas,
-            int maxDepth = 5)
+            int maxDepth = DefaultMaxInlinePasses)
         {
             if (string.IsNullOrWhiteSpace(formula) || !formula.StartsWith("=", StringComparison.Ordinal))
             {
@@ -154,14 +158,30 @@ namespace OkelyOffice.Core.Excel
                 };
             }
 
+            if (!HasBalancedQuotes(formula))
+            {
+                return new InlineFormulaResult
+                {
+                    Success = false,
+                    OriginalFormula = formula,
+                    InlinedFormula = formula,
+                    Reason = "Formula has unbalanced quotation marks."
+                };
+            }
+
+            // Detect circular definitions across the supplied name map
+            var lookup = new Dictionary<string, string>(installedNameFormulas, StringComparer.OrdinalIgnoreCase);
+
             string current = formula;
             bool changedAny = false;
+            var seenStates = new HashSet<string>(StringComparer.Ordinal) { current };
 
             for (int pass = 0; pass < maxDepth; pass++)
             {
                 bool changedThisPass = false;
                 var sb = new StringBuilder(current.Length * 2);
                 bool inQuotes = false;
+                int bracketDepth = 0;
                 int i = 0;
 
                 while (i < current.Length)
@@ -174,18 +194,48 @@ namespace OkelyOffice.Core.Excel
                         i++;
                         continue;
                     }
+                    if (!inQuotes)
+                    {
+                        if (ch == '[') { bracketDepth++; sb.Append(ch); i++; continue; }
+                        if (ch == ']' && bracketDepth > 0) { bracketDepth--; sb.Append(ch); i++; continue; }
+                    }
                     if (!inQuotes && IsIdentifierStart(ch))
                     {
                         int start = i;
                         while (i < current.Length && IsIdentifierPart(current[i])) i++;
                         string ident = current.Substring(start, i - start);
+                        char prevChar = start > 0 ? current[start - 1] : '\0';
+                        char nextChar = i < current.Length ? current[i] : '\0';
 
-                        if (installedNameFormulas.TryGetValue(ident, out string defFormula) &&
+                        if (lookup.TryGetValue(ident, out string defFormula) &&
                             !string.IsNullOrWhiteSpace(defFormula) &&
                             defFormula.StartsWith("=", StringComparison.Ordinal))
                         {
+                            // Reject structured table references involving library names (e.g. Table[Name] or Name[Col])
+                            if (bracketDepth > 0 || nextChar == '[')
+                            {
+                                return new InlineFormulaResult
+                                {
+                                    Success = false,
+                                    OriginalFormula = formula,
+                                    InlinedFormula = formula,
+                                    Reason = $"Structured reference involving library name '{ident}' cannot be safely embedded."
+                                };
+                            }
+
+                            // Reject sheet-qualified or workbook-qualified bindings (e.g. Sheet1!Okely_Foo)
+                            if (prevChar == '!')
+                            {
+                                return new InlineFormulaResult
+                                {
+                                    Success = false,
+                                    OriginalFormula = formula,
+                                    InlinedFormula = formula,
+                                    Reason = $"Qualified binding '!{ident}' cannot be safely embedded."
+                                };
+                            }
+
                             string body = StripXlfnPrefixesForDisplay(defFormula.Substring(1).Trim());
-                            // Verify it's not self-recursive
                             if (FormulaReferencesIdentifier("=" + body, ident))
                             {
                                 return new InlineFormulaResult
@@ -196,6 +246,7 @@ namespace OkelyOffice.Core.Excel
                                     Reason = $"Recursive defined name '{ident}' cannot be safely inlined."
                                 };
                             }
+
                             sb.Append('(').Append(body).Append(')');
                             changedThisPass = true;
                             changedAny = true;
@@ -209,7 +260,29 @@ namespace OkelyOffice.Core.Excel
                 }
 
                 current = sb.ToString();
+                if (current.Length > MaxExcelFormulaLength)
+                {
+                    return new InlineFormulaResult
+                    {
+                        Success = false,
+                        OriginalFormula = formula,
+                        InlinedFormula = formula,
+                        Reason = $"Embedded formula exceeded Excel's {MaxExcelFormulaLength:N0}-character limit."
+                    };
+                }
+
                 if (!changedThisPass) break;
+
+                if (!seenStates.Add(current) || pass == maxDepth - 1)
+                {
+                    return new InlineFormulaResult
+                    {
+                        Success = false,
+                        OriginalFormula = formula,
+                        InlinedFormula = formula,
+                        Reason = $"Circular or excessive dependency depth (>{maxDepth} passes) detected while embedding names."
+                    };
+                }
             }
 
             if (!changedAny)
@@ -230,6 +303,17 @@ namespace OkelyOffice.Core.Excel
                 InlinedFormula = current,
                 Reason = "Converted supported library calls to standalone inline formula."
             };
+        }
+
+        public static bool HasBalancedQuotes(string formula)
+        {
+            if (string.IsNullOrEmpty(formula)) return true;
+            int count = 0;
+            foreach (char c in formula)
+            {
+                if (c == '"') count++;
+            }
+            return (count % 2) == 0;
         }
 
         public static string StripXlfnPrefixesForDisplay(string expression)

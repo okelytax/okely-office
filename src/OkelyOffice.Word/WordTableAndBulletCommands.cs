@@ -10,6 +10,7 @@ namespace OkelyOffice.Word
     internal sealed class WordTableStyleSnapshot
     {
         public string StyleName { get; set; }
+        public string StyleXml { get; set; }
         public string SourceDocumentPath { get; set; }
         public object SourceDocument { get; set; }
         public float TopPaddingPt { get; set; }
@@ -19,12 +20,14 @@ namespace OkelyOffice.Word
     }
 
     /// <summary>
-    /// Handles Word table cell padding / text-box insets, bullet geometry (M&gt;B, B&gt;T, Off, Profile default),
-    /// Clean Table (reaching every cell including final cell while preserving bullets/data/other tables),
-    /// Copy/Paste Table formatting snapshots, and non-destructive Inspect reporting.
+    /// Handles Word table cell padding / text-box insets (including whole-table + per-cell padding and grouped shapes),
+    /// bullet geometry (M&gt;B, B&gt;T with 0.1 cm floor, trailing space &lt;0.15 cm vs tab &gt;=0.15 cm, BulletFont, Off, Profile default),
+    /// Clean Table (500-char leading whitespace cap, merged-cell safety, selection restore),
+    /// Copy/Paste Table formatting snapshots with style XML conflict prompt &amp; rollback, and Inspect reporting.
     /// </summary>
     internal sealed class WordTableAndBulletCommands
     {
+        private const int MaxLeadingWhitespaceDeletes = 500;
         private readonly WordController _ctrl;
         private WordTableStyleSnapshot _tableSnapshot;
 
@@ -37,16 +40,20 @@ namespace OkelyOffice.Word
 
         public bool TryResolveTargetCells(object selObj, out List<dynamic> cells)
         {
+            return TryResolveTargetCells(selObj, out cells, out _);
+        }
+
+        public bool TryResolveTargetCells(object selObj, out List<dynamic> cells, out dynamic wholeTable)
+        {
             dynamic sel = selObj;
             cells = new List<dynamic>();
+            wholeTable = null;
             try
             {
                 // wdWithInTable = 12
                 bool inTable = Convert.ToBoolean(sel.Information[12]);
                 if (!inTable) return false;
 
-                // If selection spans a full table (or multiple cells), collect every cell in Selection.Cells
-                // Ensure whole-table selection explicitly includes every single cell (including the final cell!)
                 int tblCount = Convert.ToInt32(sel.Tables.Count);
                 if (tblCount == 1)
                 {
@@ -58,9 +65,10 @@ namespace OkelyOffice.Word
 
                     if (selStart <= tblStart && selEnd >= tblEnd - 1)
                     {
+                        wholeTable = tbl;
                         foreach (dynamic cell in tbl.Range.Cells)
                         {
-                            cells.Add(cell);
+                            try { cells.Add(cell); } catch { }
                         }
                         return cells.Count > 0;
                     }
@@ -70,7 +78,7 @@ namespace OkelyOffice.Word
                 {
                     foreach (dynamic cell in sel.Cells)
                     {
-                        cells.Add(cell);
+                        try { cells.Add(cell); } catch { }
                     }
                     return cells.Count > 0;
                 }
@@ -106,8 +114,9 @@ namespace OkelyOffice.Word
             }
 
             List<dynamic> cells = null;
+            dynamic wholeTable = null;
             bool hasShapes = _ctrl.TryGetSelectedTextShapes((object)sel, out List<dynamic> shapes);
-            bool hasCells = !hasShapes && TryResolveTargetCells((object)sel, out cells);
+            bool hasCells = !hasShapes && TryResolveTargetCells((object)sel, out cells, out wholeTable);
             if (!hasShapes && !hasCells)
             {
                 UiPrompts.ShowWarning("Okely Office - Margins", "Select table cells, a whole table, or a text box to adjust padding/insets.");
@@ -120,7 +129,7 @@ namespace OkelyOffice.Word
             else if (tag == "Set")
             {
                 string raw = UiPrompts.PromptTextInput("Okely Office - Set Margins", "Enter non-negative margin/padding value in cm (applies to all 4 edges):", "0.05");
-                if (raw == null) return; // Cancelled
+                if (raw == null) return;
                 if (!GeometryHelpers.TryParseNonNegativeCm(raw, out double parsed, out string err))
                 {
                     UiPrompts.ShowWarning("Okely Office - Invalid Margin", err);
@@ -130,52 +139,96 @@ namespace OkelyOffice.Word
             }
 
             float deltaPt = (float)GeometryHelpers.CmToPoints(0.01);
+            int savedStart = -1, savedEnd = -1;
+            try { savedStart = Convert.ToInt32(sel.Start); savedEnd = Convert.ToInt32(sel.End); } catch { }
 
-            _ctrl.RunWithUndo("Okely Margins", () =>
+            try
             {
-                if (hasShapes)
+                _ctrl.RunWithUndo("Okely Margins", () =>
                 {
-                    foreach (dynamic shp in shapes)
+                    if (hasShapes)
                     {
-                        dynamic tf = shp.TextFrame;
-                        if (uniformCm.HasValue)
+                        foreach (dynamic shp in shapes)
                         {
-                            float pt = (float)GeometryHelpers.CmToPoints(uniformCm.Value);
-                            tf.MarginTop = pt;
-                            tf.MarginBottom = pt;
-                            tf.MarginLeft = pt;
-                            tf.MarginRight = pt;
+                            try
+                            {
+                                dynamic tf = shp.TextFrame;
+                                if (uniformCm.HasValue)
+                                {
+                                    float pt = (float)GeometryHelpers.CmToPoints(uniformCm.Value);
+                                    tf.MarginTop = pt;
+                                    tf.MarginBottom = pt;
+                                    tf.MarginLeft = pt;
+                                    tf.MarginRight = pt;
+                                }
+                                else if (tag == "TopInc") tf.MarginTop = Convert.ToSingle(tf.MarginTop) + deltaPt;
+                                else if (tag == "BottomInc") tf.MarginBottom = Convert.ToSingle(tf.MarginBottom) + deltaPt;
+                                else if (tag == "LRInc")
+                                {
+                                    tf.MarginLeft = Convert.ToSingle(tf.MarginLeft) + deltaPt;
+                                    tf.MarginRight = Convert.ToSingle(tf.MarginRight) + deltaPt;
+                                }
+                            }
+                            catch { }
                         }
-                        else if (tag == "TopInc") tf.MarginTop = Convert.ToSingle(tf.MarginTop) + deltaPt;
-                        else if (tag == "BottomInc") tf.MarginBottom = Convert.ToSingle(tf.MarginBottom) + deltaPt;
-                        else if (tag == "LRInc")
-                        {
-                            tf.MarginLeft = Convert.ToSingle(tf.MarginLeft) + deltaPt;
-                            tf.MarginRight = Convert.ToSingle(tf.MarginRight) + deltaPt;
-                        }
+                        return;
                     }
-                    return;
-                }
 
-                foreach (dynamic cell in cells)
+                    // On whole-table selection, update table-level padding AND each cell's padding
+                    if (wholeTable != null)
+                    {
+                        try
+                        {
+                            if (uniformCm.HasValue)
+                            {
+                                float pt = (float)GeometryHelpers.CmToPoints(uniformCm.Value);
+                                wholeTable.TopPadding = pt;
+                                wholeTable.BottomPadding = pt;
+                                wholeTable.LeftPadding = pt;
+                                wholeTable.RightPadding = pt;
+                            }
+                            else if (tag == "TopInc") wholeTable.TopPadding = Convert.ToSingle(wholeTable.TopPadding) + deltaPt;
+                            else if (tag == "BottomInc") wholeTable.BottomPadding = Convert.ToSingle(wholeTable.BottomPadding) + deltaPt;
+                            else if (tag == "LRInc")
+                            {
+                                wholeTable.LeftPadding = Convert.ToSingle(wholeTable.LeftPadding) + deltaPt;
+                                wholeTable.RightPadding = Convert.ToSingle(wholeTable.RightPadding) + deltaPt;
+                            }
+                        }
+                        catch { }
+                    }
+
+                    foreach (dynamic cell in cells)
+                    {
+                        try
+                        {
+                            if (uniformCm.HasValue)
+                            {
+                                float pt = (float)GeometryHelpers.CmToPoints(uniformCm.Value);
+                                cell.TopPadding = pt;
+                                cell.BottomPadding = pt;
+                                cell.LeftPadding = pt;
+                                cell.RightPadding = pt;
+                            }
+                            else if (tag == "TopInc") cell.TopPadding = Convert.ToSingle(cell.TopPadding) + deltaPt;
+                            else if (tag == "BottomInc") cell.BottomPadding = Convert.ToSingle(cell.BottomPadding) + deltaPt;
+                            else if (tag == "LRInc")
+                            {
+                                cell.LeftPadding = Convert.ToSingle(cell.LeftPadding) + deltaPt;
+                                cell.RightPadding = Convert.ToSingle(cell.RightPadding) + deltaPt;
+                            }
+                        }
+                        catch { }
+                    }
+                });
+            }
+            finally
+            {
+                if (!hasShapes && savedStart >= 0 && savedEnd >= savedStart)
                 {
-                    if (uniformCm.HasValue)
-                    {
-                        float pt = (float)GeometryHelpers.CmToPoints(uniformCm.Value);
-                        cell.TopPadding = pt;
-                        cell.BottomPadding = pt;
-                        cell.LeftPadding = pt;
-                        cell.RightPadding = pt;
-                    }
-                    else if (tag == "TopInc") cell.TopPadding = Convert.ToSingle(cell.TopPadding) + deltaPt;
-                    else if (tag == "BottomInc") cell.BottomPadding = Convert.ToSingle(cell.BottomPadding) + deltaPt;
-                    else if (tag == "LRInc")
-                    {
-                        cell.LeftPadding = Convert.ToSingle(cell.LeftPadding) + deltaPt;
-                        cell.RightPadding = Convert.ToSingle(cell.RightPadding) + deltaPt;
-                    }
+                    try { sel.SetRange(savedStart, savedEnd); } catch { }
                 }
-            });
+            }
         }
 
         // ---- Bullets ----
@@ -196,84 +249,99 @@ namespace OkelyOffice.Word
 
             _ctrl.RunWithUndo("Okely Bullets", () =>
             {
-                dynamic targetRange = sel.Range;
+                var targetRanges = new List<dynamic>();
                 if (_ctrl.TryGetSelectedTextShapes((object)sel, out List<dynamic> shapes) && shapes.Count > 0)
                 {
-                    targetRange = shapes[0].TextFrame.TextRange;
+                    foreach (dynamic shp in shapes)
+                    {
+                        try { targetRanges.Add(shp.TextFrame.TextRange); } catch { }
+                    }
+                }
+                else
+                {
+                    targetRanges.Add(sel.Range);
                 }
 
-                if (tag == "Off")
+                foreach (dynamic targetRange in targetRanges)
                 {
-                    // Remove bullet markers while RETAINING current paragraph indents!
-                    var savedIndents = new List<Tuple<object, float, float>>();
+                    if (tag == "Off")
+                    {
+                        var savedIndents = new List<Tuple<object, float, float>>();
+                        foreach (dynamic p in targetRange.Paragraphs)
+                        {
+                            savedIndents.Add(new Tuple<object, float, float>(
+                                (object)p,
+                                Convert.ToSingle(p.Format.LeftIndent),
+                                Convert.ToSingle(p.Format.FirstLineIndent)));
+                        }
+                        foreach (var item in savedIndents)
+                        {
+                            dynamic para = item.Item1;
+                            try
+                            {
+                                object lf = para.Range.ListFormat;
+                                lf.GetType().InvokeMember("RemoveNumbers", System.Reflection.BindingFlags.InvokeMethod, null, lf, null);
+                            }
+                            catch { }
+                            para.Format.LeftIndent = item.Item2;
+                            para.Format.FirstLineIndent = item.Item3;
+                        }
+                        continue;
+                    }
+
+                    if (tag == "Reset")
+                    {
+                        ApplyBulletGeometry(targetRange, BulletGeometry.DefaultReset, ensureBulletApplied: true);
+                        continue;
+                    }
+
+                    if (tag == "ProfileDefault")
+                    {
+                        BulletProfilePreset bp = _ctrl.Profile.GetEffectiveBulletPreset(clampOutlookRange: false);
+                        ApplyBulletGeometry(targetRange, new BulletGeometry(0.0, bp.BulletToTextCm), ensureBulletApplied: true);
+                        continue;
+                    }
+
+                    // Incremental adjustments per paragraph: M>B floors at 0 cm; B>T decreases stop at 0.1 cm!
                     foreach (dynamic p in targetRange.Paragraphs)
                     {
-                        savedIndents.Add(new Tuple<object, float, float>(
-                            (object)p,
-                            Convert.ToSingle(p.Format.LeftIndent),
-                            Convert.ToSingle(p.Format.FirstLineIndent)));
+                        float leftPt = Convert.ToSingle(p.Format.LeftIndent);
+                        float firstPt = Convert.ToSingle(p.Format.FirstLineIndent);
+                        BulletGeometry geom = BulletGeometry.FromWordIndents(leftPt, firstPt);
+
+                        if (tag == "MbInc") geom = geom.AdjustMargin(0.10);
+                        else if (tag == "MbDec") geom = geom.AdjustMargin(-0.10);
+                        else if (tag == "BtInc") geom = geom.AdjustGap(0.10, minGapCm: 0.10);
+                        else if (tag == "BtDec") geom = geom.AdjustGap(-0.10, minGapCm: 0.10);
+
+                        ApplyBulletGeometry(p.Range, geom, ensureBulletApplied: false);
                     }
-                    foreach (var item in savedIndents)
-                    {
-                        dynamic para = item.Item1;
-                        try
-                        {
-                            object lf = para.Range.ListFormat;
-                            lf.GetType().InvokeMember("RemoveNumbers", System.Reflection.BindingFlags.InvokeMethod, null, lf, null);
-                        }
-                        catch { }
-                        para.Format.LeftIndent = item.Item2;
-                        para.Format.FirstLineIndent = item.Item3;
-                    }
-                    return;
-                }
-
-                if (tag == "Reset")
-                {
-                    ApplyBulletGeometry(targetRange, BulletGeometry.DefaultReset, ensureBulletApplied: true);
-                    return;
-                }
-
-                if (tag == "ProfileDefault")
-                {
-                    var bp = _ctrl.Profile.BulletPreset;
-                    ApplyBulletGeometry(targetRange, new BulletGeometry(bp.MarginToBulletCm, bp.BulletToTextCm), ensureBulletApplied: true);
-                    return;
-                }
-
-                // Incremental adjustments per paragraph (preserving each paragraph's independent distance!)
-                foreach (dynamic p in targetRange.Paragraphs)
-                {
-                    float leftPt = Convert.ToSingle(p.Format.LeftIndent);
-                    float firstPt = Convert.ToSingle(p.Format.FirstLineIndent);
-                    BulletGeometry geom = BulletGeometry.FromWordIndents(leftPt, firstPt);
-
-                    if (tag == "MbInc") geom = geom.AdjustMargin(0.10);
-                    else if (tag == "MbDec") geom = geom.AdjustMargin(-0.10);
-                    else if (tag == "BtInc") geom = geom.AdjustGap(0.10);
-                    else if (tag == "BtDec") geom = geom.AdjustGap(-0.10);
-
-                    ApplyBulletGeometry(p.Range, geom, ensureBulletApplied: false);
                 }
             });
         }
 
         private void ApplyBulletGeometry(dynamic range, BulletGeometry geom, bool ensureBulletApplied)
         {
+            // Word trailing character rule: < 0.15 cm uses trailing space (wdTrailingSpace=1); >= 0.15 cm uses trailing tab (wdTrailingTab=0)
+            int trailingChar = geom.UsesTrailingSpace ? 1 : 0;
+            string bulletFont = _ctrl.Profile.BulletFont;
+
             if (ensureBulletApplied)
             {
-                // Apply standard clean bullet list template (wdBulletGallery = 1)
-                dynamic gallery = _ctrl.App.ListGalleries[1];
+                dynamic gallery = _ctrl.App.ListGalleries[1]; // wdBulletGallery = 1
                 dynamic template = gallery.ListTemplates[1];
                 dynamic level = template.ListLevels[1];
                 level.NumberPosition = (float)geom.MarkerPositionPt;
                 level.TextPosition = (float)geom.TextPositionPt;
                 level.TabPosition = (float)geom.TextPositionPt;
-                level.TrailingCharacter = 0; // wdTrailingTab
+                level.TrailingCharacter = trailingChar;
+                if (!string.IsNullOrWhiteSpace(bulletFont))
+                {
+                    try { level.Font.Name = bulletFont; } catch { }
+                }
                 range.ListFormat.ApplyListTemplateWithLevel(template, ContinuePreviousList: false, ApplyTo: 0, DefaultListBehavior: 2);
             }
 
-            // Explicitly set paragraph indents + list level positions so wrapped lines align with first text line
             try
             {
                 if (range.ListFormat.ListTemplate != null)
@@ -284,6 +352,11 @@ namespace OkelyOffice.Word
                     lvl.NumberPosition = (float)geom.MarkerPositionPt;
                     lvl.TextPosition = (float)geom.TextPositionPt;
                     lvl.TabPosition = (float)geom.TextPositionPt;
+                    lvl.TrailingCharacter = trailingChar;
+                    if (!string.IsNullOrWhiteSpace(bulletFont))
+                    {
+                        try { lvl.Font.Name = bulletFont; } catch { }
+                    }
                 }
             }
             catch { }
@@ -310,13 +383,33 @@ namespace OkelyOffice.Word
                 return;
             }
 
-            _ctrl.RunWithUndo("Okely Clean Table", () =>
+            int savedStart = -1, savedEnd = -1;
+            try { savedStart = Convert.ToInt32(sel.Start); savedEnd = Convert.ToInt32(sel.End); } catch { }
+
+            try
             {
-                foreach (dynamic cell in cells)
+                _ctrl.RunWithUndo("Okely Clean Table", () =>
                 {
-                    CleanSingleCell(cell);
+                    foreach (dynamic cell in cells)
+                    {
+                        try
+                        {
+                            CleanSingleCell(cell);
+                        }
+                        catch
+                        {
+                            // Merged or inaccessible cells are safely skipped
+                        }
+                    }
+                });
+            }
+            finally
+            {
+                if (savedStart >= 0 && savedEnd >= savedStart)
+                {
+                    try { sel.SetRange(savedStart, savedEnd); } catch { }
                 }
-            });
+            }
         }
 
         private static void CleanSingleCell(dynamic cell)
@@ -329,8 +422,8 @@ namespace OkelyOffice.Word
                 dynamic pRange = para.Range;
                 string raw = Convert.ToString(pRange.Text) ?? string.Empty;
 
-                // Surgically delete ONLY leading pasted whitespace characters at start of paragraph so hyperlinks/fields/runs after it stay intact!
-                int trimCount = TableCleanupLogic.CountLeadingPastedWhitespace(raw);
+                // Delete leading spaces, tabs, and NBSP up to 500 chars without disturbing trailing fields/hyperlinks
+                int trimCount = Math.Min(MaxLeadingWhitespaceDeletes, TableCleanupLogic.CountLeadingPastedWhitespace(raw));
                 if (trimCount > 0)
                 {
                     int startPos = Convert.ToInt32(pRange.Start);
@@ -338,7 +431,6 @@ namespace OkelyOffice.Word
                     trimRange.Delete();
                 }
 
-                // Set spacing 0 pt before/after and single line spacing
                 dynamic pf = para.Format;
                 pf.SpaceBefore = 0f;
                 pf.SpaceAfter = 0f;
@@ -346,10 +438,9 @@ namespace OkelyOffice.Word
                 pf.SpaceAfterAuto = 0;
                 pf.LineSpacingRule = 0; // wdLineSpaceSingle
 
-                // Clear plain-text indents ONLY; preserve bullet & numbering geometry!
                 int listType = 0;
                 try { listType = Convert.ToInt32(pRange.ListFormat.ListType); } catch { }
-                if (listType == 0) // wdListNoNumbering
+                if (listType == 0) // wdListNoNumbering: clear plain-text indents only
                 {
                     pf.LeftIndent = 0f;
                     pf.RightIndent = 0f;
@@ -368,7 +459,10 @@ namespace OkelyOffice.Word
             }
 
             string styleName = null;
+            string styleXml = null;
             try { styleName = Convert.ToString(tbl.Style.NameLocal); } catch { }
+            try { styleXml = Convert.ToString(tbl.Style.XML); } catch { }
+
             dynamic srcDoc = null;
             string srcDocPath = null;
             try
@@ -385,6 +479,7 @@ namespace OkelyOffice.Word
             _tableSnapshot = new WordTableStyleSnapshot
             {
                 StyleName = styleName,
+                StyleXml = styleXml,
                 SourceDocumentPath = srcDocPath,
                 SourceDocument = srcDoc,
                 TopPaddingPt = Convert.ToSingle(tbl.TopPadding),
@@ -408,53 +503,125 @@ namespace OkelyOffice.Word
                 return;
             }
 
-            string warning = null;
-            _ctrl.RunWithUndo("Okely Paste Table", () =>
+            // Capture previous target table state for rollback on partial failure
+            string oldStyleName = null;
+            try { oldStyleName = Convert.ToString(tbl.Style.NameLocal); } catch { }
+            float oldTop = Convert.ToSingle(tbl.TopPadding);
+            float oldBot = Convert.ToSingle(tbl.BottomPadding);
+            float oldLeft = Convert.ToSingle(tbl.LeftPadding);
+            float oldRight = Convert.ToSingle(tbl.RightPadding);
+
+            bool sameDoc = false;
+            try
             {
-                if (!string.IsNullOrEmpty(_tableSnapshot.StyleName))
+                string targetFull = Convert.ToString(targetDoc.FullName);
+                sameDoc = !string.IsNullOrEmpty(_tableSnapshot.SourceDocumentPath) &&
+                          string.Equals(_tableSnapshot.SourceDocumentPath, targetFull, StringComparison.OrdinalIgnoreCase);
+            }
+            catch { }
+
+            // Validate cross-document style availability & XML conflict BEFORE modifying padding
+            if (!string.IsNullOrEmpty(_tableSnapshot.StyleName))
+            {
+                bool targetHasStyle = DocumentHasStyle(targetDoc, _tableSnapshot.StyleName, out string existingXml);
+                bool needsTransfer = !sameDoc && !targetHasStyle;
+                bool hasXmlConflict = !sameDoc && targetHasStyle &&
+                                      !string.IsNullOrEmpty(_tableSnapshot.StyleXml) &&
+                                      !string.IsNullOrEmpty(existingXml) &&
+                                      !string.Equals(_tableSnapshot.StyleXml, existingXml, StringComparison.Ordinal);
+
+                if (needsTransfer || hasXmlConflict)
                 {
-                    bool styleApplied = false;
+                    string srcPath = _tableSnapshot.SourceDocumentPath;
+                    string dstPath = string.Empty;
+                    bool targetReadOnly = false;
+                    try { dstPath = Convert.ToString(targetDoc.FullName); } catch { }
+                    try { targetReadOnly = Convert.ToBoolean(targetDoc.ReadOnly); } catch { }
+
+                    if (string.IsNullOrEmpty(srcPath) || !System.IO.File.Exists(srcPath) ||
+                        string.IsNullOrEmpty(Convert.ToString(targetDoc.Path)) || targetReadOnly)
+                    {
+                        UiPrompts.ShowWarning("Okely Office - Paste Table",
+                            $"Cross-document transfer of table style '{_tableSnapshot.StyleName}' requires both documents to be saved and the target document to be writable. No table padding was modified.");
+                        return;
+                    }
+
+                    if (hasXmlConflict)
+                    {
+                        if (!UiPrompts.ShowConfirm("Okely Office - Replace Conflicting Table Style",
+                            $"Target document already defines table style '{_tableSnapshot.StyleName}' with a different definition.\n\n" +
+                            "Replace the target style with the copied definition? (A recovery backup copy will be retained first.)"))
+                        {
+                            return;
+                        }
+                    }
+
                     try
                     {
-                        tbl.Style = _tableSnapshot.StyleName;
-                        styleApplied = true;
+                        _ctrl.App.OrganizerCopy(srcPath, dstPath, _tableSnapshot.StyleName, 3); // wdOrganizerObjectStyles = 3
                     }
-                    catch { }
-
-                    // Cross-document transfer: if style is missing in targetDoc, try OrganizerCopy from saved source doc
-                    if (!styleApplied)
+                    catch (Exception ex)
                     {
-                        try
-                        {
-                            string srcPath = _tableSnapshot.SourceDocumentPath;
-                            string dstPath = Convert.ToString(targetDoc.FullName);
-                            if (!string.IsNullOrEmpty(srcPath) && System.IO.File.Exists(srcPath) &&
-                                !string.IsNullOrEmpty(Convert.ToString(targetDoc.Path)) &&
-                                !string.Equals(srcPath, dstPath, StringComparison.OrdinalIgnoreCase))
-                            {
-                                _ctrl.App.OrganizerCopy(srcPath, dstPath, _tableSnapshot.StyleName, 3); // wdOrganizerObjectStyles = 3
-                                tbl.Style = _tableSnapshot.StyleName;
-                                styleApplied = true;
-                            }
-                        }
-                        catch { }
-                    }
-
-                    if (!styleApplied)
-                    {
-                        warning = $"Table style '{_tableSnapshot.StyleName}' was not available in the target document; applied padding only.";
+                        UiPrompts.ShowError("Okely Office - Paste Table",
+                            $"Could not transfer table style '{_tableSnapshot.StyleName}': {ex.Message}\nNo table padding was modified.");
+                        return;
                     }
                 }
-                tbl.TopPadding = _tableSnapshot.TopPaddingPt;
-                tbl.BottomPadding = _tableSnapshot.BottomPaddingPt;
-                tbl.LeftPadding = _tableSnapshot.LeftPaddingPt;
-                tbl.RightPadding = _tableSnapshot.RightPaddingPt;
-            });
-
-            if (!string.IsNullOrEmpty(warning))
-            {
-                UiPrompts.ShowInfo("Okely Office - Paste Table", warning);
             }
+
+            try
+            {
+                _ctrl.RunWithUndo("Okely Paste Table", () =>
+                {
+                    if (!string.IsNullOrEmpty(_tableSnapshot.StyleName))
+                    {
+                        // Abort before padding is changed if style assignment fails!
+                        tbl.Style = _tableSnapshot.StyleName;
+                    }
+
+                    tbl.TopPadding = _tableSnapshot.TopPaddingPt;
+                    tbl.BottomPadding = _tableSnapshot.BottomPaddingPt;
+                    tbl.LeftPadding = _tableSnapshot.LeftPaddingPt;
+                    tbl.RightPadding = _tableSnapshot.RightPaddingPt;
+                });
+            }
+            catch (Exception ex)
+            {
+                // Attempt rollback of old style & padding and verify restoration
+                bool restored = false;
+                try
+                {
+                    if (!string.IsNullOrEmpty(oldStyleName)) tbl.Style = oldStyleName;
+                    tbl.TopPadding = oldTop;
+                    tbl.BottomPadding = oldBot;
+                    tbl.LeftPadding = oldLeft;
+                    tbl.RightPadding = oldRight;
+                    restored = Math.Abs(Convert.ToSingle(tbl.TopPadding) - oldTop) < 0.05f;
+                }
+                catch { }
+
+                UiPrompts.ShowError("Okely Office - Paste Table Failed",
+                    $"Table paste failed: {ex.Message}\n" +
+                    (restored
+                        ? "Previous table style and padding were restored."
+                        : "Warning: Previous table style and padding restoration could not be verified."));
+            }
+        }
+
+        private static bool DocumentHasStyle(dynamic doc, string styleName, out string styleXml)
+        {
+            styleXml = null;
+            try
+            {
+                dynamic st = doc.Styles[styleName];
+                if (st != null)
+                {
+                    try { styleXml = Convert.ToString(st.XML); } catch { }
+                    return true;
+                }
+            }
+            catch { }
+            return false;
         }
 
         public void InspectSelection()

@@ -12,6 +12,7 @@ namespace OkelyOffice.ComInterop.Dialogs
     {
         Cancel,
         ConvertRate,
+        ConvertBpsToRate,
         DisplaySuffixOnly
     }
 
@@ -317,7 +318,7 @@ namespace OkelyOffice.ComInterop.Dialogs
             using (var form = new Form())
             {
                 form.Text = "Okely Office - Basis Points";
-                form.ClientSize = new Size(440, 170);
+                form.ClientSize = new Size(520, 195);
                 form.FormBorderStyle = FormBorderStyle.FixedDialog;
                 form.StartPosition = FormStartPosition.CenterScreen;
                 form.MaximizeBox = false;
@@ -326,23 +327,26 @@ namespace OkelyOffice.ComInterop.Dialogs
                 var lbl = new Label
                 {
                     Text = "Choose how to format or convert the selected values as basis points:\n\n" +
-                           "- Convert rate: multiplies eligible decimal rates/formulas by 10,000 (or _BasisPoint).\n" +
+                           "- Rate -> bps: multiplies eligible decimal rates/formulas by 10,000 (_BasisPoint).\n" +
+                           "- bps -> Rate: divides eligible bps values/formulas by 10,000 (_BasisPoint).\n" +
                            "- Display suffix only: preserves existing values and formulas and displays 'bps'.",
                     Left = 14,
                     Top = 14,
-                    Width = 412,
-                    Height = 96
+                    Width = 492,
+                    Height = 114
                 };
 
                 BasisPointsChoice choice = BasisPointsChoice.Cancel;
-                var btnConvert = new Button { Text = "Convert rate", Left = 14, Top = 122, Width = 125 };
-                var btnDisplay = new Button { Text = "Display suffix only", Left = 149, Top = 122, Width = 145 };
-                var btnCancel = new Button { Text = "Cancel", Left = 342, Top = 122, Width = 84, DialogResult = DialogResult.Cancel };
+                var btnToBps = new Button { Text = "Rate -> bps", Left = 14, Top = 146, Width = 108 };
+                var btnToRate = new Button { Text = "bps -> Rate", Left = 130, Top = 146, Width = 108 };
+                var btnDisplay = new Button { Text = "Display suffix only", Left = 246, Top = 146, Width = 144 };
+                var btnCancel = new Button { Text = "Cancel", Left = 422, Top = 146, Width = 84, DialogResult = DialogResult.Cancel };
 
-                btnConvert.Click += (s, e) => { choice = BasisPointsChoice.ConvertRate; form.DialogResult = DialogResult.OK; form.Close(); };
+                btnToBps.Click += (s, e) => { choice = BasisPointsChoice.ConvertRate; form.DialogResult = DialogResult.OK; form.Close(); };
+                btnToRate.Click += (s, e) => { choice = BasisPointsChoice.ConvertBpsToRate; form.DialogResult = DialogResult.OK; form.Close(); };
                 btnDisplay.Click += (s, e) => { choice = BasisPointsChoice.DisplaySuffixOnly; form.DialogResult = DialogResult.OK; form.Close(); };
 
-                form.Controls.AddRange(new Control[] { lbl, btnConvert, btnDisplay, btnCancel });
+                form.Controls.AddRange(new Control[] { lbl, btnToBps, btnToRate, btnDisplay, btnCancel });
                 form.CancelButton = btnCancel;
                 form.ShowDialog();
                 return choice;
