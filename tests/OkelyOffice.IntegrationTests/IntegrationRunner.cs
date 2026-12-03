@@ -19,6 +19,28 @@ namespace OkelyOffice.IntegrationTests
         public int Passed { get; set; }
         public int Failed { get; set; }
         public int Skipped { get; set; }
+        public bool DirectOffice { get; set; }
+        private readonly List<object> _directAddIns = new List<object>();
+
+        public object CreateDirectAddIn(string host, object app)
+        {
+            var assembly = System.Reflection.Assembly.Load(File.ReadAllBytes(Path.Combine(DisposableInstallDir, "OkelyOffice." + host + ".dll")));
+            object instance = Activator.CreateInstance(assembly.GetType("OkelyOffice." + host + "." + host + "AddIn", true));
+            object[] args = { app, OkelyOffice.ComInterop.ext_ConnectMode.ext_cm_External, new object(), new object[0] };
+            instance.GetType().GetMethod("OnConnection").Invoke(instance, args);
+            _directAddIns.Add(instance);
+            Pass(host, "Unregistered add-in attached to disposable host instance (startup loading not tested)");
+            return instance;
+        }
+
+        public void DisconnectDirectAddIns()
+        {
+            foreach (object instance in _directAddIns)
+            {
+                try { instance.GetType().GetMethod("OnDisconnection").Invoke(instance, new object[] { OkelyOffice.ComInterop.ext_DisconnectMode.ext_dm_UserClosed, new object[0] }); } catch { }
+            }
+            _directAddIns.Clear();
+        }
 
         public void Pass(string host, string name, string detail = "")
         {
@@ -69,17 +91,33 @@ namespace OkelyOffice.IntegrationTests
             string setupExe = null;
             string hostsFilter = "all";
             string outlookProfile = null;
+            bool liveOffice = false;
+            bool directOffice = false;
 
             for (int i = 0; i < args.Length; i++)
             {
                 if (args[i] == "--setup-exe" && i + 1 < args.Length) setupExe = args[++i];
                 else if (args[i] == "--hosts" && i + 1 < args.Length) hostsFilter = args[++i].ToLowerInvariant();
                 else if (args[i] == "--outlook-profile" && i + 1 < args.Length) outlookProfile = args[++i];
+                else if (args[i] == "--live-office") liveOffice = true;
+                else if (args[i] == "--direct-office") directOffice = true;
             }
 
             if (string.IsNullOrWhiteSpace(setupExe) || !File.Exists(setupExe))
             {
                 Console.WriteLine("ERROR: Provide --setup-exe <path-to-OkelyOfficeSetup.exe>");
+                return 2;
+            }
+
+            // Safe adapter/package regressions never register add-ins or start Office.
+            if (liveOffice && directOffice) { Console.WriteLine("Choose one Office test mode."); return 2; }
+            if (directOffice && Process.GetProcesses().Any(p => RequiredDirectHosts(hostsFilter).Contains(p.ProcessName, StringComparer.OrdinalIgnoreCase)))
+            { Console.WriteLine("BLOCKED: Close the target Office host before testing disposable instances. No Office process was started."); return 2; }
+            if (!liveOffice) return SafeRegressionTests.Run(Path.GetFullPath(setupExe), directOffice, hostsFilter);
+            string unsafeReason = GetUnsafeDesktopReason();
+            if (unsafeReason != null)
+            {
+                Console.WriteLine("BLOCKED: " + unsafeReason + " Use a separate disposable Windows account or VM. No installation was attempted.");
                 return 2;
             }
 
@@ -243,6 +281,35 @@ namespace OkelyOffice.IntegrationTests
             }
         }
 
+        internal static string GetUnsafeDesktopReason()
+        {
+            if (Process.GetProcesses().Any(p => IsOfficeProcessName(p.ProcessName))) return "An Office process is already running.";
+            foreach (string host in new[] { "Excel", "Word", "PowerPoint", "Outlook" })
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey($@"Software\Microsoft\Office\{host}\Addins", false))
+                {
+                    if (key != null && key.GetSubKeyNames().Any(n => n.StartsWith("Okely", StringComparison.OrdinalIgnoreCase)))
+                        return "An existing suite registration was found.";
+                }
+            }
+            string roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            if (File.Exists(Path.Combine(roaming, "Microsoft", "Excel", "XLSTART", "Okely_Office_Formater_Excel.xlam")) ||
+                File.Exists(Path.Combine(roaming, "Microsoft", "Word", "STARTUP", "Okely_Office_Formater_Word.dotm")) ||
+                File.Exists(Path.Combine(roaming, "Microsoft", "AddIns", "Okely_Office_Formater_PowerPoint.ppam")))
+                return "An existing suite template was found.";
+            return null;
+        }
+
+        internal static bool IsOfficeProcessName(string name) =>
+            new[] { "EXCEL", "WINWORD", "POWERPNT", "OUTLOOK" }.Contains(name, StringComparer.OrdinalIgnoreCase);
+
+        private static IEnumerable<string> RequiredDirectHosts(string hosts)
+        {
+            if (hosts == "all" || hosts.Contains("excel")) yield return "EXCEL";
+            if (hosts == "all" || hosts.Contains("word") || hosts.Contains("outlook")) yield return "WINWORD";
+            if (hosts == "all" || hosts.Contains("powerpoint")) yield return "POWERPNT";
+        }
+
         private static HashSet<string> SnapshotNonOkelyAddIns()
         {
             var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -256,6 +323,16 @@ namespace OkelyOffice.IntegrationTests
                         if (!sub.StartsWith("OkelyOffice.", StringComparison.OrdinalIgnoreCase))
                         {
                             set.Add(host + "\\" + sub);
+                            using (RegistryKey entry = k.OpenSubKey(sub, false))
+                            {
+                                foreach (string valueName in entry.GetValueNames().OrderBy(n => n, StringComparer.Ordinal))
+                                {
+                                    object value = entry.GetValue(valueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+                                    string text = value is byte[] bytes ? Convert.ToBase64String(bytes)
+                                        : value is string[] strings ? string.Join("\0", strings) : Convert.ToString(value);
+                                    set.Add(host + "\\" + sub + "|" + valueName + "|" + entry.GetValueKind(valueName) + "|" + text);
+                                }
+                            }
                         }
                     }
                 }

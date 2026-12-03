@@ -1,6 +1,9 @@
 [CmdletBinding()]
 param(
-    [switch]$SkipInstallerValidate
+    [switch]$SkipInstallerValidate,
+    [switch]$SourceOnly,
+    [string]$DenyListPath = '',
+    [string]$PrivateProfilePath = (Join-Path $env:APPDATA 'Okely\OfficeFormaters\OfficeProfile.ini')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -15,7 +18,7 @@ Write-Host '=== Okely Office Validation & Deep Clean-Room Audit ==='
 
 # 1. Run installer validation-only mode (read-only; zero registry/filesystem writes)
 $setupExe = Join-Path $RepoRoot 'dist\OkelyOfficeSetup.exe'
-if (-not $SkipInstallerValidate) {
+if (-not $SkipInstallerValidate -and -not $SourceOnly) {
     if (-not (Test-Path $setupExe)) {
         Add-Finding $setupExe 'MissingArtifact' 'dist\OkelyOfficeSetup.exe does not exist. Run scripts\build.ps1 first.'
     } else {
@@ -35,12 +38,44 @@ $textPatterns = @(
     @{ Name = 'TenantGuidHeader'; Regex = '(?i)(?:tenant[_-]?id|directory[_-]?id)\s*[:=]\s*[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' },
     @{ Name = 'SensitivityLabel'; Regex = '(?i)(?:MSIP_Label_|<[^>]*SensitivityLabel|Confidential\s*-\s*Internal|Internal\s*Use\s*Only|Strictly\s*Confidential)' },
     @{ Name = 'HardcodedSecret'; Regex = '(?i)(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN (?:RSA |EC )?PRIVATE KEY-----)' },
-    @{ Name = 'RealEmailAddress'; Regex = '(?i)[A-Z0-9._%+-]+@(?!example\.invalid\b|users\.noreply\.github\.com\b)[A-Z0-9.-]+\.[A-Z]{2,}' }
+    @{ Name = 'RealEmailAddress'; Regex = '(?i)[A-Z0-9._%+-]+@(?!example\.invalid(?![A-Z0-9.-])|users\.noreply\.github\.com(?![A-Z0-9.-]))[A-Z0-9.-]+\.[A-Z]{2,}' }
 )
 if ($currentUserName -and $currentUserName.Length -ge 3) {
     $escapedUser = [Regex]::Escape($currentUserName)
     $textPatterns += @{ Name = 'LocalMachineUsername'; Regex = "(?i)\b$escapedUser\b" }
 }
+
+# Private audit inputs remain outside the repository and are never packaged or logged verbatim.
+$privateTerms = New-Object System.Collections.Generic.List[string]
+foreach ($privatePath in @($DenyListPath, $PrivateProfilePath)) {
+    if ($privatePath -and [IO.Path]::GetFullPath($privatePath).StartsWith($RepoRoot.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Private audit inputs must be outside the repository.'
+    }
+}
+if ($DenyListPath) {
+    $privateData = Get-Content -LiteralPath $DenyListPath -Raw | ConvertFrom-Json
+    foreach ($term in $privateData.terms) {
+        if ([string]$term -and ([string]$term).Length -ge 3) { $privateTerms.Add([string]$term) }
+    }
+}
+if ($PrivateProfilePath -and (Test-Path -LiteralPath $PrivateProfilePath)) {
+    $genericLabels = @('primary','accent','highlight','dark accent','light accent','bright accent','positive','negative','ink','paper','brand colours','profile colours','blue','green','red','white','black','yellow','cyan','magenta','grey','gray','orange','purple')
+    foreach ($line in [IO.File]::ReadAllLines($PrivateProfilePath)) {
+        if ($line -notmatch '^\s*([^;#=]+?)\s*=\s*(.*?)\s*$') { continue }
+        $key = $Matches[1]; $value = $Matches[2]
+        if ($key -match '^(Colour\.|TableHeader|TableGrid|ApprovalColour)' -and $value -match '^#?([0-9a-fA-F]{6})$') {
+            $hex = $Matches[1]
+            if ($hex -notin @('000000','FFFFFF','ffffff')) {
+                $textPatterns += @{ Name='PrivateProfileColour'; Regex=('(?i)(?<![0-9a-f])#?' + [Regex]::Escape($hex) + '(?![0-9a-f])') }
+                $rgb = 0,2,4 | ForEach-Object { [Convert]::ToInt32($hex.Substring($_,2),16) }
+                $textPatterns += @{ Name='PrivateProfileRgb'; Regex=('(?i)(?:FromArgb|RGB)\s*\(\s*' + $rgb[0] + '\s*,\s*' + $rgb[1] + '\s*,\s*' + $rgb[2] + '\s*\)') }
+            }
+        } elseif ($key -match '^(ProfileLabel|Label\.|ModelBackupMarker)' -and $value.Length -ge 3 -and $value.ToLowerInvariant() -notin $genericLabels) {
+            $privateTerms.Add($value)
+        }
+    }
+}
+foreach ($term in $privateTerms) { $textPatterns += @{ Name='PrivateIdentifier'; Regex=('(?i)' + [Regex]::Escape($term)) } }
 
 # 2. Audit tracked/workspace text source files (exclude .git, bin, obj, dist)
 $textExts = @('.cs', '.csproj', '.sln', '.props', '.xml', '.json', '.ps1', '.md', '.txt', '.config', '.yml', '.yaml', '.ini')
@@ -52,13 +87,13 @@ $sourceFiles = Get-ChildItem -Path $RepoRoot -Recurse -File | Where-Object {
 
 foreach ($file in $sourceFiles) {
     $rel = $file.FullName.Substring($RepoRoot.Length + 1)
-    if ($rel -eq 'scripts\validate.ps1') { continue }
-
     $content = [System.IO.File]::ReadAllText($file.FullName)
     foreach ($pat in $textPatterns) {
+        # Generic detection signatures necessarily contain their own markers; private values are still checked here.
+        if ($rel -eq 'scripts\validate.ps1' -and $pat.Name -notmatch '^Private') { continue }
         $m = [Regex]::Match($content, $pat.Regex)
         if ($m.Success) {
-            Add-Finding $rel $pat.Name "Matched '$($m.Value)'"
+            Add-Finding $rel $pat.Name 'Forbidden source content matched (value redacted).'
         }
     }
 }
@@ -82,7 +117,7 @@ function Audit-BinaryBytes([string]$Label, [byte[]]$Bytes) {
     $utf16Even = [System.Text.Encoding]::Unicode.GetString($Bytes)
     $utf16Odd = if ($Bytes.Length -gt 1) { [System.Text.Encoding]::Unicode.GetString($Bytes, 1, $Bytes.Length - 1) } else { '' }
 
-    $checks = @(
+    $checks = $textPatterns + @(
         @{ Name = 'AbsoluteUserPath'; Regex = '(?i)[A-Z]:[\\/]{1,2}Users[\\/]' },
         @{ Name = 'FileUriAbsolutePath'; Regex = '(?i)file:/+[A-Z]:/' },
         @{ Name = 'SensitivityLabel'; Regex = '(?i)MSIP_Label_|<[^>]*SensitivityLabel' },
@@ -96,7 +131,7 @@ function Audit-BinaryBytes([string]$Label, [byte[]]$Bytes) {
         if ([Regex]::IsMatch($latin1, $chk.Regex) -or
             [Regex]::IsMatch($utf16Even, $chk.Regex) -or
             [Regex]::IsMatch($utf16Odd, $chk.Regex)) {
-            Add-Finding $Label $chk.Name "Binary matched forbidden pattern $($chk.Regex)"
+            Add-Finding $Label $chk.Name 'Forbidden binary content matched (value redacted).'
         }
     }
 }
@@ -170,7 +205,7 @@ function Audit-ZipEntries([string]$Label, [System.IO.Compression.ZipArchive]$Zip
             $txt = [System.Text.Encoding]::UTF8.GetString($bytes)
             foreach ($pat in $textPatterns) {
                 $m = [Regex]::Match($txt, $pat.Regex)
-                if ($m.Success) { Add-Finding $entryLabel $pat.Name "Matched '$($m.Value)'" }
+                if ($m.Success) { Add-Finding $entryLabel $pat.Name 'Forbidden archive content matched (value redacted).' }
             }
         } else {
             Audit-BinaryBytes $entryLabel $bytes
@@ -190,9 +225,18 @@ function Audit-ZipOrOfficePackage([string]$ArchivePath) {
     }
 }
 
+# Check build/test outputs as well as packaged copies. Repeated identical binaries need only one scan.
+$seenBinaryHashes = New-Object 'System.Collections.Generic.HashSet[string]'
+Get-ChildItem -LiteralPath $RepoRoot -Recurse -File | Where-Object {
+    $_.Extension -in @('.dll','.exe','.pdb') -and $_.FullName.Substring($RepoRoot.Length + 1) -notmatch '^\.git\\'
+} | ForEach-Object {
+    $bytes = [IO.File]::ReadAllBytes($_.FullName)
+    if ($seenBinaryHashes.Add((Compute-Sha256Hex $bytes))) { Audit-BinaryBytes ($_.FullName.Substring($RepoRoot.Length + 1)) $bytes }
+}
+
 # 4. Audit dist artifacts, embedded Payload.zip inside OkelyOfficeSetup.exe, manifest SHA-256 parity, and Prompt_*.txt parity
 $distDir = Join-Path $RepoRoot 'dist'
-if (Test-Path $distDir) {
+if (-not $SourceOnly -and (Test-Path $distDir)) {
     Get-ChildItem -Path $distDir -Recurse -File | ForEach-Object {
         $rel = $_.FullName.Substring($RepoRoot.Length + 1)
         $ext = $_.Extension.ToLowerInvariant()
@@ -204,7 +248,7 @@ if (Test-Path $distDir) {
             $txt = [System.IO.File]::ReadAllText($_.FullName)
             foreach ($pat in $textPatterns) {
                 $m = [Regex]::Match($txt, $pat.Regex)
-                if ($m.Success) { Add-Finding $rel $pat.Name "Matched '$($m.Value)'" }
+                if ($m.Success) { Add-Finding $rel $pat.Name 'Forbidden artefact content matched (value redacted).' }
             }
         }
     }
@@ -255,6 +299,30 @@ if (Test-Path $distDir) {
     }
 }
 
+if (-not $SourceOnly) {
+    foreach ($required in @('manifest.json','OkelyOfficeSetup.exe')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $distDir $required))) { Add-Finding $required 'MissingArtifact' 'Required release artefact is missing.' }
+    }
+    if (@(Get-ChildItem -LiteralPath $distDir -Filter 'OkelyOffice-*-portable.zip' -File -ErrorAction SilentlyContinue).Count -ne 1) {
+        Add-Finding 'dist' 'PortableInventory' 'Exactly one portable archive is required.'
+    }
+    if (Test-Path -LiteralPath $setupExe) {
+        try {
+            $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($setupExe))
+            $payload = $assembly.GetManifestResourceStream('OkelyOffice.Setup.Payload.zip')
+            if ($null -eq $payload) { throw 'Embedded payload resource is missing.' }
+            $embeddedZip = New-Object IO.Compression.ZipArchive($payload, [IO.Compression.ZipArchiveMode]::Read)
+            try { Audit-ZipEntries 'OkelyOfficeSetup.exe!Payload.zip' $embeddedZip $false } finally { $embeddedZip.Dispose(); $payload.Dispose() }
+            $embeddedManifest = $assembly.GetManifestResourceStream('OkelyOffice.Setup.manifest.json')
+            if ($null -eq $embeddedManifest) { throw 'Embedded manifest resource is missing.' }
+            $reader = New-Object IO.StreamReader($embeddedManifest)
+            try { $embeddedJson = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            $outerJson = [IO.File]::ReadAllText((Join-Path $distDir 'manifest.json'))
+            if ($embeddedJson -cne $outerJson) { throw 'Embedded and external manifests differ.' }
+        } catch { Add-Finding 'OkelyOfficeSetup.exe' 'EmbeddedAudit' $_.Exception.Message }
+    }
+}
+
 # 5. Also audit any Office files anywhere in workspace
 Get-ChildItem -Path $RepoRoot -Recurse -File | Where-Object {
     $rel = $_.FullName.Substring($RepoRoot.Length + 1)
@@ -270,5 +338,6 @@ if ($findings.Count -gt 0) {
     exit 1
 }
 
-Write-Host "AUDIT PASSED: Scanned $($sourceFiles.Count) source files + dist binaries/archives (Latin-1 + UTF-16LE + manifest SHA-256) with 0 findings." -ForegroundColor Green
+if ($SourceOnly) { Write-Host "SOURCE AUDIT PASSED: $($sourceFiles.Count) text files; release artefacts were not checked." -ForegroundColor Green }
+else { Write-Host "AUDIT PASSED: $($sourceFiles.Count) source files, release binaries, portable archive, and embedded installer payload; 0 findings." -ForegroundColor Green }
 exit 0

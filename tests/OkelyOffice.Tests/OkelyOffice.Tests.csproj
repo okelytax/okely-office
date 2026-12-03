@@ -29,6 +29,7 @@
     <Compile Include="TableCleanupAndCurrencyTests.cs" />
     <Compile Include="ExcelCoreTests.cs" />
     <Compile Include="OutlookCoreTests.cs" />
+    <Compile Include="ApprovedFixTests.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

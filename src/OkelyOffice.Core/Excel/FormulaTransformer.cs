@@ -199,6 +199,20 @@ namespace OkelyOffice.Core.Excel
                         if (ch == '[') { bracketDepth++; sb.Append(ch); i++; continue; }
                         if (ch == ']' && bracketDepth > 0) { bracketDepth--; sb.Append(ch); i++; continue; }
                     }
+                    if (!inQuotes && ch == '\'')
+                    {
+                        // Excel escapes apostrophes in sheet/workbook names by doubling them.
+                        sb.Append(ch); i++;
+                        while (i < current.Length)
+                        {
+                            char quoted = current[i++];
+                            sb.Append(quoted);
+                            if (quoted != '\'') continue;
+                            if (i < current.Length && current[i] == '\'') { sb.Append(current[i++]); continue; }
+                            break;
+                        }
+                        continue;
+                    }
                     if (!inQuotes && IsIdentifierStart(ch))
                     {
                         int start = i;

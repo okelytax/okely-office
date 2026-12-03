@@ -142,7 +142,7 @@ namespace OkelyOffice.Outlook
                         : PromptTemplates.DefaultBccGuardValue;
                     dynamic placeholder = target.Recipients.Add(guardAddr);
                     placeholder.Type = OlBCC;
-                    ComHelper.SafeRelease(placeholder);
+                    ComHelper.SafeRelease((object)placeholder);
                 }
 
                 target.Subject = PromptTemplates.FormatApprovalSubject(SafeGetString(() => Convert.ToString(source.Subject)));
@@ -207,13 +207,13 @@ namespace OkelyOffice.Outlook
                         headingRange.Font.Bold = -1; // msoTrue / wdToggle bold
                         headingRange.ParagraphFormat.SpaceBefore = 0f;
                         headingRange.ParagraphFormat.SpaceAfter = 0f;
-                        ComHelper.SafeRelease(headingRange);
+                        ComHelper.SafeRelease((object)headingRange);
                     }
 
                     dynamic caret = targetDoc.Range(headingText.Length, headingText.Length);
                     caret.Select();
-                    ComHelper.SafeRelease(caret);
-                    ComHelper.SafeRelease(ins);
+                    ComHelper.SafeRelease((object)caret);
+                    ComHelper.SafeRelease((object)ins);
                 }
                 else if (bodyFormat == OlFormatHtml)
                 {
@@ -231,8 +231,8 @@ namespace OkelyOffice.Outlook
                     dynamic props = target.UserProperties;
                     dynamic marker = props.Add(PromptTemplates.ApprovalMarkerProperty, OlUserPropertyYesNo, false, Type.Missing);
                     marker.Value = true;
-                    ComHelper.SafeRelease(marker);
-                    ComHelper.SafeRelease(props);
+                    ComHelper.SafeRelease((object)marker);
+                    ComHelper.SafeRelease((object)props);
                 }
                 catch { }
 
@@ -245,13 +245,13 @@ namespace OkelyOffice.Outlook
             }
             finally
             {
-                ComHelper.SafeRelease(targetDoc);
+                ComHelper.SafeRelease((object)targetDoc);
                 if (target != null && !completed)
                 {
                     try { target.Close(1); } catch { } // olDiscard = 1
                 }
-                ComHelper.SafeRelease(targetInspector);
-                ComHelper.SafeRelease(target);
+                ComHelper.SafeRelease((object)targetInspector);
+                ComHelper.SafeRelease((object)target);
             }
         }
 
@@ -271,8 +271,8 @@ namespace OkelyOffice.Outlook
             }
             finally
             {
-                ComHelper.SafeRelease(draftsFolder);
-                ComHelper.SafeRelease(session);
+                ComHelper.SafeRelease((object)draftsFolder);
+                ComHelper.SafeRelease((object)session);
                 try { if (File.Exists(oftPath)) File.Delete(oftPath); } catch { }
                 try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
             }
@@ -286,12 +286,12 @@ namespace OkelyOffice.Outlook
                 dynamic marker = props.Find(PromptTemplates.ApprovalMarkerProperty, true);
                 if (marker != null && Convert.ToBoolean(marker.Value))
                 {
-                    ComHelper.SafeRelease(marker);
-                    ComHelper.SafeRelease(props);
+                    ComHelper.SafeRelease((object)marker);
+                    ComHelper.SafeRelease((object)props);
                     return true;
                 }
-                ComHelper.SafeRelease(marker);
-                ComHelper.SafeRelease(props);
+                ComHelper.SafeRelease((object)marker);
+                ComHelper.SafeRelease((object)props);
             }
             catch { }
 
@@ -343,8 +343,8 @@ namespace OkelyOffice.Outlook
                 {
                     throw new IOException("Exported MSG file is missing or empty.");
                 }
-                UiPrompts.ShowInfo("Okely Office - Prompt Export",
-                    $"Exported Unicode .msg with task prompt and source boundary ({attachCount} attachment(s) retained; original email untouched):\n{destPath}");
+                UiPrompts.ShowExportResult("Okely Office - Prompt Export",
+                    $"Exported Unicode .msg with task prompt and source boundary ({attachCount} attachment(s) retained; original email untouched):\n{destPath}", folder, destPath);
             }
             catch (Exception ex)
             {
@@ -414,8 +414,8 @@ namespace OkelyOffice.Outlook
                     int endPos = Math.Max(0, Convert.ToInt32(copyDoc.Content.End) - 1);
                     dynamic endRange = copyDoc.Range(endPos, endPos);
                     endRange.InsertAfter(footerText);
-                    ComHelper.SafeRelease(startRange);
-                    ComHelper.SafeRelease(endRange);
+                    ComHelper.SafeRelease((object)startRange);
+                    ComHelper.SafeRelease((object)endRange);
                 }
                 else if (bodyFmt == OlFormatHtml)
                 {
@@ -439,13 +439,13 @@ namespace OkelyOffice.Outlook
             }
             finally
             {
-                ComHelper.SafeRelease(copyDoc);
+                ComHelper.SafeRelease((object)copyDoc);
                 if (copy != null)
                 {
                     try { copy.Close(1); } catch { } // olDiscard = 1
                 }
-                ComHelper.SafeRelease(copyInspector);
-                ComHelper.SafeRelease(copy);
+                ComHelper.SafeRelease((object)copyInspector);
+                ComHelper.SafeRelease((object)copy);
                 try { if (File.Exists(snapshotPath)) File.Delete(snapshotPath); } catch { }
                 try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
             }
@@ -520,32 +520,41 @@ namespace OkelyOffice.Outlook
                         continue;
                     }
 
-                    // Read messages are exported without saving; unsent drafts are saved first (popping out inline drafts before saving)
                     dynamic exportItem = mail;
+                    string expectedDraftText = null;
+                    int expectedDraftAttachments = -1;
                     if (!OutlookController.IsItemSent((object)mail))
                     {
-                        try
+                        dynamic editor = null;
+                        if (OutlookController.IsExplorer(context))
                         {
-                            if (OutlookController.IsExplorer(context))
+                            dynamic inline = ((dynamic)context).ActiveInlineResponse;
+                            if (inline != null && SameMailIdentity((object)inline, (object)mail))
                             {
-                                dynamic exp = context;
-                                dynamic activeInline = null;
-                                try { activeInline = exp.ActiveInlineResponse; } catch { }
-                                if (activeInline != null && ReferenceEquals(activeInline, mail))
-                                {
-                                    // Pop out inline draft before saving so latest edits flush cleanly
-                                    try
-                                    {
-                                        dynamic popped = mail.GetInspector;
-                                        if (popped == null) { /* try PopOut */ }
-                                    }
-                                    catch { }
-                                    try { exp.CommandBars.ExecuteMso("PopOut"); } catch { }
-                                }
+                                editor = ((dynamic)context).ActiveInlineResponseWordEditor;
+                                if (editor == null) throw new InvalidOperationException("The inline editor is unavailable. Pop out the draft and retry.");
+                                expectedDraftText = Convert.ToString(editor.Content.Text);
+                                mail.Display(false);
+                                dynamic inspector = mail.GetInspector;
+                                if (inspector == null || !SameMailIdentity((object)inspector.CurrentItem, (object)mail))
+                                    throw new InvalidOperationException("The popped-out draft identity could not be verified.");
+                                editor = inspector.WordEditor;
+                                if (editor == null || NormaliseLineEndings(Convert.ToString(editor.Content.Text)) != NormaliseLineEndings(expectedDraftText))
+                                    throw new InvalidOperationException("The popped-out draft does not match the latest inline text. No MSG was exported.");
                             }
                         }
-                        catch { }
+                        if (editor == null)
+                        {
+                            dynamic inspector = mail.GetInspector;
+                            editor = inspector.WordEditor;
+                        }
+                        if (editor == null) throw new InvalidOperationException("The draft editor is unavailable. Open the draft and retry.");
+                        expectedDraftText = Convert.ToString(editor.Content.Text);
+                        expectedDraftAttachments = Convert.ToInt32(mail.Attachments.Count);
+                        if (OutlookController.IsSubmittedOrInOutbox((object)mail)) throw new InvalidOperationException("The draft is now submitted or in Outbox.");
                         exportItem.Save();
+                        if (NormaliseLineEndings(Convert.ToString(exportItem.Body)) != NormaliseLineEndings(expectedDraftText))
+                            throw new InvalidOperationException("Saved draft text does not match the editor. No MSG was exported.");
                     }
 
                     DateTimeOffset stamp = ResolveMailExportTimestamp(exportItem, out bool isUnsentExport);
@@ -560,6 +569,11 @@ namespace OkelyOffice.Outlook
                     if (!File.Exists(destPath) || new FileInfo(destPath).Length == 0)
                     {
                         throw new IOException("Exported MSG file is empty.");
+                    }
+                    if (expectedDraftText != null)
+                    {
+                        try { VerifySavedDraftExport(destPath, expectedDraftText, expectedDraftAttachments); }
+                        catch { try { File.Delete(destPath); } catch { } throw; }
                     }
                     completed.Add(destPath);
                 }
@@ -582,11 +596,48 @@ namespace OkelyOffice.Outlook
             }
             if (sb.Length > 0)
             {
-                UiPrompts.ShowInfo("Okely Office - Save Email", sb.ToString().TrimEnd());
+                if (completed.Count > 0)
+                    UiPrompts.ShowExportResult("Okely Office - Save Email", sb.ToString().TrimEnd(), folder, completed.Count == 1 ? completed[0] : null);
+                else UiPrompts.ShowInfo("Okely Office - Save Email", sb.ToString().TrimEnd());
             }
         }
 
         // ---- Helpers ----
+
+        private void VerifySavedDraftExport(string file, string expectedText, int expectedAttachments)
+        {
+            dynamic detached = null;
+            try
+            {
+                detached = _ctrl.App.Session.OpenSharedItem(file);
+                if (detached == null || !OutlookController.IsMailItem((object)detached) ||
+                    NormaliseLineEndings(Convert.ToString(detached.Body)) != NormaliseLineEndings(expectedText) ||
+                    Convert.ToInt32(detached.Attachments.Count) != expectedAttachments)
+                    throw new InvalidOperationException("The exported MSG did not preserve the latest draft text and attachment count.");
+            }
+            finally
+            {
+                if (detached != null) { try { detached.Close(1); } catch { } ComHelper.SafeRelease((object)detached); }
+            }
+        }
+
+        private static bool SameMailIdentity(object left, object right)
+        {
+            if (ReferenceEquals(left, right)) return true;
+            if (left == null || right == null || !System.Runtime.InteropServices.Marshal.IsComObject(left) || !System.Runtime.InteropServices.Marshal.IsComObject(right)) return false;
+            IntPtr first = IntPtr.Zero, second = IntPtr.Zero;
+            try
+            {
+                first = System.Runtime.InteropServices.Marshal.GetIUnknownForObject(left);
+                second = System.Runtime.InteropServices.Marshal.GetIUnknownForObject(right);
+                return first == second;
+            }
+            finally
+            {
+                if (first != IntPtr.Zero) System.Runtime.InteropServices.Marshal.Release(first);
+                if (second != IntPtr.Zero) System.Runtime.InteropServices.Marshal.Release(second);
+            }
+        }
 
         private string EnsureExportFolder()
         {
@@ -762,7 +813,7 @@ namespace OkelyOffice.Outlook
                 {
                     recips.Remove(Convert.ToInt32(recips.Count));
                 }
-                ComHelper.SafeRelease(recips);
+                ComHelper.SafeRelease((object)recips);
             }
             catch
             {

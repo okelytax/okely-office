@@ -300,7 +300,7 @@ namespace OkelyOffice.Core
                 ExcelQuickStyles = new List<ProfileQuickStyleSpec>(),
                 ModelBackupMarker = GetIni(values, "ModelBackupMarker") ?? DefaultModelBackupMarker,
                 BulletFont = GetIni(values, "BulletFont"),
-                ApprovalBccPlaceholder = PromptTemplates.DefaultBccGuardValue
+                ApprovalBccPlaceholder = GetIni(values, "ApprovalBccPlaceholder") ?? PromptTemplates.DefaultBccGuardValue
             };
 
             // MailFontSize: whole points 6..72, otherwise caller default (11)
@@ -422,7 +422,8 @@ namespace OkelyOffice.Core
                     ExcelQuickStyles = new List<ProfileQuickStyleSpec>(),
                     BulletFont = GetString(raw, "bulletFont"),
                     ModelBackupMarker = GetString(raw, "modelBackupMarker") ?? DefaultModelBackupMarker,
-                    ApprovalBccPlaceholder = PromptTemplates.DefaultBccGuardValue
+                    ApprovalBccPlaceholder = string.IsNullOrWhiteSpace(GetString(raw, "approvalBccPlaceholder"))
+                        ? PromptTemplates.DefaultBccGuardValue : GetString(raw, "approvalBccPlaceholder")
                 };
 
                 var errors = new List<string>();

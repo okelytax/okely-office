@@ -24,6 +24,9 @@
     <Compile Include="TimeService.cs" />
     <Compile Include="ColorPalette.cs" />
     <Compile Include="ProfileConfig.cs" />
+    <Compile Include="NameInstallationTransaction.cs" />
+    <Compile Include="ExportLocationTarget.cs" />
+    <Compile Include="WordStyleXml.cs" />
     <Compile Include="SettingsStore.cs" />
     <Compile Include="GeometryHelpers.cs" />
     <Compile Include="AlignmentCycleEngine.cs" />

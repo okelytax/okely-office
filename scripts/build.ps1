@@ -3,7 +3,8 @@ param(
     [ValidateSet('Release', 'Debug')]
     [string]$Configuration = 'Release',
     [string]$Version = '1.0.0',
-    [string]$BuildDate = '2026-12-02'
+    [string]$BuildDate = '2026-12-03',
+    [string]$DotNetPath = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -17,10 +18,14 @@ function Find-MSBuild {
     }
     $cmd = Get-Command msbuild.exe -ErrorAction SilentlyContinue
     if ($cmd) { return $cmd.Source }
+    if ($DotNetPath -and (Test-Path -LiteralPath $DotNetPath)) { return $DotNetPath }
+    $dotnet = Get-Command dotnet.exe -ErrorAction SilentlyContinue
+    if ($dotnet -and (& $dotnet.Source --list-sdks)) { return $dotnet.Source }
     throw 'MSBuild.exe not found. Install Visual Studio Build Tools or Visual Studio with MSBuild.'
 }
 
 $msbuild = Find-MSBuild
+[string[]]$buildPrefix = if ([IO.Path]::GetFileNameWithoutExtension($msbuild) -eq 'dotnet') { @('msbuild') } else { @() }
 Write-Host "Using MSBuild: $msbuild"
 
 # 1. Build core libraries, all 4 desktop Office add-ins, and test projects
@@ -38,7 +43,7 @@ $projects = @(
 foreach ($proj in $projects) {
     $fullProj = Join-Path $RepoRoot $proj
     Write-Host "Building $proj ($Configuration)..."
-    & $msbuild $fullProj /p:Configuration=$Configuration /p:OkelyVersion=$Version /p:OkelyBuildDate=$BuildDate /nologo /v:minimal
+    & $msbuild @buildPrefix $fullProj /p:Configuration=$Configuration /p:OkelyVersion=$Version /p:OkelyBuildDate=$BuildDate /nologo /v:minimal
     if ($LASTEXITCODE -ne 0) {
         throw "MSBuild failed for $proj with exit code $LASTEXITCODE."
     }
@@ -48,6 +53,16 @@ foreach ($proj in $projects) {
 $distDir = Join-Path $RepoRoot 'dist'
 $stageDir = Join-Path $distDir 'stage'
 $setupPayloadDir = Join-Path $RepoRoot 'src\OkelyOffice.Setup\Payload'
+
+foreach ($target in @($stageDir, $setupPayloadDir)) {
+    $resolvedTarget = [IO.Path]::GetFullPath($target)
+    if (-not $resolvedTarget.StartsWith([IO.Path]::GetFullPath($RepoRoot).TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Build cleanup target is outside the repository.'
+    }
+    if ((Test-Path -LiteralPath $resolvedTarget) -and ((Get-Item -LiteralPath $resolvedTarget).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Build cleanup target must not be a reparse point.'
+    }
+}
 
 if (Test-Path $stageDir) { Remove-Item $stageDir -Recurse -Force }
 if (Test-Path $setupPayloadDir) { Remove-Item $setupPayloadDir -Recurse -Force }
@@ -158,7 +173,7 @@ Copy-Item (Join-Path $distDir 'manifest.json') (Join-Path $stageDir 'manifest.js
 # 3. Compile single-file Windows installer OkelyOfficeSetup.exe with embedded Payload.zip & manifest.json
 $setupProj = Join-Path $RepoRoot 'src\OkelyOffice.Setup\OkelyOffice.Setup.csproj'
 Write-Host "Building single-file Windows installer OkelyOfficeSetup.exe ($Configuration)..."
-& $msbuild $setupProj /t:Rebuild /p:Configuration=$Configuration /p:OkelyVersion=$Version /p:OkelyBuildDate=$BuildDate /nologo /v:minimal
+& $msbuild @buildPrefix $setupProj /t:Rebuild /p:Configuration=$Configuration /p:OkelyVersion=$Version /p:OkelyBuildDate=$BuildDate /nologo /v:minimal
 if ($LASTEXITCODE -ne 0) {
     throw "MSBuild failed for OkelyOffice.Setup with exit code $LASTEXITCODE."
 }

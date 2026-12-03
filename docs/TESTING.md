@@ -1,40 +1,47 @@
-# Testing & Verification Guide
+# Testing and verification
 
-Okely Office separates verification into four distinct, repeatable stages:
-
-1. **Pure Unit Tests (`OkelyOffice.Tests.exe`)** — Fast, zero-Office-dependency tests validating every domain engine in `OkelyOffice.Core`.
-2. **Windows Release Compilation (`scripts\build.ps1`)** — Deterministic MSBuild compilation with `/pathmap` and single-file installer packaging (`dist\OkelyOfficeSetup.exe` and `dist\OkelyOffice-1.0.0-portable.zip`).
-3. **Validation-Only Mode & Clean-Room Audit (`scripts\validate.ps1`)** — Runs `dist\OkelyOfficeSetup.exe --validate` (read-only) and scans source files, compiled binaries, and packaged archives for absolute development-machine paths, personal metadata, company branding, tenant IDs, sensitivity labels, and secrets.
-4. **Desktop Office Integration Tests (`scripts\test.ps1 -Integration`)** — Installs into a disposable temporary directory, redirects settings via `OKELY_OFFICE_DATA_DIR`, runs automated COM acceptance tests against desktop Excel, Word, PowerPoint, and Classic Outlook (where a disposable MAPI profile is provided), uninstalls cleanly, and verifies pre-existing HKCU Office add-in registrations are byte-for-byte unchanged.
-
-## Running Each Stage
+Build and run tests from local storage, with TEMP/TMP and SDK caches outside synced folders. See [Windows cutover and rollback](WINDOWS-CUTOVER.md) for the complete pre-flight and deployment procedure.
 
 ```powershell
-# 1. Build Release binaries + installer
-powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1
-
-# 2. Run pure unit tests
-powershell -ExecutionPolicy Bypass -File .\scripts\test.ps1
-
-# 3. Run validation-only installer check + clean-room audit
-powershell -ExecutionPolicy Bypass -File .\scripts\validate.ps1
-
-# 4. Run desktop Office integration tests (Excel, Word, PowerPoint, Outlook WordEditor)
-powershell -ExecutionPolicy Bypass -File .\scripts\test.ps1 -Integration
+.\scripts\build.ps1
+.\scripts\test.ps1 -Integration
+.\scripts\validate.ps1
+.\dist\OkelyOfficeSetup.exe --validate
 ```
 
-## Remaining Manual Verification for Classic Outlook (Disposable Profile)
+The build accepts `-DotNetPath` for a locally installed SDK. Output still targets .NET Framework 4.8, AnyCPU. Release builds remap compilation paths and omit PDBs. Review the validator result rather than assuming compilation proves clean-room compliance.
 
-To verify the full interactive Classic Outlook MAPI surfaces without touching any live mail account:
+## Safe tests in the working Windows account
 
-1. Open **Control Panel → Mail (Microsoft Outlook) → Show Profiles → Add…** and create an offline disposable profile named `OkelyDisposableTest` backed by a local `.pst` file (no live email account).
-2. Run the automated Classic Outlook integration tests against that profile:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\scripts\test.ps1 -Integration -Hosts outlook -OutlookProfile "OkelyDisposableTest"
-   ```
-3. For manual UI walkthroughs inside the disposable profile:
-   - Open a standalone HTML compose window and an inline reply simultaneously; verify **Paste & Format**, **Format Selection**, **Approval** (blank To/Cc/Bcc + regular & inline attachments copied + original untouched), **Review draft**, and **Change draft** stay strictly isolated to the clicked window.
-   - Verify **Paste & Format** and **Format Selection** refuse plain-text drafts and sent/received mail in Reading windows.
-   - Verify **Save Email**, **Subject** (cancel leaves source unchanged), and **Save Folder** (resets to redirected Downloads on next Outlook restart) with Unicode subjects and filename collision handling.
-   - Create synthetic timed, all-day, and recurring calendar appointments; verify **Meeting time**, **Organiser + day**, **Organiser + time**, and **Zulu time (UTC)** synchronization across Mail, Calendar, and Appointment tabs, including refusal on a recurring series master without overwriting clipboard contents.
-4. Remove the disposable profile when finished via **Control Panel → Mail → Show Profiles → Remove**.
+`test.ps1` runs pure unit tests. `test.ps1 -Integration` also extracts a temporary installer payload, loads unregistered adapter objects, and injects failures. It does not install/uninstall, alter Office registrations, start Office, or open a mailbox. Validator regressions use copied packages in local temporary directories and synthetic prohibited values to verify detection and redaction in source, portable archives, and the installer's embedded payload.
+
+Coverage includes attempted-name replacement rollback, forecast timelines and option validation, coloured number formats, Quick Style recovery persistence/reset failure/underline signatures, calculated defined-name values, quoted-sheet embedding, Word style XML/dependencies and partial-transfer rollback, story-safe cleanup/conversion, alignment, PowerPoint selected-paragraph offsets, configured approval guards, and inline-save failure before export.
+
+## Disposable documents through unregistered adapters
+
+```powershell
+# Close selected target hosts first; never force-close user documents.
+.\scripts\test.ps1 -Integration -DirectOffice
+# Or limit native automation, for example:
+.\scripts\test.ps1 -Integration -DirectOffice -Hosts excel
+```
+
+This mode creates disposable Excel, Word, and PowerPoint instances and attaches new add-in objects in memory. It exercises real Office APIs without registering the new suite. Outlook draft formatting runs against a disposable standalone Word document; Outlook and the active mailbox are not opened. Outlook being open does not block this WordEditor-only test, but Word must be closed. The runner refuses to start a selected host that is already running.
+
+Excel tests cover all 29 picker entries, genuine omitted optional arguments, six-argument forecasts against supplied timelines, rolling functions, the separate 63-row Tax Review table, formats, styles, names, and native conditional formats. Desktop API tests do not establish native COM startup loading, deployment policy compatibility, or Exchange behaviour.
+
+## Installation tests in a separate Windows account or VM
+
+```powershell
+.\scripts\test.ps1 -Integration -LiveOffice -OutlookProfile 'OkelyDisposableTest'
+```
+
+This mode installs and uninstalls real HKCU registrations. Use only a separate disposable Windows account/VM without an existing suite, with all Office hosts closed. A different Outlook profile in the working Windows account does not isolate HKCU. The runner blocks existing suite registrations or legacy templates. Settings are redirected, and unrelated Office add-in registrations are compared before/after.
+
+Provide an offline disposable MAPI profile with no live transport for Outlook operations. Approval must create a separate unsent draft and always include `donotsend` or its configured non-empty override in Bcc. Never send or queue test mail in the work mailbox.
+
+## Clean-room audit and remaining live acceptance
+
+`validate.ps1` scans source, build outputs, portable archives, embedded installer payloads, manifests, and packaged prompts. It checks path/identity/secret patterns and derives additional prohibited colours and labels from the external user profile. Add private names, domains, or tenant values using `-DenyListPath` pointing to an external JSON file containing `{"terms":["private value"]}`. Matching private values are redacted in reports. `-SourceOnly` permits an audit without a release package. Pattern scanning is evidence, not a guarantee that arbitrary proprietary material is absent.
+
+Native startup/loading for all four unsigned DLLs, 32-bit Office, Outlook Resiliency/startup timing, WDAC/AppLocker/Intune, managed Word labels, shared Exchange stores, event invalidation, submitted-message blocking, inline pop-out/export attachment fidelity, and interactive style-conflict handling need the cutover runbook's acceptance checks. Report passed tests separately from unverified cases.

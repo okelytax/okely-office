@@ -83,6 +83,33 @@ namespace OkelyOffice.ComInterop.Dialogs
             MessageBox.Show(message, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
+        public static void ShowExportResult(string title, string report, string folder, string singleFile)
+        {
+            if (AutomationHook != null || IsHeadlessAutomation) { ShowInfo(title, report); return; }
+            using (var form = new Form { Text = title, Width = 720, Height = 390, StartPosition = FormStartPosition.CenterScreen })
+            using (var text = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, Dock = DockStyle.Fill, Text = report })
+            using (var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, FlowDirection = FlowDirection.RightToLeft })
+            using (var close = new Button { Text = "Close", DialogResult = DialogResult.OK, AutoSize = true })
+            using (var explore = new Button { Text = "Show in Explorer", AutoSize = true })
+            {
+                explore.Click += (sender, args) =>
+                {
+                    try
+                    {
+                        ExportLocationTarget target = ExportLocationTarget.Resolve(folder, singleFile);
+                        var start = target.SelectFile
+                            ? new System.Diagnostics.ProcessStartInfo(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), "/select,\"" + target.Path + "\"") { UseShellExecute = false }
+                            : new System.Diagnostics.ProcessStartInfo(target.Path) { UseShellExecute = true };
+                        using (System.Diagnostics.Process.Start(start)) { }
+                    }
+                    catch (Exception ex) { ShowError("Okely Office - Export Location", ex.Message); }
+                };
+                buttons.Controls.Add(close); buttons.Controls.Add(explore);
+                form.Controls.Add(text); form.Controls.Add(buttons); form.AcceptButton = close; form.CancelButton = close;
+                form.ShowDialog();
+            }
+        }
+
         public static void ShowError(string title, string message)
         {
             LastNotification = $"[ERROR] {title}: {message}";

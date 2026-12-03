@@ -32,6 +32,8 @@ namespace OkelyOffice.IntegrationTests
                 app.DisplayAlerts = 0; // wdAlertsNone
 
                 dynamic addInObj = null;
+                if (ctx.DirectOffice) addInObj = ctx.CreateDirectAddIn("Word", (object)app);
+                else
                 foreach (dynamic ca in app.COMAddIns)
                 {
                     if (string.Equals(Convert.ToString(ca.ProgId), "OkelyOffice.WordAddIn", StringComparison.OrdinalIgnoreCase))

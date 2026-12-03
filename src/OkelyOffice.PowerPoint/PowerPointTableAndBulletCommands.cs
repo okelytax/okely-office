@@ -116,7 +116,7 @@ namespace OkelyOffice.PowerPoint
                         float savedLeft = Convert.ToSingle(pf.LeftIndent);
                         float savedFirst = Convert.ToSingle(pf.FirstLineIndent);
                         pf.Bullet.Type = 0; // msoBulletNone
-                        try { u.Shape.TextFrame.TextRange.Paragraphs(i).ParagraphFormat.Bullet.Visible = 0; } catch { }
+                        SetLegacyBullet(u.Shape, tr.Paragraphs[i], 0);
                         pf.LeftIndent = savedLeft;
                         pf.FirstLineIndent = savedFirst;
                         continue;
@@ -127,7 +127,7 @@ namespace OkelyOffice.PowerPoint
                         var g = BulletGeometry.DefaultReset;
                         pf.Bullet.Type = 1; // msoBulletUnnumbered
                         pf.Bullet.Character = 8226;
-                        try { u.Shape.TextFrame.TextRange.Paragraphs(i).ParagraphFormat.Bullet.Visible = -1; } catch { }
+                        SetLegacyBullet(u.Shape, tr.Paragraphs[i], -1);
                         pf.LeftIndent = (float)g.TextPositionPt;
                         pf.FirstLineIndent = (float)g.HangingIndentPt;
                         SyncShapeRulerLevel(u.Shape, pf, g);
@@ -161,6 +161,15 @@ namespace OkelyOffice.PowerPoint
                 rulerLvl.LeftMargin = (float)geom.TextPositionPt;
             }
             catch { }
+        }
+
+        private static void SetLegacyBullet(dynamic shape, dynamic paragraph2, int visible)
+        {
+            // TextRange2.Start is relative to the shape, even when the selection begins mid-shape.
+            int start = Convert.ToInt32(paragraph2.Start);
+            int length = Math.Max(1, Convert.ToInt32(paragraph2.Length));
+            dynamic legacy = shape.TextFrame.TextRange.Characters(start, length);
+            legacy.ParagraphFormat.Bullet.Visible = visible;
         }
 
         // ---- Clean Table (reaches EVERY cell including last cell; idempotent; preserves bullets/data/neighbouring tables) ----

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using OkelyOffice.ComInterop;
 using OkelyOffice.ComInterop.Dialogs;
@@ -177,12 +178,12 @@ namespace OkelyOffice.Word
             if (hasShapes)
             {
                 currentUniformV = InspectUniformShapeVerticalAnchor(shapes);
-                matchesH = true;
+                matchesH = shapes.All(shape => MatchesParagraphAlignment(shape.TextFrame.TextRange.ParagraphFormat.Alignment, btn));
             }
             else if (hasCells)
             {
                 currentUniformV = InspectUniformCellVerticalAlign(cells);
-                matchesH = true;
+                matchesH = cells.All(cell => MatchesParagraphAlignment(cell.Range.ParagraphFormat.Alignment, btn));
             }
 
             AlignmentDecision dec = _alignmentCycle.Next(
@@ -239,6 +240,12 @@ namespace OkelyOffice.Word
             {
                 try { sel.SetRange(savedStart, savedEnd); } catch { }
             }
+        }
+
+        private static bool MatchesParagraphAlignment(object actual, AlignmentButtonKind button)
+        {
+            int expected = button == AlignmentButtonKind.TopLeft ? 0 : button == AlignmentButtonKind.Centre ? 1 : 2;
+            return Convert.ToInt32(actual) == expected;
         }
 
         private static VerticalAlign? InspectUniformCellVerticalAlign(List<dynamic> cells)
@@ -393,8 +400,9 @@ namespace OkelyOffice.Word
             }
 
             // Capture selection bounds BEFORE showing dialogs!
-            int origStart = Convert.ToInt32(sel.Range.Start);
-            int origEnd = Convert.ToInt32(sel.Range.End);
+            dynamic selectionRange = sel.Range.Duplicate;
+            int origStart = Convert.ToInt32(selectionRange.Start);
+            int origEnd = Convert.ToInt32(selectionRange.End);
             if (origEnd <= origStart)
             {
                 UiPrompts.ShowWarning("Okely Office - Convert", "Select text containing currency amounts before running Convert.");
@@ -408,7 +416,7 @@ namespace OkelyOffice.Word
             dynamic fullRange;
             try
             {
-                fullRange = doc.Range(origStart, origEnd);
+                fullRange = selectionRange.Duplicate;
             }
             catch
             {
@@ -424,7 +432,13 @@ namespace OkelyOffice.Word
             try
             {
                 dynamic storyFields = null;
-                try { storyFields = doc.StoryRanges[Convert.ToInt32(fullRange.StoryType)].Fields; } catch { }
+                try
+                {
+                    dynamic story = fullRange.Duplicate;
+                    story.Expand(6); // wdStory: stay in this header/footer/text-frame instance.
+                    storyFields = story.Fields;
+                }
+                catch { throw new InvalidOperationException("The selection's field boundaries could not be inspected; no amounts were changed."); }
                 dynamic fieldsToCheck = storyFields ?? fullRange.Fields;
                 foreach (dynamic fld in fieldsToCheck)
                 {
@@ -445,10 +459,14 @@ namespace OkelyOffice.Word
                             fieldSkippedCount++;
                         }
                     }
-                    catch { }
+                    catch (Exception ex) { throw new InvalidOperationException("A field boundary could not be inspected.", ex); }
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                UiPrompts.ShowWarning("Okely Office - Convert", "No amounts were changed because field protection could not be verified: " + ex.Message);
+                return;
+            }
 
             if (selectionInsideField && fieldSpans.Count > 0 && fieldSpans[0].Item1 <= origStart && fieldSpans[0].Item2 >= origEnd)
             {
@@ -487,7 +505,8 @@ namespace OkelyOffice.Word
             var plannedEdits = new List<Tuple<int, int, string, string>>(); // segStart, segEnd, origSeg, newSeg
             foreach (var seg in safeSegments)
             {
-                dynamic segRange = doc.Range(seg.Item1, seg.Item2);
+                dynamic segRange = selectionRange.Duplicate;
+                segRange.SetRange(seg.Item1, seg.Item2);
                 string segText = Convert.ToString(segRange.Text) ?? string.Empty;
                 var prev = CurrencyAmountConverter.PreviewTextConversion(segText, opts.ScaleUnit, opts.Decimals, $"Chars {seg.Item1}-{seg.Item2}");
                 totalConverted += prev.ConvertedCount;
@@ -529,13 +548,15 @@ namespace OkelyOffice.Word
                 for (int i = plannedEdits.Count - 1; i >= 0; i--)
                 {
                     var edit = plannedEdits[i];
-                    dynamic segRange = doc.Range(edit.Item1, edit.Item2);
+                    dynamic segRange = selectionRange.Duplicate;
+                    segRange.SetRange(edit.Item1, edit.Item2);
                     // Surgical Find-and-Replace inside segRange preserves character formatting on untouched words!
                     var preview = CurrencyAmountConverter.PreviewTextConversion(edit.Item3, opts.ScaleUnit, opts.Decimals);
                     foreach (var change in preview.Changes)
                     {
                         if (!change.Converted) continue;
-                        dynamic findRange = doc.Range(edit.Item1, edit.Item2);
+                        dynamic findRange = selectionRange.Duplicate;
+                        findRange.SetRange(edit.Item1, edit.Item2);
                         dynamic find = findRange.Find;
                         find.ClearFormatting();
                         find.Replacement.ClearFormatting();

@@ -51,6 +51,8 @@ namespace OkelyOffice.IntegrationTests
             try
             {
                 // 1. Verify COM Add-in loaded natively and exposes Ribbon XML
+                if (ctx.DirectOffice) addInObj = ctx.CreateDirectAddIn("Excel", (object)app);
+                else
                 foreach (dynamic ca in app.COMAddIns)
                 {
                     if (string.Equals(Convert.ToString(ca.ProgId), "OkelyOffice.ExcelAddIn", StringComparison.OrdinalIgnoreCase))
@@ -97,6 +99,25 @@ namespace OkelyOffice.IntegrationTests
                 string r1 = Convert.ToString(addInObj.InvokeCommand("LoadModelStyles", ""));
                 ctx.Check("Excel", "Load 25 A_ Model Styles", r1 == "OK" && HasStyle(wb, "A_H1") && HasStyle(wb, "A_Input") && HasStyle(wb, "A_WIP") && HasStyle(wb, "PreExisting_Custom"),
                     $"Result={r1}");
+                foreach (var spec in OkelyOffice.Core.Excel.ModelStyleCatalog.All)
+                {
+                    dynamic sample = ws.Range["L1"];
+                    sample.Style = spec.CompactName;
+                    bool matches = Convert.ToString(sample.Font.Name) == Convert.ToString(wb.Styles["Normal"].Font.Name) &&
+                        Math.Abs(Convert.ToDouble(sample.Font.Size) - Math.Max(6, Convert.ToDouble(wb.Styles["Normal"].Font.Size) + spec.SizeOffsetPt)) < 0.01;
+                    var borders = new[] { spec.LeftBorder, spec.TopBorder, spec.BottomBorder, spec.RightBorder };
+                    for (int edge = 0; edge < 4; edge++)
+                    {
+                        int actualLine = Convert.ToInt32(sample.Borders[edge + 7].LineStyle);
+                        var border = borders[edge];
+                        int expectedLine = border == OkelyOffice.Core.Excel.BorderEdgeStyle.None ? -4142 :
+                            border == OkelyOffice.Core.Excel.BorderEdgeStyle.Double ? -4119 :
+                            border == OkelyOffice.Core.Excel.BorderEdgeStyle.DottedThin ? -4118 :
+                            border == OkelyOffice.Core.Excel.BorderEdgeStyle.DashedThin ? -4115 : 1;
+                        matches &= actualLine == expectedLine;
+                    }
+                    ctx.Check("Excel", "Model font and four cell borders: " + spec.CompactName, matches, "Resulting cell does not match its style specification.");
+                }
 
                 ws.Range["B2"].Select();
                 addInObj.InvokeCommand("ApplyModelRole", "Input");
@@ -234,6 +255,23 @@ namespace OkelyOffice.IntegrationTests
                     $"A16={ws.Range["A16"].Value2}, A17={ws.Range["A17"].Value2}, A18={ws.Range["A18"].Value2}, A19={taxResult}, A24={ws.Range["A24"].Value2}, A25={ws.Range["A25"].Value2}, A26={ws.Range["A26"].Value2}, A27={ws.Range["A27"].Value2}, A28={ws.Range["A28"].Value2}, Rows={taxRuleRows}, B2={taxTitleB2}, D4={taxHeaderD4}");
 
                 // 7a. Show Names 8-column report & First Sheet navigation
+                RunLibraryContractTests(ctx, app, wb, ws);
+
+                // Recovery metadata must exist before changes, and underline-only edits must be detected.
+                if (!HasStyle(wb, "Hyperlink")) wb.Styles.Add("Hyperlink");
+                string defaultTitleFont = Convert.ToString(wb.Styles["Title"].Font.Name);
+                double defaultTitleSize = Convert.ToDouble(wb.Styles["Title"].Font.Size);
+                addInObj.InvokeCommand("ToggleProfileQuickStyles", "true");
+                string quickStyleNotice = Convert.ToString(addInObj.GetLastNotification());
+                int backupParts = Convert.ToInt32(wb.CustomXMLParts.Count);
+                wb.Styles["Hyperlink"].Font.Underline = -4142;
+                addInObj.InvokeCommand("ToggleProfileQuickStyles", "false");
+                ctx.Check("Excel", "D5 profile backup and fresh-default reset verified",
+                    !quickStyleNotice.Contains("[ERROR]") && backupParts > 0 && Convert.ToInt32(wb.CustomXMLParts.Count) < backupParts &&
+                    Convert.ToString(addInObj.GetLastNotification()).Contains("modified since") &&
+                    Convert.ToString(wb.Styles["Title"].Font.Name) == defaultTitleFont && Math.Abs(Convert.ToDouble(wb.Styles["Title"].Font.Size) - defaultTitleSize) < 0.01,
+                    $"Apply={quickStyleNotice}; Reset={addInObj.GetLastNotification()}");
+
                 addInObj.InvokeCommand("Lambda", "ShowNames");
                 dynamic namesWs = wb.Worksheets["Okely_Defined_Names"];
                 string h1 = Convert.ToString(namesWs.Cells[1, 1].Value2);
@@ -319,6 +357,74 @@ namespace OkelyOffice.IntegrationTests
                 addInEntry = null;
                 wb = null;
             }
+        }
+
+        private static void RunLibraryContractTests(IntegrationContext ctx, dynamic app, dynamic wb, dynamic ws)
+        {
+            ws.Range["K10:M12"].Clear();
+            ws.Range["K10"].Value2 = 1.0; ws.Range["K11"].Value2 = 0.0;
+            var cases = new[]
+            {
+                new[] { "constants", "=AND(_HUNDREDS=100,_THOUSANDS=1000,_MILLIONS=1000000,_BILLIONS=1000000000,_BasisPoint=10000)" },
+                new[] { "KeepBlank", "=AND(INDEX(Okely_Format_KeepBlank(K10:L11),1,2)=\"\",INDEX(Okely_Format_KeepBlank(K10:L11),2,1)=0)" },
+                new[] { "RemoveBlankRowsCols", "=AND(ROWS(Okely_Format_RemoveBlankRowsCols(K10:M12))=2,COLUMNS(Okely_Format_RemoveBlankRowsCols(K10:M12))=1)" },
+                new[] { "SearchContains", "=Okely_SearchContains(\"*\",{\"plain\";\"literal*\"},{1;2})=2" },
+                new[] { "SuperXLOOKUP optional arguments", "=Okely_SuperXLOOKUP(2,{1;2},{10;20})=20" },
+                new[] { "CleanText", "=Okely_Format_CleanText(\"  test \"&CHAR(160)&\" text  \")=\"test text\"" },
+                new[] { "Initials", "=Okely_Format_Initials(\"sample test\")=\"ST\"" },
+                new[] { "PercentChange", "=Okely_Percent_Change(120,100)=0.2" },
+                new[] { "Check optional precision", "=Okely_Check(100,100)=TRUE" },
+                new[] { "Margin", "=Okely_Finance_MarginOnSellingPrice(100,80)=0.2" },
+                new[] { "Markup", "=Okely_Finance_MarkupOnCost(100,80)=0.25" },
+                new[] { "SafeDivide optional fallback", "=Okely_SafeDivide(1,0)=\"\"" },
+                new[] { "IncreaseDecrease omitted rates", "=Okely_Percent_Increase_Decrease(100)=100" },
+                new[] { "Reverse omitted rates", "=Okely_Percent_Increase_Decrease_Reverse(100)=100" },
+                new[] { "RollingAverage", "=INDEX(Okely_Rolling_Average({1,2,3},2),1,3)=2.5" },
+                new[] { "RollingSum", "=INDEX(Okely_Rolling_Sum({1,2,3},2),1,3)=5" },
+                new[] { "ETR optional loss label", "=Okely_ETR(30,100)=0.3" },
+                new[] { "TaxAmount", "=ABS(Okely_Tax_Amount(110,0.1)-10)<0.000001" },
+                new[] { "TaxEffect optional rounding", "=Okely_Tax_Effect(100,0.3)=30" },
+                new[] { "TestThreshold zero-base decisive amount", "=Okely_TestThreshold(100,0,50,0.1)=TRUE" },
+                new[] { "SignificantMovement optional basis/mode", "=Okely_SignificantMovement(120,100,10)=\"Significant\"" },
+                new[] { "NarrativeAnalysis default ALL", "=Okely_Narrative_Analysis(120,100,50,0.1)=0.2" },
+                new[] { "NarrativeMovement from zero", "=ISNUMBER(SEARCH(\"Review: from zero\",Okely_Narrative_Movement(\"Amount\",100,0,500,0.1,\"DIFF\",\"PERCENT\")))" },
+                new[] { "TaxReview invalid basis", "=ISNUMBER(SEARCH(\"Invalid AmountBasis\",Okely_Tax_Analysis_SearchTerms(\"lease\",,,,,,,\"INVALID\")))" },
+                new[] { "TaxReview invalid mode", "=ISNUMBER(SEARCH(\"Invalid ThresholdBasis\",Okely_Tax_Analysis_SearchTerms(\"lease\",,,,,,,\"DIFF\",\"INVALID\")))" },
+                new[] { "TaxReview incomplete secondary description", "=ISNUMBER(SEARCH(\"Incomplete description\",Okely_Tax_Analysis_SearchTerms(\"lease\",NA())))" }
+            };
+            foreach (var sample in cases)
+            {
+                try
+                {
+                    ws.Range["K1"].Formula2 = sample[1];
+                    app.Calculate();
+                    object value = ws.Range["K1"].Value2;
+                    ctx.Check("Excel", "D3 contract: " + sample[0], value is bool boolean && boolean,
+                        $"Formula={sample[1]}, result={value}");
+                }
+                catch (Exception ex) { ctx.Fail("Excel", "D3 contract: " + sample[0], ex.Message); }
+            }
+            // Compare against Excel's native interval using a different forecast horizon and noisy data.
+            double[] history = { 100, 160, 80, 150, 110 };
+            for (int row = 2; row <= 6; row++) { ws.Cells[row, 8].Value2 = history[row - 2]; ws.Cells[row, 9].Value2 = 2008 + row; }
+            ws.Range["K1"].Formula2 = "=FORECAST.ETS.CONFINT(2026,H2:H6,I2:I6)";
+            app.Calculate();
+            double actualBand = Convert.ToDouble(ws.Range["K1"].Value2);
+            ws.Range["K1"].Formula2 = "=FORECAST.ETS.CONFINT(2026,H2:H6,SEQUENCE(5,1,2021))";
+            app.Calculate();
+            double syntheticBand = Convert.ToDouble(ws.Range["K1"].Value2);
+            double difference = (actualBand + syntheticBand) / 2.0;
+            foreach (string name in new[] { "Okely_Forecast_DepartsFromETS", "Okely_Forecast_WithinETSCI" })
+            {
+                string delta = difference.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+                string op = name.Contains("Departs") ? ">" : "<=";
+                ws.Range["K1"].Formula2 = "=" + name + "(2026," + delta + ",0,H2:H6,I2:I6)=(ROUND(" + delta + ",0)" + op + "ROUND(FORECAST.ETS.CONFINT(2026,H2:H6,I2:I6),0))";
+                app.Calculate();
+                object value = ws.Range["K1"].Value2;
+                ctx.Check("Excel", "D3 supplied timeline honoured: " + name, value is bool boolean && boolean && Math.Abs(actualBand - syntheticBand) > 1.0,
+                    $"Result={value}, actual interval={actualBand}, synthetic interval={syntheticBand}");
+            }
+            for (int row = 2; row <= 6; row++) { ws.Cells[row, 8].Value2 = 90 + row * 5; ws.Cells[row, 9].Value2 = 2019 + row; }
         }
 
         private static bool HasStyle(dynamic wb, string name)

@@ -77,45 +77,56 @@ namespace OkelyOffice.Excel
             InstallWithRollback(wb, ordered, existingMap);
         }
 
-        private static void InstallWithRollback(
+        private static bool InstallWithRollback(
             dynamic wb,
             List<DefinedNameSpec> ordered,
             Dictionary<string, Tuple<string, string, bool>> previousSnapshots)
         {
-            var appliedNames = new List<string>();
-            string failedName = null;
             try
             {
-                foreach (DefinedNameSpec spec in ordered)
+                var specs = ordered.ToDictionary(s => s.Name, StringComparer.OrdinalIgnoreCase);
+                NameInstallationTransaction.Run(ordered.Select(s => s.Name), name =>
                 {
-                    failedName = spec.Name;
-                    if (previousSnapshots.ContainsKey(spec.Name))
+                    DefinedNameSpec spec = specs[name];
+                    dynamic added;
+                    if (previousSnapshots.ContainsKey(name))
                     {
-                        try { wb.Names.Item(spec.Name).Delete(); } catch { }
+                        added = wb.Names.Item(name);
+                        added.RefersTo = spec.Formula;
                     }
-                    dynamic added = wb.Names.Add(spec.Name, spec.Formula);
-                    try { added.Comment = spec.Description; } catch { }
-                    appliedNames.Add(spec.Name);
-                }
+                    else added = wb.Names.Add(name, spec.Formula);
+                    added.Comment = spec.Description;
+                }, name =>
+                {
+                    if (previousSnapshots.TryGetValue(name, out var prev))
+                    {
+                        dynamic restored;
+                        try { restored = wb.Names.Item(name); }
+                        catch { restored = wb.Names.Add(name, prev.Item1); }
+                        restored.RefersTo = prev.Item1;
+                        restored.Comment = prev.Item2;
+                        restored.Visible = prev.Item3;
+                        if (!string.Equals(Convert.ToString(restored.RefersTo), prev.Item1, StringComparison.Ordinal) ||
+                            !string.Equals(Convert.ToString(restored.Comment) ?? "", prev.Item2 ?? "", StringComparison.Ordinal) ||
+                            Convert.ToBoolean(restored.Visible) != prev.Item3)
+                            throw new InvalidOperationException("Definition or metadata differs after restoration.");
+                    }
+                    else
+                    {
+                        dynamic created = null;
+                        try { created = wb.Names.Item(name); } catch { }
+                        if (created != null) created.Delete();
+                        dynamic remaining = null;
+                        try { remaining = wb.Names.Item(name); } catch { }
+                        if (remaining != null) throw new InvalidOperationException("New name still exists.");
+                    }
+                });
+                return true;
             }
             catch (Exception ex)
             {
-                foreach (string nm in appliedNames)
-                {
-                    try { wb.Names.Item(nm).Delete(); } catch { }
-                    if (previousSnapshots.TryGetValue(nm, out var prev))
-                    {
-                        try
-                        {
-                            dynamic restored = wb.Names.Add(nm, prev.Item1);
-                            restored.Comment = prev.Item2;
-                            restored.Visible = prev.Item3;
-                        }
-                        catch { }
-                    }
-                }
-                UiPrompts.ShowError("Okely Office - Add Names Failed (Rolled Back)",
-                    $"Installation failed on '{failedName}' and all changes were rolled back: {ex.Message}");
+                UiPrompts.ShowError("Okely Office - Add Names Failed", ex.Message);
+                return false;
             }
         }
 
@@ -249,11 +260,11 @@ namespace OkelyOffice.Excel
             // Install Okely_TestThreshold (dependency) + Okely_Tax_Analysis_SearchTerms
             var specs = DefinedNameCatalog.ResolveInstallOrder(new[] { DefinedNameCatalog.TaxReviewFunction.Name });
             var existingMap = SnapshotExistingWorkbookNames((object)wb);
-            InstallWithRollback(wb, specs, existingMap);
+            bool installed = InstallWithRollback(wb, specs, existingMap);
 
             try { previousActiveSheet?.Activate(); } catch { }
 
-            if (interactive)
+            if (interactive && installed)
             {
                 UiPrompts.ShowInfo("Okely Office - Tax Review",
                     $"Tax Review sheet '{sheetName}' (table '{tableName}') and function '{DefinedNameCatalog.TaxReviewFunction.Name}' are ready. Outputs serve as review flags for user judgement.");
@@ -691,7 +702,7 @@ namespace OkelyOffice.Excel
                     string refers = string.Empty;
                     try { refers = Convert.ToString(nm.RefersTo) ?? string.Empty; } catch { refers = "(unreadable)"; }
                     string valPreview = string.Empty;
-                    try { valPreview = Convert.ToString(nm.Value) ?? string.Empty; } catch { }
+                    try { valPreview = ReadNameValuePreview(wb, nm); } catch { valPreview = "[Value unavailable]"; }
                     string comment = string.Empty;
                     try { comment = Convert.ToString(nm.Comment) ?? string.Empty; } catch { }
                     bool visible = true;
@@ -702,13 +713,12 @@ namespace OkelyOffice.Excel
                     string scope = "Workbook";
                     try
                     {
-                        dynamic parent = nm.Parent;
-                        string parentName = Convert.ToString(parent.Name) ?? string.Empty;
-                        if (!string.Equals(parentName, wbName, StringComparison.OrdinalIgnoreCase))
+                        int separator = name.LastIndexOf('!');
+                        if (separator >= 0)
                         {
                             isWb = false;
-                            sheetName = parentName;
-                            scope = "Sheet: " + parentName;
+                            sheetName = name.Substring(0, separator).Trim('\'').Replace("''", "'");
+                            scope = "Sheet: " + sheetName;
                         }
                     }
                     catch { }
@@ -728,6 +738,26 @@ namespace OkelyOffice.Excel
                 catch { }
             }
             return list;
+        }
+
+        private static string ReadNameValuePreview(dynamic wb, dynamic name)
+        {
+            string formula = FormulaTransformer.StripXlfnPrefixesForDisplay(Convert.ToString(name.RefersTo) ?? "");
+            if (formula.TrimStart('=').TrimStart().StartsWith("LAMBDA(", StringComparison.OrdinalIgnoreCase)) return "[LAMBDA function]";
+            object value;
+            try { value = name.RefersToRange.Value2; }
+            catch
+            {
+                string rawName = Convert.ToString(name.Name);
+                int separator = rawName.LastIndexOf('!');
+                dynamic sheet = separator < 0 ? wb.Worksheets[1]
+                    : wb.Worksheets[rawName.Substring(0, separator).Trim('\'').Replace("''", "'")];
+                value = sheet.Evaluate(Convert.ToString(name.RefersTo));
+            }
+            if (value is Array array) return "[Array " + array.GetLength(0) + " x " + (array.Rank > 1 ? array.GetLength(1) : 1) + "]";
+            if (value == null) return "[Blank]";
+            string result = Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture);
+            return result.Length <= 1000 ? result : result.Substring(0, 997) + "...";
         }
 
         private static Dictionary<string, Tuple<string, string, bool>> SnapshotExistingWorkbookNames(object wbObj)

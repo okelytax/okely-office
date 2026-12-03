@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
+using System.Linq;
 using System.Text;
 using OkelyOffice.ComInterop.Dialogs;
 using OkelyOffice.Core;
@@ -10,9 +12,10 @@ namespace OkelyOffice.Word
     internal sealed class WordTableStyleSnapshot
     {
         public string StyleName { get; set; }
-        public string StyleXml { get; set; }
-        public string SourceDocumentPath { get; set; }
         public object SourceDocument { get; set; }
+        public object SourceTable { get; set; }
+        public string TableOpenXml { get; set; }
+        public Dictionary<string, string> Definitions { get; set; }
         public float TopPaddingPt { get; set; }
         public float BottomPaddingPt { get; set; }
         public float LeftPaddingPt { get; set; }
@@ -427,7 +430,8 @@ namespace OkelyOffice.Word
                 if (trimCount > 0)
                 {
                     int startPos = Convert.ToInt32(pRange.Start);
-                    dynamic trimRange = cellRange.Document.Range(startPos, startPos + trimCount);
+                    dynamic trimRange = pRange.Duplicate;
+                    trimRange.SetRange(startPos, startPos + trimCount);
                     trimRange.Delete();
                 }
 
@@ -454,174 +458,149 @@ namespace OkelyOffice.Word
             if (!_ctrl.TryGetSelection(out dynamic sel, out _)) return;
             if (!TryResolveSingleContainingTable(sel, out dynamic tbl))
             {
-                UiPrompts.ShowWarning("Okely Office - Copy Table", "Place the caret in or select a single unambiguous table.");
+                UiPrompts.ShowWarning("Okely Office - Copy Table", "Place the caret in or select one table.");
                 return;
             }
-
-            string styleName = null;
-            string styleXml = null;
-            try { styleName = Convert.ToString(tbl.Style.NameLocal); } catch { }
-            try { styleXml = Convert.ToString(tbl.Style.XML); } catch { }
-
-            dynamic srcDoc = null;
-            string srcDocPath = null;
             try
             {
-                srcDoc = tbl.Range.Document;
-                string p = Convert.ToString(srcDoc.Path);
-                if (!string.IsNullOrEmpty(p))
+                string name = Convert.ToString(tbl.Style.NameLocal);
+                string xml = Convert.ToString(tbl.Range.WordOpenXML);
+                _tableSnapshot = new WordTableStyleSnapshot
                 {
-                    srcDocPath = Convert.ToString(srcDoc.FullName);
-                }
+                    StyleName = name, TableOpenXml = xml, Definitions = WordStyleXml.ReadTableClosure(xml, name),
+                    SourceDocument = tbl.Range.Document, SourceTable = tbl,
+                    TopPaddingPt = Convert.ToSingle(tbl.TopPadding), BottomPaddingPt = Convert.ToSingle(tbl.BottomPadding),
+                    LeftPaddingPt = Convert.ToSingle(tbl.LeftPadding), RightPaddingPt = Convert.ToSingle(tbl.RightPadding)
+                };
             }
-            catch { }
-
-            _tableSnapshot = new WordTableStyleSnapshot
+            catch (Exception ex)
             {
-                StyleName = styleName,
-                StyleXml = styleXml,
-                SourceDocumentPath = srcDocPath,
-                SourceDocument = srcDoc,
-                TopPaddingPt = Convert.ToSingle(tbl.TopPadding),
-                BottomPaddingPt = Convert.ToSingle(tbl.BottomPadding),
-                LeftPaddingPt = Convert.ToSingle(tbl.LeftPadding),
-                RightPaddingPt = Convert.ToSingle(tbl.RightPadding)
-            };
+                _tableSnapshot = null;
+                UiPrompts.ShowError("Okely Office - Copy Table", "No snapshot was retained: " + ex.Message);
+            }
         }
 
         public void PasteTable()
         {
-            if (_tableSnapshot == null)
-            {
-                UiPrompts.ShowWarning("Okely Office - Paste Table", "No table formatting snapshot has been copied yet. Use Copy Table first.");
-                return;
-            }
+            if (_tableSnapshot == null) { UiPrompts.ShowWarning("Okely Office - Paste Table", "Use Copy Table first."); return; }
             if (!_ctrl.TryGetSelection(out dynamic sel, out dynamic targetDoc)) return;
-            if (!TryResolveSingleContainingTable(sel, out dynamic tbl))
-            {
-                UiPrompts.ShowWarning("Okely Office - Paste Table", "Select or place the caret inside a target table to paste formatting.");
-                return;
-            }
+            if (!TryResolveSingleContainingTable(sel, out dynamic tbl)) return;
 
-            // Capture previous target table state for rollback on partial failure
-            string oldStyleName = null;
-            try { oldStyleName = Convert.ToString(tbl.Style.NameLocal); } catch { }
-            float oldTop = Convert.ToSingle(tbl.TopPadding);
-            float oldBot = Convert.ToSingle(tbl.BottomPadding);
-            float oldLeft = Convert.ToSingle(tbl.LeftPadding);
-            float oldRight = Convert.ToSingle(tbl.RightPadding);
-
-            bool sameDoc = false;
+            string oldStyle = Convert.ToString(tbl.Style.NameLocal);
+            float[] oldPadding = { Convert.ToSingle(tbl.TopPadding), Convert.ToSingle(tbl.BottomPadding), Convert.ToSingle(tbl.LeftPadding), Convert.ToSingle(tbl.RightPadding) };
+            string backup = null, targetPath = null;
+            bool transferAttempted = false;
+            Dictionary<string, string> originalDefinitions = null;
             try
             {
-                string targetFull = Convert.ToString(targetDoc.FullName);
-                sameDoc = !string.IsNullOrEmpty(_tableSnapshot.SourceDocumentPath) &&
-                          string.Equals(_tableSnapshot.SourceDocumentPath, targetFull, StringComparison.OrdinalIgnoreCase);
-            }
-            catch { }
+                dynamic sourceTable = _tableSnapshot.SourceTable;
+                if (!WordStyleXml.Equivalent(_tableSnapshot.Definitions,
+                    WordStyleXml.ReadTableClosure(Convert.ToString(sourceTable.Range.WordOpenXML), _tableSnapshot.StyleName)))
+                    throw new InvalidOperationException("The source style changed after Copy Table. Copy it again.");
 
-            // Validate cross-document style availability & XML conflict BEFORE modifying padding
-            if (!string.IsNullOrEmpty(_tableSnapshot.StyleName))
-            {
-                bool targetHasStyle = DocumentHasStyle(targetDoc, _tableSnapshot.StyleName, out string existingXml);
-                bool needsTransfer = !sameDoc && !targetHasStyle;
-                bool hasXmlConflict = !sameDoc && targetHasStyle &&
-                                      !string.IsNullOrEmpty(_tableSnapshot.StyleXml) &&
-                                      !string.IsNullOrEmpty(existingXml) &&
-                                      !string.Equals(_tableSnapshot.StyleXml, existingXml, StringComparison.Ordinal);
-
-                if (needsTransfer || hasXmlConflict)
+                bool sameDocument = ReferenceEquals((object)targetDoc, _tableSnapshot.SourceDocument);
+                if (!sameDocument)
                 {
-                    string srcPath = _tableSnapshot.SourceDocumentPath;
-                    string dstPath = string.Empty;
-                    bool targetReadOnly = false;
-                    try { dstPath = Convert.ToString(targetDoc.FullName); } catch { }
-                    try { targetReadOnly = Convert.ToBoolean(targetDoc.ReadOnly); } catch { }
-
-                    if (string.IsNullOrEmpty(srcPath) || !System.IO.File.Exists(srcPath) ||
-                        string.IsNullOrEmpty(Convert.ToString(targetDoc.Path)) || targetReadOnly)
+                    string targetXml = Convert.ToString(targetDoc.Content.WordOpenXML);
+                    originalDefinitions = WordStyleXml.ReadAll(targetXml);
+                    bool needsTransfer = _tableSnapshot.Definitions.Any(pair =>
+                        !originalDefinitions.TryGetValue(pair.Key, out string existing) || existing != pair.Value);
+                    if (needsTransfer)
                     {
-                        UiPrompts.ShowWarning("Okely Office - Paste Table",
-                            $"Cross-document transfer of table style '{_tableSnapshot.StyleName}' requires both documents to be saved and the target document to be writable. No table padding was modified.");
-                        return;
-                    }
+                        targetPath = Convert.ToString(targetDoc.FullName);
+                        if (Convert.ToBoolean(targetDoc.ReadOnly) || !Convert.ToBoolean(targetDoc.Saved) || !File.Exists(targetPath))
+                            throw new InvalidOperationException("Save the writable target document before transferring styles. No padding was changed.");
+                        string[] conflicts = _tableSnapshot.Definitions.Keys.Where(originalDefinitions.ContainsKey)
+                            .Where(n => originalDefinitions[n] != _tableSnapshot.Definitions[n]).ToArray();
+                        if (conflicts.Length > 0 && !UiPrompts.ShowConfirm("Okely Office - Replace Conflicting Table Styles",
+                            "Replace these style definitions throughout the target document? " + string.Join(", ", conflicts) +
+                            "\nA verified local document backup will be retained before transfer.")) return;
 
-                    if (hasXmlConflict)
-                    {
-                        if (!UiPrompts.ShowConfirm("Okely Office - Replace Conflicting Table Style",
-                            $"Target document already defines table style '{_tableSnapshot.StyleName}' with a different definition.\n\n" +
-                            "Replace the target style with the copied definition? (A recovery backup copy will be retained first.)"))
+                        string folder = Path.Combine(SettingsStore.GetDefaultDataDirectory(), "Recovery", "Word", Guid.NewGuid().ToString("N"));
+                        Directory.CreateDirectory(folder);
+                        backup = Path.Combine(folder, "target-before" + Path.GetExtension(targetPath));
+                        File.Copy(targetPath, backup, false);
+                        if (!File.ReadAllBytes(targetPath).SequenceEqual(File.ReadAllBytes(backup)))
+                            throw new IOException("The target recovery copy could not be verified.");
+
+                        // Stage the captured live range; never read a stale saved source document for transfer.
+                        string stagedSource = Path.Combine(folder, "copied-table.docx");
+                        dynamic staging = null;
+                        try
                         {
-                            return;
+                            staging = _ctrl.App.Documents.Add(Visible: false);
+                            staging.Content.InsertXML(_tableSnapshot.TableOpenXml);
+                            if (!WordStyleXml.Equivalent(_tableSnapshot.Definitions,
+                                WordStyleXml.ReadTableClosure(Convert.ToString(staging.Content.WordOpenXML), _tableSnapshot.StyleName)))
+                                throw new InvalidOperationException("The staged style/dependency definitions do not match the copy snapshot.");
+                            staging.SaveAs2(stagedSource, 12); // wdFormatXMLDocument
                         }
-                    }
+                        finally { if (staging != null) { try { staging.Close(0); } catch { } } }
 
-                    try
-                    {
-                        _ctrl.App.OrganizerCopy(srcPath, dstPath, _tableSnapshot.StyleName, 3); // wdOrganizerObjectStyles = 3
-                    }
-                    catch (Exception ex)
-                    {
-                        UiPrompts.ShowError("Okely Office - Paste Table",
-                            $"Could not transfer table style '{_tableSnapshot.StyleName}': {ex.Message}\nNo table padding was modified.");
-                        return;
+                        transferAttempted = true; // OrganizerCopy can fail after a partial style mutation.
+                        foreach (string name in _tableSnapshot.Definitions.Keys)
+                            _ctrl.App.OrganizerCopy(stagedSource, targetPath, name, 3);
+                        var transferred = WordStyleXml.ReadAll(Convert.ToString(targetDoc.Content.WordOpenXML));
+                        if (_tableSnapshot.Definitions.Any(pair => !transferred.TryGetValue(pair.Key, out string value) || value != pair.Value))
+                            throw new InvalidOperationException("Transferred style/dependency XML could not be verified.");
                     }
                 }
-            }
 
-            try
-            {
                 _ctrl.RunWithUndo("Okely Paste Table", () =>
                 {
-                    if (!string.IsNullOrEmpty(_tableSnapshot.StyleName))
-                    {
-                        // Abort before padding is changed if style assignment fails!
-                        tbl.Style = _tableSnapshot.StyleName;
-                    }
-
-                    tbl.TopPadding = _tableSnapshot.TopPaddingPt;
-                    tbl.BottomPadding = _tableSnapshot.BottomPaddingPt;
-                    tbl.LeftPadding = _tableSnapshot.LeftPaddingPt;
-                    tbl.RightPadding = _tableSnapshot.RightPaddingPt;
+                    tbl.Style = _tableSnapshot.StyleName;
+                    SetTablePadding(tbl, new[] { _tableSnapshot.TopPaddingPt, _tableSnapshot.BottomPaddingPt, _tableSnapshot.LeftPaddingPt, _tableSnapshot.RightPaddingPt });
                 });
+                VerifyTablePadding(tbl, new[] { _tableSnapshot.TopPaddingPt, _tableSnapshot.BottomPaddingPt, _tableSnapshot.LeftPaddingPt, _tableSnapshot.RightPaddingPt });
             }
-            catch (Exception ex)
+            catch (Exception failure)
             {
-                // Attempt rollback of old style & padding and verify restoration
-                bool restored = false;
+                string restoration = "Previous table properties were restored and verified.";
                 try
                 {
-                    if (!string.IsNullOrEmpty(oldStyleName)) tbl.Style = oldStyleName;
-                    tbl.TopPadding = oldTop;
-                    tbl.BottomPadding = oldBot;
-                    tbl.LeftPadding = oldLeft;
-                    tbl.RightPadding = oldRight;
-                    restored = Math.Abs(Convert.ToSingle(tbl.TopPadding) - oldTop) < 0.05f;
+                    tbl.Style = oldStyle;
+                    SetTablePadding(tbl, oldPadding);
+                    if (transferAttempted)
+                    {
+                        foreach (string name in _tableSnapshot.Definitions.Keys.Where(originalDefinitions.ContainsKey))
+                            _ctrl.App.OrganizerCopy(backup, targetPath, name, 3);
+                        foreach (string name in _tableSnapshot.Definitions.Keys.Where(n => !originalDefinitions.ContainsKey(n)).Reverse())
+                        {
+                            dynamic style = null;
+                            try { style = targetDoc.Styles[name]; } catch { }
+                            if (style != null) style.Delete();
+                        }
+                        var restored = WordStyleXml.ReadAll(Convert.ToString(targetDoc.Content.WordOpenXML));
+                        foreach (string name in _tableSnapshot.Definitions.Keys)
+                        {
+                            if (originalDefinitions.TryGetValue(name, out string before))
+                            {
+                                if (!restored.TryGetValue(name, out string after) || before != after)
+                                    throw new InvalidOperationException("Style XML restoration differs: " + name);
+                            }
+                            else if (restored.ContainsKey(name)) throw new InvalidOperationException("A newly transferred style remains: " + name);
+                        }
+                    }
+                    VerifyTablePadding(tbl, oldPadding);
+                    if (Convert.ToString(tbl.Style.NameLocal) != oldStyle) throw new InvalidOperationException("The original table style was not restored.");
                 }
-                catch { }
-
-                UiPrompts.ShowError("Okely Office - Paste Table Failed",
-                    $"Table paste failed: {ex.Message}\n" +
-                    (restored
-                        ? "Previous table style and padding were restored."
-                        : "Warning: Previous table style and padding restoration could not be verified."));
+                catch (Exception ex) { restoration = "Restoration could not be verified: " + ex.Message; }
+                UiPrompts.ShowError("Okely Office - Paste Table", failure.Message + "\n" + restoration +
+                    (backup == null ? "" : "\nRecovery document retained: " + backup));
             }
         }
 
-        private static bool DocumentHasStyle(dynamic doc, string styleName, out string styleXml)
+        private static void SetTablePadding(dynamic table, float[] values)
         {
-            styleXml = null;
-            try
-            {
-                dynamic st = doc.Styles[styleName];
-                if (st != null)
-                {
-                    try { styleXml = Convert.ToString(st.XML); } catch { }
-                    return true;
-                }
-            }
-            catch { }
-            return false;
+            table.TopPadding = values[0]; table.BottomPadding = values[1];
+            table.LeftPadding = values[2]; table.RightPadding = values[3];
+        }
+
+        private static void VerifyTablePadding(dynamic table, float[] expected)
+        {
+            float[] actual = { Convert.ToSingle(table.TopPadding), Convert.ToSingle(table.BottomPadding), Convert.ToSingle(table.LeftPadding), Convert.ToSingle(table.RightPadding) };
+            if (actual.Where((value, index) => Math.Abs(value - expected[index]) > 0.05f).Any())
+                throw new InvalidOperationException("Table padding verification failed.");
         }
 
         public void InspectSelection()

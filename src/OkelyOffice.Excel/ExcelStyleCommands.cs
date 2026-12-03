@@ -22,6 +22,7 @@ namespace OkelyOffice.Excel
     internal sealed class ExcelStyleCommands
     {
         private const string QuickStyleBackupXmlNamespace = "urn:okely-office:excel:profile-quick-styles:v1";
+        private static readonly int[] StyleBorderSides = { -4131, -4160, -4107, -4152 }; // left, top, bottom, right
 
         private readonly ExcelController _ctrl;
         private readonly Dictionary<string, string> _workbookPrefixCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -29,6 +30,20 @@ namespace OkelyOffice.Excel
         public ExcelStyleCommands(ExcelController ctrl)
         {
             _ctrl = ctrl;
+        }
+
+        private void EnsureWorkbookActive(dynamic workbook)
+        {
+            string expected = Convert.ToString(workbook.Name);
+            workbook.Activate();
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            do
+            {
+                System.Windows.Forms.Application.DoEvents();
+                if (string.Equals(Convert.ToString(_ctrl.App.ActiveWorkbook.Name), expected, StringComparison.Ordinal)) return;
+                System.Threading.Thread.Sleep(10);
+            } while (timer.ElapsedMilliseconds < 2000);
+            throw new InvalidOperationException("The target workbook could not be activated. Recovery metadata was retained.");
         }
 
         public bool IsProfileQuickStylesActive()
@@ -269,8 +284,7 @@ namespace OkelyOffice.Excel
                     }
                 }
 
-                ResetBuiltInQuickStylesToFreshExcelDefaults(wb);
-                DeleteQuickStyleBackupXmlParts(wb, marker);
+                if (ResetBuiltInQuickStylesToFreshExcelDefaults(wb)) DeleteQuickStyleBackupXmlParts(wb, marker);
                 return;
             }
 
@@ -286,10 +300,29 @@ namespace OkelyOffice.Excel
                 return;
             }
 
-            // Capture backup metadata BEFORE modifying styles
+            // Persist and verify recovery metadata before the first style mutation.
+            if (FindQuickStyleBackupXmlPart(wb, marker) != null)
+            {
+                UiPrompts.ShowWarning("Okely Office - Profile Quick Styles", "A profile backup already exists. Reset the profile before applying it again; the original backup was retained.");
+                return;
+            }
             string preBackupStylesXml = CaptureBuiltInQuickStylesBackupXml(wb);
+            string backupPrefix = $"<OkelyProfileQuickStyles xmlns=\"{QuickStyleBackupXmlNamespace}\" marker=\"{SecurityEscape(marker)}\" profile=\"{SecurityEscape(_ctrl.Profile.Label)}\"";
+            dynamic recoveryPart;
+            try
+            {
+                recoveryPart = wb.CustomXMLParts.Add(backupPrefix + " state=\"pending\">" + preBackupStylesXml + "</OkelyProfileQuickStyles>");
+                if (recoveryPart == null || string.IsNullOrWhiteSpace(Convert.ToString(recoveryPart.XML)))
+                    throw new InvalidOperationException("Recovery XML could not be verified.");
+            }
+            catch (Exception ex)
+            {
+                UiPrompts.ShowError("Okely Office - Profile Quick Styles", "No styles were changed because recovery metadata could not be saved: " + ex.Message);
+                return;
+            }
 
             ReadWorkbookNormalFont(wb, out string baseFontName, out double baseFontSize);
+            var failures = new List<string>();
 
             foreach (BuiltInQuickStyleSpec spec in ModelStyleCatalog.BuiltInQuickStyles)
             {
@@ -329,7 +362,13 @@ namespace OkelyOffice.Excel
                     Color borderColor = ModelStyleCatalog.ResolveRoleColor(_ctrl.Profile, spec.BorderColorRole) ?? _ctrl.Profile.Palette.GetColor(SwatchKind.Primary);
                     ApplyFourBorders(style, spec.LeftBorder, spec.TopBorder, spec.BottomBorder, spec.RightBorder, ColorPalette.ToOleColor(borderColor));
                 }
-                catch { }
+                catch (Exception ex) { failures.Add(spec.Name + ": " + ex.Message); }
+            }
+
+            if (failures.Count > 0)
+            {
+                UiPrompts.ShowError("Okely Office - Profile Quick Styles", "Some styles could not be applied. Recovery XML was retained. " + string.Join("; ", failures));
+                return;
             }
 
             // Hash the profiled font, fill, and border properties and persist backup XML in workbook CustomXMLParts
@@ -340,19 +379,22 @@ namespace OkelyOffice.Excel
                 preBackupStylesXml +
                 "</OkelyProfileQuickStyles>";
 
-            DeleteQuickStyleBackupXmlParts(wb, marker);
             try
             {
-                wb.CustomXMLParts.Add(fullXml);
+                dynamic completedPart = wb.CustomXMLParts.Add(fullXml);
+                if (!string.Equals(ExtractXmlAttribute(Convert.ToString(completedPart.XML), "signature"), signature, StringComparison.Ordinal))
+                    throw new InvalidOperationException("Completed profile signature could not be verified.");
+                recoveryPart.Delete();
             }
-            catch { }
+            catch (Exception ex) { UiPrompts.ShowError("Okely Office - Profile Quick Styles", "Styles were applied, but recovery metadata needs review. The original backup was retained. " + ex.Message); }
         }
 
-        private void ResetBuiltInQuickStylesToFreshExcelDefaults(dynamic wb)
+        private bool ResetBuiltInQuickStylesToFreshExcelDefaults(dynamic wb)
         {
             dynamic tempWb = null;
             bool prevAlerts = true;
             bool prevUpdating = true;
+            string phase = "opening fresh defaults";
             try
             {
                 prevAlerts = Convert.ToBoolean(_ctrl.App.DisplayAlerts);
@@ -361,29 +403,48 @@ namespace OkelyOffice.Excel
                 _ctrl.App.ScreenUpdating = false;
 
                 tempWb = _ctrl.App.Workbooks.Add(-4167); // xlWBATWorksheet
-                wb.Activate();
+                // Excel creates its native Hyperlink style lazily, on first hyperlink use.
+                if (WorkbookHasStyle(wb, "Hyperlink") && !WorkbookHasStyle(tempWb, "Hyperlink"))
+                    tempWb.Worksheets[1].Hyperlinks.Add(tempWb.Worksheets[1].Range["A1"], "https://example.invalid");
 
+                // Materialise defaults before closing the temporary workbook. Do not
+                // interleave formatting dispatch objects belonging to two workbooks.
+                var defaults = new Dictionary<string, StyleAppearance>();
                 foreach (BuiltInQuickStyleSpec spec in ModelStyleCatalog.BuiltInQuickStyles)
                 {
                     if (!WorkbookHasStyle(wb, spec.Name) || !WorkbookHasStyle(tempWb, spec.Name)) continue;
-                    try
-                    {
-                        CopyCompleteStyleAppearance(tempWb.Styles[spec.Name], wb.Styles[spec.Name]);
-                    }
-                    catch { }
+                    phase = "reading fresh style " + spec.Name;
+                    defaults.Add(spec.Name, ReadStyleAppearance(tempWb.Styles[spec.Name]));
                 }
+                phase = "closing fresh defaults";
+                tempWb.Close(false);
+                ComHelper.SafeRelease((object)tempWb);
+                tempWb = null;
+                phase = "activating the target workbook";
+                EnsureWorkbookActive(wb);
+                foreach (var entry in defaults)
+                {
+                    phase = "resetting style " + entry.Key;
+                    WriteStyleAppearance(entry.Value, wb.Styles[entry.Key]);
+                    string expected = entry.Value.Describe();
+                    string actual = DescribeQuickStyleAppearance(wb.Styles[entry.Key]);
+                    if (expected != actual)
+                        throw new InvalidOperationException("Fresh-default verification failed for '" + entry.Key + "'. Recovery metadata was retained.");
+                }
+                return true;
             }
             catch (Exception ex)
             {
                 UiPrompts.ShowError("Okely Office - Reset Profile Quick Styles",
-                    "Could not reset built-in Quick Styles to fresh Excel defaults: " + ex.Message);
+                    "Could not reset built-in Quick Styles to fresh Excel defaults while " + phase + ". Recovery XML was retained: " + ex.Message);
+                return false;
             }
             finally
             {
                 if (tempWb != null)
                 {
                     try { tempWb.Close(false); } catch { }
-                    ComHelper.SafeRelease(tempWb);
+                    ComHelper.SafeRelease((object)tempWb);
                 }
                 try { wb.Activate(); } catch { }
                 try { _ctrl.App.DisplayAlerts = prevAlerts; } catch { }
@@ -391,37 +452,50 @@ namespace OkelyOffice.Excel
             }
         }
 
-        private static void CopyCompleteStyleAppearance(dynamic sourceStyle, dynamic destStyle)
+        private sealed class StyleAppearance
         {
-            destStyle.Font.Name = Convert.ToString(sourceStyle.Font.Name);
-            destStyle.Font.Size = Convert.ToDouble(sourceStyle.Font.Size);
-            destStyle.Font.Bold = Convert.ToBoolean(sourceStyle.Font.Bold);
-            destStyle.Font.Italic = Convert.ToBoolean(sourceStyle.Font.Italic);
-            destStyle.Font.Underline = Convert.ToInt32(sourceStyle.Font.Underline);
-            destStyle.Font.Color = Convert.ToInt32(sourceStyle.Font.Color);
-            try { destStyle.Font.TintAndShade = Convert.ToDouble(sourceStyle.Font.TintAndShade); } catch { }
-
-            int pat = Convert.ToInt32(sourceStyle.Interior.Pattern);
-            destStyle.Interior.Pattern = pat;
-            if (pat != -4142)
+            public string FontName;
+            public double FontSize, FontTint, FillTint;
+            public bool Bold, Italic;
+            public int Underline, FontColor, Pattern, FillColor;
+            public readonly List<int[]> Borders = new List<int[]>();
+            public string Describe()
             {
-                destStyle.Interior.Color = Convert.ToInt32(sourceStyle.Interior.Color);
-                try { destStyle.Interior.TintAndShade = Convert.ToDouble(sourceStyle.Interior.TintAndShade); } catch { }
+                return string.Join("|", new[] { FontName, FontSize.ToString("F2", CultureInfo.InvariantCulture), Bold.ToString(), Italic.ToString(),
+                    Underline.ToString(CultureInfo.InvariantCulture), FontColor.ToString(CultureInfo.InvariantCulture),
+                    Pattern.ToString(CultureInfo.InvariantCulture), FillColor.ToString(CultureInfo.InvariantCulture),
+                    string.Join(",", Borders.Select(b => string.Join(":", b))) });
             }
+        }
 
-            foreach (int edgeId in new[] { 7, 8, 9, 10 })
+        private static StyleAppearance ReadStyleAppearance(dynamic style)
+        {
+            var result = new StyleAppearance {
+                FontName = Convert.ToString(style.Font.Name), FontSize = Convert.ToDouble(style.Font.Size),
+                Bold = Convert.ToBoolean(style.Font.Bold), Italic = Convert.ToBoolean(style.Font.Italic),
+                Underline = Convert.ToInt32(style.Font.Underline), FontColor = Convert.ToInt32(style.Font.Color),
+                FontTint = Convert.ToDouble(style.Font.TintAndShade), Pattern = Convert.ToInt32(style.Interior.Pattern), FillColor = -1
+            };
+            if (result.Pattern != -4142) { result.FillColor = Convert.ToInt32(style.Interior.Color); result.FillTint = Convert.ToDouble(style.Interior.TintAndShade); }
+            foreach (int edgeId in StyleBorderSides)
             {
-                try
-                {
-                    int ls = Convert.ToInt32(sourceStyle.Borders[edgeId].LineStyle);
-                    destStyle.Borders[edgeId].LineStyle = ls;
-                    if (ls != -4142)
-                    {
-                        destStyle.Borders[edgeId].Weight = Convert.ToInt32(sourceStyle.Borders[edgeId].Weight);
-                        destStyle.Borders[edgeId].Color = Convert.ToInt32(sourceStyle.Borders[edgeId].Color);
-                    }
-                }
-                catch { }
+                int line = Convert.ToInt32(style.Borders[edgeId].LineStyle);
+                result.Borders.Add(line == -4142 ? new int[] { edgeId, line } : new int[] { edgeId, line, Convert.ToInt32(style.Borders[edgeId].Weight), Convert.ToInt32(style.Borders[edgeId].Color) });
+            }
+            return result;
+        }
+
+        private static void WriteStyleAppearance(StyleAppearance source, dynamic target)
+        {
+            target.Font.Name = source.FontName; target.Font.Size = source.FontSize;
+            target.Font.Bold = source.Bold; target.Font.Italic = source.Italic;
+            target.Font.Underline = source.Underline; target.Font.Color = source.FontColor; target.Font.TintAndShade = source.FontTint;
+            target.Interior.Pattern = source.Pattern;
+            if (source.Pattern != -4142) { target.Interior.Color = source.FillColor; target.Interior.TintAndShade = source.FillTint; }
+            foreach (int[] border in source.Borders)
+            {
+                target.Borders[border[0]].LineStyle = border[1];
+                if (border.Length == 4) { target.Borders[border[0]].Weight = border[2]; target.Borders[border[0]].Color = border[3]; }
             }
         }
 
@@ -447,6 +521,7 @@ namespace OkelyOffice.Excel
                     sb.Append(" fontSize=\"").Append(Convert.ToDouble(s.Font.Size).ToString(CultureInfo.InvariantCulture)).Append("\"");
                     sb.Append(" bold=\"").Append(Convert.ToBoolean(s.Font.Bold)).Append("\"");
                     sb.Append(" italic=\"").Append(Convert.ToBoolean(s.Font.Italic)).Append("\"");
+                    sb.Append(" underline=\"").Append(Convert.ToInt32(s.Font.Underline)).Append("\"");
                     sb.Append(" fontColor=\"").Append(Convert.ToInt32(s.Font.Color)).Append("\"");
                     int pat = Convert.ToInt32(s.Interior.Pattern);
                     sb.Append(" fillPattern=\"").Append(pat).Append("\"");
@@ -457,7 +532,7 @@ namespace OkelyOffice.Excel
                     sb.Append(" borders=\"").Append(SecurityEscape(DescribeFourBorders(s))).Append("\"");
                     sb.Append(" />");
                 }
-                catch { }
+                catch (Exception ex) { throw new InvalidOperationException("Could not capture recovery data for '" + spec.Name + "'. No styles were changed.", ex); }
             }
             sb.Append("</Styles>");
             return sb.ToString();
@@ -471,19 +546,9 @@ namespace OkelyOffice.Excel
                 if (!WorkbookHasStyle(wb, spec.Name)) continue;
                 try
                 {
-                    dynamic s = wb.Styles[spec.Name];
-                    int pat = Convert.ToInt32(s.Interior.Pattern);
-                    int fillCol = pat != -4142 ? Convert.ToInt32(s.Interior.Color) : -1;
-                    sb.Append(spec.Name).Append('|')
-                      .Append(Convert.ToString(s.Font.Name)).Append('|')
-                      .Append(Convert.ToDouble(s.Font.Size).ToString("F2", CultureInfo.InvariantCulture)).Append('|')
-                      .Append(Convert.ToBoolean(s.Font.Bold)).Append('|')
-                      .Append(Convert.ToBoolean(s.Font.Italic)).Append('|')
-                      .Append(Convert.ToInt32(s.Font.Color)).Append('|')
-                      .Append(pat).Append('|').Append(fillCol).Append('|')
-                      .Append(DescribeFourBorders(s)).Append('\n');
+                    sb.Append(spec.Name).Append('|').Append(DescribeQuickStyleAppearance(wb.Styles[spec.Name])).Append('\n');
                 }
-                catch { }
+                catch (Exception ex) { throw new InvalidOperationException("Could not verify the appearance of '" + spec.Name + "'. Recovery metadata was retained.", ex); }
             }
             using (var sha = SHA256.Create())
             {
@@ -492,10 +557,15 @@ namespace OkelyOffice.Excel
             }
         }
 
+        private static string DescribeQuickStyleAppearance(dynamic style)
+        {
+            return ReadStyleAppearance(style).Describe();
+        }
+
         private static string DescribeFourBorders(dynamic style)
         {
             var parts = new List<string>(4);
-            foreach (int edgeId in new[] { 7, 8, 9, 10 })
+            foreach (int edgeId in StyleBorderSides)
             {
                 try
                 {
@@ -511,7 +581,7 @@ namespace OkelyOffice.Excel
                         parts.Add($"{edgeId}:{ls}:{wt}:{col}");
                     }
                 }
-                catch { parts.Add($"{edgeId}:err"); }
+                catch (Exception ex) { throw new InvalidOperationException("Could not read a style border.", ex); }
             }
             return string.Join(",", parts);
         }
@@ -648,10 +718,22 @@ namespace OkelyOffice.Excel
                 _ctrl.App.ScreenUpdating = false;
 
                 tempWb = _ctrl.App.Workbooks.Add(-4167); // xlWBATWorksheet
-                dynamic freshNormal = tempWb.Styles["Normal"];
-                wb.Activate();
+                StyleAppearance freshNormal = ReadStyleAppearance(tempWb.Styles["Normal"]);
+                tempWb.Close(false);
+                ComHelper.SafeRelease((object)tempWb);
+                tempWb = null;
+                EnsureWorkbookActive(wb);
                 dynamic localDefault = GetOrAddStyle(wb, "Okely Excel Default");
-                CopyAppearanceOnly(freshNormal, localDefault);
+                localDefault.IncludeNumber = false;
+                localDefault.IncludeAlignment = false;
+                localDefault.IncludeProtection = false;
+                localDefault.IncludeFont = true;
+                localDefault.IncludePatterns = true;
+                localDefault.IncludeBorder = true;
+                WriteStyleAppearance(freshNormal, localDefault);
+                localDefault.Font.Strikethrough = false;
+                localDefault.Font.Subscript = false;
+                localDefault.Font.Superscript = false;
                 AssignStyleIncludingHiddenRows(rng, localDefault.Name);
             }
             catch (Exception ex)
@@ -664,7 +746,7 @@ namespace OkelyOffice.Excel
                 if (tempWb != null)
                 {
                     try { tempWb.Close(false); } catch { }
-                    ComHelper.SafeRelease(tempWb);
+                    ComHelper.SafeRelease((object)tempWb);
                 }
                 try { wb.Activate(); } catch { }
                 try { _ctrl.App.DisplayAlerts = prevAlerts; } catch { }
@@ -772,10 +854,12 @@ namespace OkelyOffice.Excel
             BorderEdgeStyle right,
             int borderColor)
         {
-            const int xlEdgeLeft = 7;
-            const int xlEdgeTop = 8;
-            const int xlEdgeBottom = 9;
-            const int xlEdgeRight = 10;
+            // Style.Borders uses the four side constants on supported desktop Excel
+            // builds. Range.Borders uses xlEdge* (7..10); verify the resulting cells.
+            const int xlEdgeLeft = -4131;
+            const int xlEdgeTop = -4160;
+            const int xlEdgeBottom = -4107;
+            const int xlEdgeRight = -4152;
 
             ApplySingleBorderEdge(style.Borders[xlEdgeLeft], left, borderColor);
             ApplySingleBorderEdge(style.Borders[xlEdgeTop], top, borderColor);

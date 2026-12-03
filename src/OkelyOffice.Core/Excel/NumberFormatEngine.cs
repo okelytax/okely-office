@@ -1107,9 +1107,11 @@ namespace OkelyOffice.Core.Excel
                 ? new List<string> { "#,##0.00_)", "(#,##0.00)", "\"-\"_)", "@_)" }
                 : SplitSections(format);
 
-            string posCore = StripDrCrAndArrows(sections[0]);
+            string posPrefix = LeadingColorToken.Match(sections[0]).Value;
+            string negPrefix = sections.Count >= 2 ? LeadingColorToken.Match(sections[1]).Value : posPrefix;
+            string posCore = StripDrCrAndArrows(sections[0].Substring(posPrefix.Length));
             if (!posCore.EndsWith("_)", StringComparison.Ordinal)) posCore += "_)";
-            string negInner = sections.Count >= 2 ? StripNegativeMarkers(StripDrCrAndArrows(sections[1])) : posCore.Substring(0, posCore.Length - 2);
+            string negInner = sections.Count >= 2 ? StripNegativeMarkers(StripDrCrAndArrows(sections[1].Substring(negPrefix.Length))) : posCore.Substring(0, posCore.Length - 2);
             string zeroSec = sections.Count >= 3 ? sections[2] : "\"-\"_)";
             string textSec = sections.Count >= 4 ? sections[3] : "@_)";
 
@@ -1140,7 +1142,7 @@ namespace OkelyOffice.Core.Excel
                     break;
             }
 
-            string result = JoinSections(new[] { newPos, newNeg, zeroSec, textSec });
+            string result = JoinSections(new[] { posPrefix + newPos, negPrefix + newNeg, zeroSec, textSec });
             return new FormatTransformResult
             {
                 Changed = !string.Equals(result, format, StringComparison.Ordinal),
@@ -1185,9 +1187,11 @@ namespace OkelyOffice.Core.Excel
                 ? new List<string> { "#,##0.00_)", "(#,##0.00)", "\"-\"_)", "@_)" }
                 : SplitSections(format);
 
-            string posCore = StripDrCrAndArrows(sections[0]);
+            string posPrefix = LeadingColorToken.Match(sections[0]).Value;
+            string negPrefix = sections.Count >= 2 ? LeadingColorToken.Match(sections[1]).Value : posPrefix;
+            string posCore = StripDrCrAndArrows(sections[0].Substring(posPrefix.Length));
             if (!posCore.EndsWith("_)", StringComparison.Ordinal)) posCore += "_)";
-            string negInner = sections.Count >= 2 ? StripNegativeMarkers(StripDrCrAndArrows(sections[1])) : posCore.Substring(0, posCore.Length - 2);
+            string negInner = sections.Count >= 2 ? StripNegativeMarkers(StripDrCrAndArrows(sections[1].Substring(negPrefix.Length))) : posCore.Substring(0, posCore.Length - 2);
             string zeroSec = sections.Count >= 3 ? sections[2] : "\"-\"_)";
             string textSec = sections.Count >= 4 ? sections[3] : "@_)";
 
@@ -1218,7 +1222,7 @@ namespace OkelyOffice.Core.Excel
                     break;
             }
 
-            string result = JoinSections(new[] { newPos, newNeg, zeroSec, textSec });
+            string result = JoinSections(new[] { posPrefix + newPos, negPrefix + newNeg, zeroSec, textSec });
             return new FormatTransformResult
             {
                 Changed = !string.Equals(result, format, StringComparison.Ordinal),
@@ -1245,11 +1249,7 @@ namespace OkelyOffice.Core.Excel
             }
             int dp = DetectDecimalPlaces(format) ?? 2;
             string core = dp == 0 ? "#,##0" : "#,##0." + new string('0', dp);
-            return new FormatTransformResult
-            {
-                Changed = true,
-                OutputFormat = $"{core}\" bps\"_);({core}\" bps\");\"-\"_);@_)"
-            };
+            return BuildBasisPointFormat(format, core + "\" bps\"");
         }
 
         public static FormatTransformResult RemoveBasisPointsDisplaySuffix(string format)
@@ -1260,11 +1260,23 @@ namespace OkelyOffice.Core.Excel
             }
             int dp = DetectDecimalPlaces(format) ?? 2;
             string core = dp == 0 ? "0%" : "0." + new string('0', dp) + "%";
-            return new FormatTransformResult
-            {
-                Changed = true,
-                OutputFormat = $"{core}_);({core});\"-\"_);@_)"
-            };
+            return BuildBasisPointFormat(format, core);
+        }
+
+        private static FormatTransformResult BuildBasisPointFormat(string format, string numericCore)
+        {
+            bool general = string.IsNullOrWhiteSpace(format) || string.Equals(format.Trim(), "General", StringComparison.OrdinalIgnoreCase);
+            var sections = SplitSections(general ? DefaultFinanceFormat : format);
+            string positiveColor = LeadingColorToken.Match(sections[0]).Value;
+            string negativeColor = sections.Count >= 2 ? LeadingColorToken.Match(sections[1]).Value : positiveColor;
+            NegativeStyle style = general ? NegativeStyle.Parentheses : DetectNegativeStyle(format);
+            string result = JoinSections(new[] {
+                positiveColor + numericCore + "_)",
+                negativeColor + BuildNegativeSectionFromPositive(numericCore, style),
+                sections.Count >= 3 ? sections[2] : "\"-\"_)",
+                sections.Count >= 4 ? sections[3] : "@_)"
+            });
+            return new FormatTransformResult { Changed = result != format, OutputFormat = result };
         }
 
         private static readonly Regex WrappedMulBpsRegex = new Regex(

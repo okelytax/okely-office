@@ -33,6 +33,8 @@ namespace OkelyOffice.IntegrationTests
                 app.WindowState = 2; // ppWindowMinimized = 2 so it stays non-intrusive
 
                 dynamic addInObj = null;
+                if (ctx.DirectOffice) addInObj = ctx.CreateDirectAddIn("PowerPoint", (object)app);
+                else
                 foreach (dynamic ca in app.COMAddIns)
                 {
                     if (string.Equals(Convert.ToString(ca.ProgId), "OkelyOffice.PowerPointAddIn", StringComparison.OrdinalIgnoreCase))
