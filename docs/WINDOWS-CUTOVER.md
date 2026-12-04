@@ -16,11 +16,19 @@ Save a new draft with **Ctrl+S** and confirm it is in Drafts before using format
 
 Use a normal, 64-bit PowerShell session as the Office user. Do not elevate. The suite remains .NET Framework 4.8, AnyCPU, per-user HKCU COM add-ins for Excel, Word, PowerPoint, and Classic Outlook. New Outlook is unsupported. No XLAM, DOTM, PPAM, PIA, VSTO, macro-policy change, or VBProject trust setting is required for the new suite.
 
+## Installed Excel UI update: 4 December 2026
+
+The approved build `3d3090cfba6cabddfa431ba2dab19bf75ecf4551` was installed after all four Office hosts were closed. The previous build and scoped registrations were backed up, all 11 installed files matched the candidate, and all four `LoadBehavior=3` entries and both COM CodeBase registry views were verified. The external profile, four customised prompts, and existing Excel ribbon customisation file retained their hashes.
+
+Installed Excel startup, the full-width and 1280-pixel compact Home controls, and native gallery ordering passed disposable-workbook checks. The 26 `__` financial styles appeared before the 25 `_` model styles. In this setup, Okely Office still preceded Power Pivot and Custom; saved ribbon order was preserved. No Office process was force-closed and no email was sent or queued. Word, PowerPoint, and Classic Outlook were not retested in this update. See the [detailed installed Excel results](TESTING.md#installed-excel-home-and-style-update-4-december-2026) for scope and limitations. Backups and rollback material remain local and private; recording these results does not reinstall the suite.
+
 ## External profiles and clean reinstalls
 
 Removing and reinstalling suite binaries and COM registrations preserves external user configuration. An existing valid profile can therefore populate organisation-specific colour labels and swatches immediately after a clean reinstall. The generic installer does not need to contain those values.
 
 Normal profile discovery checks an explicit `OKELY_OFFICE_PROFILE_PATH`, then `ProfilePath` in user settings, then local `profile.json` or `OfficeProfile.ini` in the active data directory, and finally the roaming `%APPDATA%\Okely\OfficeFormaters\OfficeProfile.ini`. Roaming discovery is skipped for an isolated custom data directory. A valid roaming `Schema=1` profile can supply the palette without using the new JSON importer. Custom prompts remain in the external user prompt directory. Keep private profile values and prompts out of repository examples, binaries, test fixtures, and packaged prompt defaults.
+
+In an imported JSON profile, `label` supplies the ribbon group title, `swatchLabels` supplies the colour-button names, and `palette` supplies the colours. Organisation-specific wording can therefore appear in the ribbon while the installed binaries and packaged defaults remain neutral. Confirm the active external profile before treating such wording as embedded branding; never copy private values into a repository example or verification record.
 
 ## 1. Pull, build, and validate first
 

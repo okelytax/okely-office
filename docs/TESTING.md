@@ -19,7 +19,7 @@ Coverage includes attempted-name replacement rollback, forecast timelines and op
 
 The safe Excel ribbon regression checks direct compact Home access to the marked controls, matching full-tab callbacks and scope gates, unique IDs, the native Cell Styles gallery, and default appended tab positioning. Native Excel tests additionally read the actual style collection to verify all 26 `__` financial formats precede all 25 `_` model styles, apply legacy `A_` role shortcuts with and without a saved prefix, and verify new-family loading preserves old `A_`/`Z_` applied cells, number formats, and formulas. Ribbon XML checks do not replace visual review at different window widths or with user-customised tab orders.
 
-Verified on 4 December 2026 (Australia/Perth): Release build passed; 38 unit tests, 101 combined safe-adapter/native Excel checks, and four validator regressions passed. The new Excel tests used disposable workbooks through an unregistered adapter. No new startup registration or installed ribbon layout was tested, and the installed build, external profile, and customised prompts were left unchanged.
+Pre-install verification on 4 December 2026 (Australia/Perth): Release build passed; 38 unit tests, 101 combined safe-adapter/native Excel checks, and four validator regressions passed. These tests used disposable workbooks through an unregistered adapter and left the installed build, external profile, and customised prompts unchanged. Native startup and installed ribbon layout were subsequently checked in the [installed Excel verification](#installed-excel-home-and-style-update-4-december-2026) below.
 
 ## Disposable documents through unregistered adapters
 
@@ -79,3 +79,24 @@ The previously reproduced save-first formatting failure is resolved in this cont
 No email was sent or queued by the tests, no existing user message was edited, and no Office process was force-closed. Only disposable test-host instances and the test's own draft were closed normally; the user's Outlook session was left open. Outlook Event ID 45 recorded the new per-user add-in with Load Behavior 3 and a boot time of 218 ms. No matching enforced Code Integrity or AppLocker block was found in the available cutover logs; the full effective Intune policy and future policy compatibility were not established.
 
 These were startup and basic smoke checks. They do not establish 32-bit compatibility, managed Word style-transfer acceptance, live inline export or Approval fidelity, shared-store behaviour, or transport-specific submitted-message handling. See the [cutover runbook](WINDOWS-CUTOVER.md) for the remaining acceptance checks and rollback procedure.
+
+## Installed Excel Home and style update: 4 December 2026
+
+Build `3d3090cfba6cabddfa431ba2dab19bf75ecf4551` was installed per user on the tested x64 desktop Office installation on 4 December 2026 (Australia/Perth). All four Office hosts were closed before installation. The previous build was backed up with 26 scoped registry exports outside the repository, and the candidate passed installer validation and the clean-room audit with zero findings. All 11 installed files, including the installer, matched the candidate. All four add-ins retained `LoadBehavior=3` and the expected COM CodeBase in both registry views.
+
+Excel then loaded the installed add-in on startup. The following checks used actual rendered ribbon controls and a disposable local workbook, rather than an unregistered adapter:
+
+| Check | Verified result |
+|---|---|
+| Home layout | The updated Okely Formats and Okely Tools controls were visible at full width. At a 1280-pixel window width, both groups collapsed into menus; their controls remained visible and accessible in the expanded popups. |
+| Formats | Actual clicks exercised Thousands, Millions, Unscaled, Decimals, Currency, Negatives, and Date. Zeros opened with 0, Dash, Nil, and Blank choices. |
+| Native Cell Styles gallery | Finance loaded 26 `__` number-only styles, and Load Model Styles loaded 25 `_` model styles. Visual inspection of the native gallery and Excel's style collection confirmed all 26 financial styles precede all 25 model styles within the suite. |
+| Conditional formats | Flags and Colour Scale created native rules. Clear All displayed its confirmation and removed the selected rules after acceptance. |
+| Names and Tax Review | Add Names opened the 29-name picker and was cancelled without installing its selection. Tax Review created the 63-row search-term table at B4. |
+| Workbook tools | Gridlines toggled the worksheet display. Prepare and Save saved the disposable workbook and selected A1, while preserving its formula and calculated value. |
+| Tab position | Okely Office appeared before Power Pivot and Custom in this setup. Existing ribbon customisation was preserved; the tab was not forcibly moved to the far right. |
+| External configuration | The imported JSON profile, four customised prompts, and existing Excel ribbon customisation file retained their pre-install hashes. The optional settings file remained absent. |
+
+Early UI Automation invocation and dialog-focus attempts were inconclusive. The interactions were repeated using visible mouse clicks, and subsequent settled-state checks confirmed the results above. Screenshots, the disposable workbook, detailed logs, private profile values, and the verified rollback script remain outside the repository.
+
+Only the disposable Excel workbook and its owned test session were closed normally. No Office process was force-closed, no existing user workbook was edited, and no email was sent or queued. Word, PowerPoint, and Classic Outlook startup/functionality were not retested for this update; their earlier verification remains a separate record. These Excel checks do not establish 32-bit Office or full enterprise-policy compatibility. This documentation update does not replace the installed build or modify the external profile and prompts.
