@@ -14,7 +14,7 @@ namespace OkelyOffice.Setup
         public SetupForm()
         {
             Text = "Okely Office Setup";
-            Size = new Size(640, 480);
+            Size = new Size(640, 540);
             StartPosition = FormStartPosition.CenterScreen;
             MinimizeBox = true;
             MaximizeBox = false;
@@ -25,14 +25,23 @@ namespace OkelyOffice.Setup
                 Text = "Okely Office — Per-User Desktop Office Installer",
                 Font = new Font("Segoe UI", 12f, FontStyle.Bold),
                 Left = 16,
-                Top = 14,
+                Top = 12,
                 Width = 590,
-                Height = 28
+                Height = 26
             };
 
-            var lblDir = new Label { Text = "Install folder (per-user):", Left = 16, Top = 52, Width = 150 };
-            _txtInstallDir = new TextBox { Left = 170, Top = 49, Width = 350, Text = InstallerEngine.DefaultInstallDir };
-            var btnBrowse = new Button { Text = "Browse...", Left = 528, Top = 47, Width = 80 };
+            var lblGuide = new Label
+            {
+                Text = "Close Excel, Word, PowerPoint, and Classic Outlook first, then click Install. No administrator rights required.",
+                Left = 16,
+                Top = 38,
+                Width = 592,
+                Height = 20
+            };
+
+            var lblDir = new Label { Text = "Install folder (per-user):", Left = 16, Top = 68, Width = 150 };
+            _txtInstallDir = new TextBox { Left = 170, Top = 65, Width = 350, Text = InstallerEngine.DefaultInstallDir };
+            var btnBrowse = new Button { Text = "Browse...", Left = 528, Top = 63, Width = 80 };
             btnBrowse.Click += (s, e) =>
             {
                 using (var fbd = new FolderBrowserDialog { SelectedPath = _txtInstallDir.Text })
@@ -41,17 +50,20 @@ namespace OkelyOffice.Setup
                 }
             };
 
-            var lblHosts = new Label { Text = "Desktop Office hosts:", Left = 16, Top = 86, Width = 150 };
-            _chkHosts = new CheckedListBox { Left = 170, Top = 84, Width = 438, Height = 82, CheckOnClick = true };
+            var lblHosts = new Label { Text = "Desktop Office hosts:", Left = 16, Top = 102, Width = 150 };
+            _chkHosts = new CheckedListBox { Left = 170, Top = 100, Width = 438, Height = 82, CheckOnClick = true };
             _chkHosts.Items.Add("Excel", true);
             _chkHosts.Items.Add("Word", true);
             _chkHosts.Items.Add("PowerPoint", true);
             _chkHosts.Items.Add("Outlook", true);
 
-            var btnValidate = new Button { Text = "Validate Only", Left = 16, Top = 180, Width = 130, Height = 32 };
-            var btnInstall = new Button { Text = "Install", Left = 158, Top = 180, Width = 130, Height = 32 };
-            var btnUninstall = new Button { Text = "Uninstall", Left = 300, Top = 180, Width = 130, Height = 32 };
-            var btnStatus = new Button { Text = "Status", Left = 442, Top = 180, Width = 166, Height = 32 };
+            var btnValidate = new Button { Text = "Validate Only", Left = 16, Top = 194, Width = 130, Height = 32 };
+            var btnInstall = new Button { Text = "Install", Left = 158, Top = 194, Width = 130, Height = 32 };
+            var btnUninstall = new Button { Text = "Uninstall", Left = 300, Top = 194, Width = 130, Height = 32 };
+            var btnStatus = new Button { Text = "Status", Left = 442, Top = 194, Width = 166, Height = 32 };
+
+            var btnImportProfile = new Button { Text = "Import Brand Profile (.json)...", Left = 16, Top = 234, Width = 272, Height = 30 };
+            var btnResetProfile = new Button { Text = "Reset Brand Profile to Neutral", Left = 300, Top = 234, Width = 308, Height = 30 };
 
             _txtLog = new TextBox
             {
@@ -61,20 +73,36 @@ namespace OkelyOffice.Setup
                 WordWrap = false,
                 Font = new Font("Consolas", 9f),
                 Left = 16,
-                Top = 224,
+                Top = 276,
                 Width = 592,
-                Height = 200
+                Height = 208
             };
 
             btnValidate.Click += (s, e) => RunAndDisplay(() => InstallerEngine.ValidateOnly(_txtInstallDir.Text));
             btnInstall.Click += (s, e) => RunAndDisplay(() => InstallerEngine.Install(_txtInstallDir.Text, GetSelectedHosts()));
             btnUninstall.Click += (s, e) => RunAndDisplay(() => InstallerEngine.Uninstall(_txtInstallDir.Text));
             btnStatus.Click += (s, e) => RunAndDisplay(() => InstallerEngine.GetStatus(_txtInstallDir.Text));
+            btnImportProfile.Click += (s, e) =>
+            {
+                using (var ofd = new OpenFileDialog
+                {
+                    Title = "Select an Okely Office Brand Profile (profile.json or OfficeProfile.ini)",
+                    Filter = "Okely Brand Profile (*.json;*.ini)|*.json;*.ini|JSON files (*.json)|*.json|INI files (*.ini)|*.ini|All files (*.*)|*.*"
+                })
+                {
+                    if (ofd.ShowDialog() == DialogResult.OK)
+                    {
+                        RunAndDisplay(() => InstallerEngine.ImportProfile(ofd.FileName));
+                    }
+                }
+            };
+            btnResetProfile.Click += (s, e) => RunAndDisplay(() => InstallerEngine.RemoveImportedProfile());
 
             Controls.AddRange(new Control[]
             {
-                lblTitle, lblDir, _txtInstallDir, btnBrowse, lblHosts, _chkHosts,
-                btnValidate, btnInstall, btnUninstall, btnStatus, _txtLog
+                lblTitle, lblGuide, lblDir, _txtInstallDir, btnBrowse, lblHosts, _chkHosts,
+                btnValidate, btnInstall, btnUninstall, btnStatus,
+                btnImportProfile, btnResetProfile, _txtLog
             });
         }
 

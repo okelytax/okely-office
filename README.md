@@ -1,101 +1,119 @@
 # Okely Office
 
-Okely Office is a clean-room Windows desktop productivity and formatting suite for **Microsoft Excel**, **Microsoft Word**, **Microsoft PowerPoint**, and **Classic Microsoft Outlook**.
+**Okely Office** is a free, open-source Windows formatting and productivity add-in suite for **Microsoft Excel**, **Microsoft Word**, **Microsoft PowerPoint**, and **Classic Microsoft Outlook**.
 
-## Supported Office Versions
+It runs **100% locally on your Windows PC**, needs **no administrator rights**, makes **no internet or telemetry calls**, and adds one clean **Okely Office** tab to each desktop Office app.
 
-- **Operating System:** Windows 10 (1903 or later) and Windows 11 (x64 or x86)
-- **Runtime:** `.NET Framework 4.8` (pre-installed on supported Windows 10/11 — no additional runtime or VSTO installation required)
-- **Desktop Office Hosts (64-bit and 32-bit):**
-  - Microsoft 365 Apps for desktop (Windows)
-  - Office 2024 / Office 2021 / Office 2019 desktop (Windows)
-  - **Classic Outlook** (`OUTLOOK.EXE`) for Windows *(New Outlook web shell does not support COM Add-ins or `WordEditor`)*
-  - *Excel Lambda Library (`Add Names` / `Tax Review`)* requires Microsoft 365 Excel supporting `LAMBDA`, `LET`, `MAP`, `BYROW`, `BYCOL`, `XLOOKUP`, `XMATCH`, `TEXTSPLIT`, and `REGEXTEST`.
+---
 
-## Architecture Overview
+## What It Does
 
-Okely Office uses a single, maintainable architecture across all four hosts: **per-user `.NET Framework 4.8` AnyCPU COM Add-ins (`IDTExtensibility2` + `IRibbonExtensibility`)** backed by a pure, Office-independent domain library (`OkelyOffice.Core`).
+- **Excel** — One-click accounting/finance number formats (scaled `k`/`m`/`b`, currency, parentheses, DR/CR, movement arrows, basis points), 25 financial-model cell styles (`A_*`), 26 number-only finance styles (`Z_*`), reversible Profile Quick Styles, native conditional formats, a 29-entry `LAMBDA` formula library, and an editable 63-row Australian Tax Review helper table.
+- **Word** — Clean bullet spacing (`0/0.1 cm` reset, fine margin/gap nudges, profile preset), table and text-box cell margins, table cleanup (preserving lists), field-safe currency amount conversion (e.g. `$1,250,000` → `$1.3m`), alignment controls, and cross-document table style copy/paste.
+- **PowerPoint** — Shape and table cell margins, bullet ruler positioning, alignment cycling, table cleanup, and shape/table formatting copy/paste across selected shapes, tables, or slides.
+- **Classic Outlook** — Draft formatting (`Paste & Format` and `Format Selection` with executive table styling and single-step Undo), safe **Approval** draft preparation (always creates a separate unsent draft with a `donotsend` Bcc guard), detached `.msg` **Prompt Exports** with untrusted-source boundaries and attachment verification, **Save Email** with ISO timestamps, and UTC/local **Copy Details**.
 
-- **No macro-enabled templates (`.dotm`, `.xlam`, `.ppam`):** Word runs as a native application-level COM add-in (`OkelyOffice.WordAddIn`), avoiding Trust Center macro prompts and `Normal.dotm` changes.
-- **No PIA or VSTO dependencies:** COM interop interfaces are self-contained (`OkelyOffice.ComInterop`) and host calls use version-agnostic automation, so builds do not require Office PIAs. Verify native loading and endpoint policy on the target Office version and bitness.
-- **Per-user installation (`HKCU` only):** Requires no administrator rights and never alters existing Office installations, other add-ins, user mail profiles, or security policies.
+---
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for full architectural rationale, Classic Outlook API verification, and component boundaries, and [docs/CONTROL-COVERAGE.md](docs/CONTROL-COVERAGE.md) for the complete control-by-control coverage record.
+## Easy Install (No Technical Knowledge Required)
 
-## Quick Start
+You do **not** need Git, Visual Studio, PowerShell, or administrator rights to install Okely Office.
 
-### Build from Source
+### 1. Download the Installer
+Go to the **[Releases](../../releases)** page on GitHub and download **`OkelyOfficeSetup.exe`** from the latest release.
 
-Prerequisites: Windows, .NET Framework 4.8, and Visual Studio Build Tools/MSBuild or a .NET SDK (`-DotNetPath` selects a local SDK).
+> **Using a work laptop?** Because `OkelyOfficeSetup.exe` is an unsigned open-source installer, Windows SmartScreen or your IT endpoint policy may warn or block it. If SmartScreen shows *"Windows protected your PC"*, click **More info → Run anyway** (or ask your IT team to review the source code and `SHA256SUMS.txt` first; never bypass corporate security policies).
+
+### 2. Close Microsoft Office
+Close all open windows of **Excel**, **Word**, **PowerPoint**, and **Classic Outlook**.
+
+### 3. Run the Installer
+1. Double-click **`OkelyOfficeSetup.exe`**.
+2. Leave the default install folder and host checkboxes as they are (or untick any Office app you do not want).
+3. Click **Install**.
+4. Wait for `[OK] Mutation journal committed cleanly.` in the log box, then close the installer.
+
+### 4. Reopen Office
+Open Excel, Word, PowerPoint, or Classic Outlook. You will see the new **Okely Office** tab on the Ribbon!
+
+---
+
+## Customise with Your Company's Colours & Writing Style (Optional — 3 Minutes)
+
+By default, Okely Office uses a clean **Neutral** colour palette and hides Brand Colour buttons so it stays completely generic.
+
+Want Okely Office to match your organisation's brand palette, fonts, bullet spacing, and writing style?
+
+1. Open our ready-to-use **[Work AI / LLM Brand Profile Prompt](docs/CREATE-BRAND-PROFILE-PROMPT.md)**.
+2. Copy the prompt into your **work AI assistant** (ChatGPT Enterprise, Copilot, Claude, or Gemini) and attach your brand guidelines, writing guide, or company website.
+3. Save the generated JSON as **`profile.json`**.
+4. Open **`OkelyOfficeSetup.exe`**, click **Import Brand Profile (.json)...**, pick your `profile.json`, and restart Office!
+
+You can also inspect [docs/profile.example.json](docs/profile.example.json) to edit a profile by hand (legacy roaming `OfficeProfile.ini` with `Schema=1` is also supported). Your profile stays strictly local on your computer (`%LOCALAPPDATA%\OkelyOffice\profile.json`) and is never uploaded to GitHub.
+
+---
+
+## How to Uninstall or Reset
+
+- **Remove your custom brand profile:** Open `OkelyOfficeSetup.exe` → click **Reset Brand Profile to Neutral** → restart Office.
+- **Uninstall Okely Office completely:** Close Office, then either open `OkelyOfficeSetup.exe` → click **Uninstall**, or go to **Windows Settings → Apps → Installed apps → Okely Office → Uninstall**.
+
+Uninstalling removes only Okely Office's own files and per-user (`HKCU`) registrations; your documents, emails, Office settings, and other add-ins are never touched.
+
+---
+
+## System Requirements
+
+- **Windows 10 (1903 or later)** or **Windows 11** (64-bit or 32-bit; `.NET Framework 4.8` is already built into Windows).
+- **Desktop Microsoft Office for Windows:** Microsoft 365 Apps, Office 2024, Office 2021, or Office 2019.
+- **Outlook features require Classic Outlook (`OUTLOOK.EXE`).** Microsoft's web-based *New Outlook* does not support desktop COM add-ins or `WordEditor`.
+- **Excel `LAMBDA` Library / Tax Review** requires Microsoft 365 Excel (`LAMBDA`, `LET`, `MAP`, `BYROW`, `BYCOL`, `XLOOKUP`, `XMATCH`, `TEXTSPLIT`, `REGEXTEST`).
+
+---
+
+## Privacy, License, AI Disclosure & Credits
+
+- **License:** Released under the **[MIT License](LICENSE)**.
+- **AI / Open-Source Transparency:** See **[ACKNOWLEDGMENTS.md](ACKNOWLEDGMENTS.md)** for full disclosure of LLM/AI assistance during development, confirmation of **zero third-party runtime dependencies**, credited Microsoft/ECMA/W3C specifications, and our clean-room IP boundary.
+- **Local-only & Safe by Design:** Zero network calls, zero telemetry, zero automatic email sending (`donotsend` Bcc guard on Approval drafts, fail-closed Outbox/submitted-message protection), and zero macro-enabled templates (`.xlam`/`.dotm`/`.ppam`).
+
+---
+
+## For Developers & IT Administrators
+
+Okely Office is built as four **per-user `.NET Framework 4.8` AnyCPU COM Add-ins (`IDTExtensibility2` + `IRibbonExtensibility`)** with **zero PIA**, **zero VSTO**, and **zero NuGet dependencies**, backed by a pure Office-independent core library (`OkelyOffice.Core`) and a single-file transactional installer (`OkelyOfficeSetup.exe`).
+
+### Build, Test, and Audit from Source
+
+Prerequisites: Windows, `.NET Framework 4.8`, and Visual Studio Build Tools / MSBuild (or a .NET SDK via `-DotNetPath`).
 
 ```powershell
+# 1. Build all 4 COM add-ins, tests, portable ZIP, manifest.json, and OkelyOfficeSetup.exe
 .\scripts\build.ps1
-```
 
-Build outputs are placed in `dist/`:
-- `dist\OkelyOfficeSetup.exe` — Single-file Windows installer (GUI + CLI + `--validate` validation-only mode)
-- `dist\OkelyOffice-1.0.0-portable.zip` — Portable binary bundle with `manifest.json`
-- `dist\manifest.json` — SHA-256 checksums and COM registration manifest
+# 2. Run unit tests + safe adapter/package regressions + validator regressions (no install or Office startup)
+.\scripts\test.ps1 -Integration
 
-### Validate (Read-Only) & Clean-Room Audit
-
-Run read-only package validation and audit source + binaries + archives for metadata, branding, secrets, or local paths:
-
-```powershell
+# 3. Run read-only installer validation and clean-room audit (source, binaries, ZIP, embedded installer payload)
+.\dist\OkelyOfficeSetup.exe --validate
 .\scripts\validate.ps1
 ```
 
-Or run the standalone installer directly in validation-only mode (makes zero filesystem or registry changes):
+### Installer CLI Options
 
 ```powershell
-.\dist\OkelyOfficeSetup.exe --validate
+.\dist\OkelyOfficeSetup.exe --validate                    # Read-only pre-flight (zero file/registry writes)
+.\dist\OkelyOfficeSetup.exe --install                     # Per-user HKCU install into %LOCALAPPDATA%\OkelyOffice\bin
+.\dist\OkelyOfficeSetup.exe --status                      # Show registered hosts and active Brand Profile
+.\dist\OkelyOfficeSetup.exe --import-profile profile.json # Validate & import a brand profile JSON/INI
+.\dist\OkelyOfficeSetup.exe --remove-profile              # Remove local profile.json
+.\dist\OkelyOfficeSetup.exe --uninstall                   # Clean removal of Okely Office files and HKCU keys only
 ```
 
-### Install & Uninstall
+### Technical Documentation
 
-Install per-user (defaults to `%LOCALAPPDATA%\OkelyOffice\bin` and registers `HKCU` keys for Excel, Word, PowerPoint, and Classic Outlook):
-
-```powershell
-.\scripts\install.ps1
-# Or launch the interactive GUI:
-.\dist\OkelyOfficeSetup.exe
-```
-
-Uninstall cleanly (removes only Okely Office binaries and `HKCU` keys; preserves all other add-ins and Office settings):
-
-```powershell
-.\scripts\uninstall.ps1
-```
-
-### Run Tests
-
-```powershell
-# Unit tests only (fast, no Office dependency)
-.\scripts\test.ps1
-
-# Unit tests + safe adapter/package regressions (no install or Office startup)
-.\scripts\test.ps1 -Integration
-
-# Disposable documents through unregistered adapters; close target hosts first
-.\scripts\test.ps1 -Integration -DirectOffice
-```
-
-See [docs/TESTING.md](docs/TESTING.md) for detailed test matrices and manual disposable-profile steps.
-
-## Optional External Profile Configuration (`profile.json` or `OfficeProfile.ini`)
-
-Okely Office ships with clean, neutral defaults and hides Brand Mode, Brand Colours, `Profile default` bullets, and `Profile Quick Styles` until a valid external profile is installed. To enable a custom palette, labels, preferred mail/table styling, bullet geometry preset, or Excel Quick Styles:
-
-- Copy [docs/profile.example.json](docs/profile.example.json) to `%LOCALAPPDATA%\OkelyOffice\profile.json`, **or**
-- Place an `OfficeProfile.ini` (`Schema=1`) file in `%APPDATA%\Okely\OfficeFormaters\OfficeProfile.ini` (or `%LOCALAPPDATA%\OkelyOffice\OfficeProfile.ini`), **or**
-- Set the `OKELY_OFFICE_PROFILE_PATH` environment variable.
-
-Invalid or missing profiles fall back safely to the built-in neutral defaults without impairing any core command.
-
-## Editable Outlook Prompt Templates
-
-Classic Outlook prompt exports (`Respond`, `Review draft`, `Change draft`) read editable plain-text templates (`Prompt_Email.txt`, `Prompt_Review_Draft.txt`, `Prompt_Change_Draft.txt`, `Prompt_Approval.txt`) installed alongside `OkelyOffice.Outlook.dll` (and overridable per-user in `%LOCALAPPDATA%\OkelyOffice\Prompts\`). Every exported `.msg` wraps the email source in an explicit `BEGIN/END UNTRUSTED EMAIL SOURCE` boundary while preserving embedded attachments and leaving the source email untouched.
-
-See [testing modes and limits](docs/TESTING.md) before desktop automation. Installation tests require a separate disposable Windows account/VM. Follow the [Windows cutover and rollback runbook](docs/WINDOWS-CUTOVER.md) to replace an existing suite safely. Keep the repository private; no public release is authorised.
-
-The external profile accepts `ApprovalBccPlaceholder`; empty or omitted values retain `donotsend`. Approval always remains unsent. Private prompts belong in the external user prompt directory.
+- [Architecture & COM Design](docs/ARCHITECTURE.md)
+- [Control-by-Control Feature Coverage](docs/CONTROL-COVERAGE.md)
+- [Testing Modes, Safe Regressions & Live Acceptance](docs/TESTING.md)
+- [Windows Cutover & Rollback Runbook](docs/WINDOWS-CUTOVER.md)
+- [Acknowledgments, AI Disclosure & Third-Party Notices](ACKNOWLEDGMENTS.md)

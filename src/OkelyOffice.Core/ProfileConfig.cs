@@ -404,26 +404,28 @@ namespace OkelyOffice.Core
             try
             {
                 var serializer = new JavaScriptSerializer();
-                var raw = serializer.Deserialize<Dictionary<string, object>>(json);
-                if (raw == null)
+                var parsedRaw = serializer.Deserialize<Dictionary<string, object>>(json);
+                if (parsedRaw == null)
                 {
                     fallback.ValidationErrors.Add("Profile JSON root must be an object.");
                     return fallback;
                 }
 
+                var raw = ToCaseInsensitive(parsedRaw);
+                string rawBcc = GetString(raw, "approvalBccPlaceholder");
                 var candidate = new ProfileConfig
                 {
-                    Label = GetString(raw, "label") ?? "Profile Colours",
-                    DefaultCurrencySymbol = GetString(raw, "defaultCurrencySymbol") ?? "$",
-                    PreferredFontFamily = GetString(raw, "preferredFontFamily"),
-                    PreferredBodyFontSizePt = GetNullableDouble(raw, "preferredBodyFontSizePt"),
+                    Label = GetNonEmptyString(raw, "label") ?? GetNonEmptyString(raw, "profileLabel") ?? "Profile Colours",
+                    DefaultCurrencySymbol = GetNonEmptyString(raw, "defaultCurrencySymbol") ?? "$",
+                    PreferredFontFamily = GetNonEmptyString(raw, "preferredFontFamily") ?? GetNonEmptyString(raw, "mailFont"),
+                    PreferredBodyFontSizePt = GetNullableDouble(raw, "preferredBodyFontSizePt") ?? GetNullableDouble(raw, "mailFontSize"),
                     Palette = ColorPalette.CreateNeutralDefault(),
                     SwatchLabels = CreateDefaultSwatchLabels(),
                     ExcelQuickStyles = new List<ProfileQuickStyleSpec>(),
-                    BulletFont = GetString(raw, "bulletFont"),
-                    ModelBackupMarker = GetString(raw, "modelBackupMarker") ?? DefaultModelBackupMarker,
-                    ApprovalBccPlaceholder = string.IsNullOrWhiteSpace(GetString(raw, "approvalBccPlaceholder"))
-                        ? PromptTemplates.DefaultBccGuardValue : GetString(raw, "approvalBccPlaceholder")
+                    BulletFont = GetNonEmptyString(raw, "bulletFont"),
+                    ModelBackupMarker = GetNonEmptyString(raw, "modelBackupMarker") ?? DefaultModelBackupMarker,
+                    ApprovalBccPlaceholder = string.IsNullOrWhiteSpace(rawBcc)
+                        ? PromptTemplates.DefaultBccGuardValue : rawBcc
                 };
 
                 var errors = new List<string>();
@@ -439,13 +441,16 @@ namespace OkelyOffice.Core
                     errors.Add("preferredBodyFontSizePt must be between 6 and 72.");
                 }
 
-                if (raw.TryGetValue("palette", out object palObj) && palObj is Dictionary<string, object> palDict)
+                if (TryGetChildObject(raw, "palette", out Dictionary<string, object> palDict))
                 {
                     ApplyPaletteField(palDict, "primary", v => candidate.Palette.Primary = v);
                     ApplyPaletteField(palDict, "accent", v => candidate.Palette.Accent = v);
                     ApplyPaletteField(palDict, "highlight", v => candidate.Palette.Highlight = v);
+                    ApplyPaletteField(palDict, "accentDark", v => candidate.Palette.DarkAccent = v);
                     ApplyPaletteField(palDict, "darkAccent", v => candidate.Palette.DarkAccent = v);
+                    ApplyPaletteField(palDict, "accentLight", v => candidate.Palette.LightAccent = v);
                     ApplyPaletteField(palDict, "lightAccent", v => candidate.Palette.LightAccent = v);
+                    ApplyPaletteField(palDict, "bright", v => candidate.Palette.BrightAccent = v);
                     ApplyPaletteField(palDict, "brightAccent", v => candidate.Palette.BrightAccent = v);
                     ApplyPaletteField(palDict, "positive", v => candidate.Palette.Positive = v);
                     ApplyPaletteField(palDict, "negative", v => candidate.Palette.Negative = v);
@@ -453,28 +458,51 @@ namespace OkelyOffice.Core
                     ApplyPaletteField(palDict, "paper", v => candidate.Palette.Paper = v);
                 }
 
-                if (raw.TryGetValue("swatchLabels", out object lblObj) && lblObj is Dictionary<string, object> lblDict)
+                if (TryGetChildObject(raw, "swatchLabels", out Dictionary<string, object> lblDict))
                 {
                     ApplyLabelField(lblDict, "primary", SwatchKind.Primary, candidate.SwatchLabels);
                     ApplyLabelField(lblDict, "accent", SwatchKind.Accent, candidate.SwatchLabels);
                     ApplyLabelField(lblDict, "highlight", SwatchKind.Highlight, candidate.SwatchLabels);
+                    ApplyLabelField(lblDict, "accentDark", SwatchKind.DarkAccent, candidate.SwatchLabels);
                     ApplyLabelField(lblDict, "darkAccent", SwatchKind.DarkAccent, candidate.SwatchLabels);
+                    ApplyLabelField(lblDict, "accentLight", SwatchKind.LightAccent, candidate.SwatchLabels);
                     ApplyLabelField(lblDict, "lightAccent", SwatchKind.LightAccent, candidate.SwatchLabels);
+                    ApplyLabelField(lblDict, "bright", SwatchKind.BrightAccent, candidate.SwatchLabels);
                     ApplyLabelField(lblDict, "brightAccent", SwatchKind.BrightAccent, candidate.SwatchLabels);
                     ApplyLabelField(lblDict, "positive", SwatchKind.Positive, candidate.SwatchLabels);
                     ApplyLabelField(lblDict, "negative", SwatchKind.Negative, candidate.SwatchLabels);
                     ApplyLabelField(lblDict, "ink", SwatchKind.Ink, candidate.SwatchLabels);
                 }
 
-                string thHex = GetString(raw, "tableHeaderHex");
+                // 13 optional Excel model style & link colours (nested modelColours/modelColors or flat top-level keys)
+                Dictionary<string, object> modelDict = null;
+                if (!TryGetChildObject(raw, "modelColours", out modelDict))
+                {
+                    TryGetChildObject(raw, "modelColors", out modelDict);
+                }
+                ApplyJsonOptionalHex(raw, modelDict, "modelMuted", "modelMutedHex", v => candidate.ModelMutedHex = v, errors);
+                ApplyJsonOptionalHex(raw, modelDict, "inputFill", "inputFillHex", v => candidate.InputFillHex = v, errors);
+                ApplyJsonOptionalHex(raw, modelDict, "positiveFill", "positiveFillHex", v => candidate.PositiveFillHex = v, errors);
+                ApplyJsonOptionalHex(raw, modelDict, "importFill", "importFillHex", v => candidate.ImportFillHex = v, errors);
+                ApplyJsonOptionalHex(raw, modelDict, "exportFill", "exportFillHex", v => candidate.ExportFillHex = v, errors);
+                ApplyJsonOptionalHex(raw, modelDict, "calcFill", "calcFillHex", v => candidate.CalcFillHex = v, errors);
+                ApplyJsonOptionalHex(raw, modelDict, "neutralFill", "neutralFillHex", v => candidate.NeutralFillHex = v, errors);
+                ApplyJsonOptionalHex(raw, modelDict, "negativeFill", "negativeFillHex", v => candidate.NegativeFillHex = v, errors);
+                ApplyJsonOptionalHex(raw, modelDict, "negativeInk", "negativeInkHex", v => candidate.NegativeInkHex = v, errors);
+                ApplyJsonOptionalHex(raw, modelDict, "modelNeutral", "modelNeutralHex", v => candidate.ModelNeutralHex = v, errors);
+                ApplyJsonOptionalHex(raw, modelDict, "modelLink", "modelLinkHex", v => candidate.ModelLinkHex = v, errors);
+                ApplyJsonOptionalHex(raw, modelDict, "modelInput", "modelInputHex", v => candidate.ModelInputHex = v, errors);
+                ApplyJsonOptionalHex(raw, modelDict, "referenceLink", "referenceLinkHex", v => candidate.ReferenceLinkHex = v, errors);
+
+                string thHex = GetNonEmptyString(raw, "tableHeaderHex") ?? GetNonEmptyString(raw, "tableHeader");
                 if (!string.IsNullOrEmpty(thHex)) candidate.TableHeaderHex = NormalizeHex(thHex);
-                string thtHex = GetString(raw, "tableHeaderTextHex");
+                string thtHex = GetNonEmptyString(raw, "tableHeaderTextHex") ?? GetNonEmptyString(raw, "tableHeaderText");
                 if (!string.IsNullOrEmpty(thtHex)) candidate.TableHeaderTextHex = NormalizeHex(thtHex);
-                string tgHex = GetString(raw, "tableGridHex");
+                string tgHex = GetNonEmptyString(raw, "tableGridHex") ?? GetNonEmptyString(raw, "tableGrid");
                 if (!string.IsNullOrEmpty(tgHex)) candidate.TableGridHex = NormalizeHex(tgHex);
-                string appGreeting = GetString(raw, "approvalGreeting");
+                string appGreeting = GetNonEmptyString(raw, "approvalGreeting");
                 if (!string.IsNullOrEmpty(appGreeting)) candidate.ApprovalGreeting = appGreeting;
-                string appColour = GetString(raw, "approvalColourHex");
+                string appColour = GetNonEmptyString(raw, "approvalColourHex") ?? GetNonEmptyString(raw, "approvalColorHex") ?? GetNonEmptyString(raw, "approvalColour");
                 if (!string.IsNullOrEmpty(appColour)) candidate.ApprovalColourHex = NormalizeHex(appColour);
 
                 foreach (string palErr in candidate.Palette.Validate())
@@ -486,7 +514,7 @@ namespace OkelyOffice.Core
                 ValidateOptionalHex(candidate.TableGridHex, "tableGridHex", errors);
                 ValidateOptionalHex(candidate.ApprovalColourHex, "approvalColourHex", errors);
 
-                if (raw.TryGetValue("bulletPreset", out object bpObj) && bpObj is Dictionary<string, object> bpDict)
+                if (TryGetChildObject(raw, "bulletPreset", out Dictionary<string, object> bpDict))
                 {
                     double? m = GetNullableDouble(bpDict, "marginToBulletCm");
                     double? g = GetNullableDouble(bpDict, "bulletToTextCm");
@@ -501,8 +529,29 @@ namespace OkelyOffice.Core
                         {
                             MarginToBulletCm = m.Value,
                             BulletToTextCm = g.Value,
-                            BulletFont = GetString(bpDict, "bulletFont") ?? candidate.BulletFont
+                            BulletFont = GetNonEmptyString(bpDict, "bulletFont") ?? candidate.BulletFont
                         };
+                    }
+                }
+                else
+                {
+                    double? indentCm = GetNullableDouble(raw, "bulletIndentCm");
+                    if (indentCm.HasValue)
+                    {
+                        if (indentCm.Value < 0 || indentCm.Value > 15)
+                        {
+                            errors.Add("bulletIndentCm must be between 0 and 15 cm.");
+                        }
+                        else
+                        {
+                            candidate.BulletIndentCm = indentCm.Value;
+                            candidate.BulletPreset = new BulletProfilePreset
+                            {
+                                MarginToBulletCm = 0.0,
+                                BulletToTextCm = indentCm.Value,
+                                BulletFont = candidate.BulletFont
+                            };
+                        }
                     }
                 }
 
@@ -510,12 +559,13 @@ namespace OkelyOffice.Core
                 {
                     foreach (object item in qsArr)
                     {
-                        if (!(item is Dictionary<string, object> specDict))
+                        if (!(item is Dictionary<string, object> rawSpecDict))
                         {
                             errors.Add("Each excelQuickStyles entry must be an object.");
                             continue;
                         }
-                        string name = GetString(specDict, "name");
+                        var specDict = ToCaseInsensitive(rawSpecDict);
+                        string name = GetNonEmptyString(specDict, "name");
                         if (string.IsNullOrWhiteSpace(name))
                         {
                             errors.Add("excelQuickStyles entry missing name.");
@@ -524,12 +574,12 @@ namespace OkelyOffice.Core
                         var spec = new ProfileQuickStyleSpec
                         {
                             Name = name.Trim(),
-                            FontName = GetString(specDict, "fontName"),
+                            FontName = GetNonEmptyString(specDict, "fontName"),
                             FontSize = GetNullableDouble(specDict, "fontSize"),
                             Bold = GetNullableBool(specDict, "bold"),
                             Italic = GetNullableBool(specDict, "italic"),
-                            FontColorHex = GetString(specDict, "fontColorHex"),
-                            FillColorHex = GetString(specDict, "fillColorHex")
+                            FontColorHex = GetNonEmptyString(specDict, "fontColorHex"),
+                            FillColorHex = GetNonEmptyString(specDict, "fillColorHex")
                         };
                         if (!string.IsNullOrEmpty(spec.FontColorHex) && !ColorPalette.TryParseHex(spec.FontColorHex, out _))
                         {
@@ -616,16 +666,67 @@ namespace OkelyOffice.Core
 
         private static void ApplyPaletteField(Dictionary<string, object> dict, string key, Action<string> setter)
         {
-            string val = GetString(dict, key);
+            string val = GetNonEmptyString(dict, key);
             if (val != null)
             {
                 setter(NormalizeHex(val));
             }
         }
 
+        private static Dictionary<string, object> ToCaseInsensitive(Dictionary<string, object> source)
+        {
+            var dict = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+            if (source == null) return dict;
+            foreach (var kv in source)
+            {
+                dict[kv.Key] = kv.Value;
+            }
+            return dict;
+        }
+
+        private static bool TryGetChildObject(Dictionary<string, object> dict, string key, out Dictionary<string, object> child)
+        {
+            child = null;
+            if (dict != null && dict.TryGetValue(key, out object obj) && obj is Dictionary<string, object> rawChild)
+            {
+                child = ToCaseInsensitive(rawChild);
+                return true;
+            }
+            return false;
+        }
+
+        private static void ApplyJsonOptionalHex(
+            Dictionary<string, object> root,
+            Dictionary<string, object> nested,
+            string nestedKey,
+            string flatKey,
+            Action<string> setter,
+            List<string> errors)
+        {
+            string raw = (nested != null ? (GetNonEmptyString(nested, nestedKey) ?? GetNonEmptyString(nested, flatKey)) : null)
+                ?? GetNonEmptyString(root, flatKey)
+                ?? GetNonEmptyString(root, nestedKey);
+            if (string.IsNullOrEmpty(raw)) return;
+            string norm = NormalizeHex(raw);
+            if (ColorPalette.TryParseHex(norm, out _))
+            {
+                setter(norm);
+            }
+            else
+            {
+                errors.Add($"Invalid hex colour for modelColours.{nestedKey}: '{raw}'. Expected #RRGGBB or RRGGBB.");
+            }
+        }
+
+        private static string GetNonEmptyString(Dictionary<string, object> dict, string key)
+        {
+            string val = GetString(dict, key);
+            return string.IsNullOrWhiteSpace(val) ? null : val;
+        }
+
         private static string GetString(Dictionary<string, object> dict, string key)
         {
-            if (dict.TryGetValue(key, out object value) && value != null)
+            if (dict != null && dict.TryGetValue(key, out object value) && value != null)
             {
                 return value.ToString().Trim();
             }

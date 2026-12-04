@@ -48,6 +48,7 @@ namespace OkelyOffice.IntegrationTests
                 foreach (string host in new[] { "Excel", "Word", "PowerPoint", "Outlook" })
                     Assemblies[host] = Assembly.Load(File.ReadAllBytes(Path.Combine(_payload, "OkelyOffice." + host + ".dll")));
                 Check(ctx, "Setup", "D1 Office process names guarded", () => { Require(Program.IsOfficeProcessName("WINWORD") && !Program.IsOfficeProcessName("test")); });
+                Check(ctx, "Setup", "Setup ImportProfile validates JSON, saves cleanly, protects existing profile on error, and resets", () => SetupProfileImport(setupAssembly));
                 Check(ctx, "Excel", "D2 failed replacement restored through real name adapter", NameRollback);
                 Check(ctx, "Excel", "D5 backup persistence failure prevents every style write", BackupFailure);
                 Check(ctx, "Excel", "D5 underline changes alter the Quick Style signature", UnderlineSignature);
@@ -110,6 +111,35 @@ namespace OkelyOffice.IntegrationTests
         {
             try { UiPrompts.ClearLastNotification(); action(); ctx.Pass(host, name); }
             catch (Exception ex) { ctx.Fail(host, name, (ex.InnerException ?? ex).ToString()); }
+        }
+
+        private static void SetupProfileImport(Assembly setupAssembly)
+        {
+            Type engineType = setupAssembly.GetType("OkelyOffice.Setup.InstallerEngine", true);
+            string tempDir = Path.Combine(Path.GetDirectoryName(_payload), "profile_import_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            string goodSrc = Path.Combine(tempDir, "good.json");
+            string badSrc = Path.Combine(tempDir, "bad.json");
+            string targetDataDir = Path.Combine(tempDir, "data");
+
+            const string goodJson = "{\"label\":\"Imported Brand\",\"preferredFontFamily\":\"Aptos\",\"preferredBodyFontSizePt\":10,\"palette\":{\"primary\":\"#102030\",\"accent\":\"#204060\"},\"modelColours\":{\"inputFill\":\"#EEF4FF\",\"modelInput\":\"#1E40AF\"},\"bulletPreset\":{\"marginToBulletCm\":0.0,\"bulletToTextCm\":0.35}}";
+            File.WriteAllText(goodSrc, goodJson);
+            File.WriteAllText(badSrc, "{\"palette\":{\"primary\":\"invalid-hex\"}}");
+
+            object okReport = Call(engineType, "ImportProfile", goodSrc, targetDataDir);
+            Require((bool)okReport.GetType().GetProperty("Success").GetValue(okReport));
+            string savedPath = Path.Combine(targetDataDir, "profile.json");
+            Require(File.Exists(savedPath));
+            var loaded = ProfileConfig.LoadFromFile(savedPath);
+            Require(loaded.HasBrandProfile && loaded.Label == "Imported Brand" && loaded.InputFillHex == "#EEF4FF");
+
+            // Invalid profile must fail without overwriting existing valid profile.json
+            object badReport = Call(engineType, "ImportProfile", badSrc, targetDataDir);
+            Require(!(bool)badReport.GetType().GetProperty("Success").GetValue(badReport));
+            Require(File.ReadAllText(savedPath) == goodJson);
+
+            object remReport = Call(engineType, "RemoveImportedProfile", targetDataDir);
+            Require((bool)remReport.GetType().GetProperty("Success").GetValue(remReport) && !File.Exists(savedPath));
         }
 
         private static void NameRollback()

@@ -1,11 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
+using System.Web.Script.Serialization;
 using System.Xml.Linq;
 using Microsoft.Win32;
 
@@ -30,6 +33,16 @@ namespace OkelyOffice.Setup
     /// </summary>
     public static class InstallerEngine
     {
+        public static string DefaultDataDir
+        {
+            get
+            {
+                string envDir = Environment.GetEnvironmentVariable("OKELY_OFFICE_DATA_DIR");
+                if (!string.IsNullOrWhiteSpace(envDir)) return envDir;
+                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OkelyOffice");
+            }
+        }
+
         public static string DefaultInstallDir =>
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OkelyOffice", "bin");
 
@@ -359,8 +372,248 @@ namespace OkelyOffice.Setup
                 bool dll = File.Exists(Path.Combine(targetDir, entry.DllFileName));
                 report.Log($"  {entry.HostKey,-12} Registered={reg,-5} BinaryPresent={dll,-5} ProgId={entry.ProgId}");
             }
+
+            string dataDir = DefaultDataDir;
+            string jsonProfile = Path.Combine(dataDir, "profile.json");
+            string localIni = Path.Combine(dataDir, "OfficeProfile.ini");
+            string roamingIni = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Okely", "OfficeFormaters", "OfficeProfile.ini");
+            if (File.Exists(jsonProfile)) report.Log($"  BrandProfile Active (JSON): {jsonProfile}");
+            else if (File.Exists(localIni)) report.Log($"  BrandProfile Active (INI):  {localIni}");
+            else if (File.Exists(roamingIni)) report.Log($"  BrandProfile Active (INI):  {roamingIni}");
+            else report.Log("  BrandProfile Neutral Default (no custom profile.json or OfficeProfile.ini installed)");
+
             report.Success = true;
             return report;
+        }
+
+        /// <summary>
+        /// Validates and imports a user-supplied profile.json (or OfficeProfile.ini) into %LOCALAPPDATA%\OkelyOffice\.
+        /// Never overwrites an existing profile if validation fails.
+        /// </summary>
+        public static SetupReport ImportProfile(string sourcePath, string targetDataDir = null)
+        {
+            var report = new SetupReport();
+            if (string.IsNullOrWhiteSpace(sourcePath) || !File.Exists(sourcePath))
+            {
+                report.Fail("Selected profile file does not exist.");
+                return report;
+            }
+
+            string content;
+            try
+            {
+                content = File.ReadAllText(sourcePath, Encoding.UTF8);
+            }
+            catch (Exception ex)
+            {
+                report.Fail("Could not read profile file: " + ex.Message);
+                return report;
+            }
+
+            string ext = Path.GetExtension(sourcePath) ?? string.Empty;
+            bool isIni = string.Equals(ext, ".ini", StringComparison.OrdinalIgnoreCase) ||
+                (!content.TrimStart().StartsWith("{", StringComparison.Ordinal) && content.Contains("="));
+
+            var errors = new List<string>();
+            string detectedLabel = "Profile Colours";
+
+            if (isIni)
+            {
+                bool hasSchema1 = false;
+                using (var sr = new StringReader(content))
+                {
+                    string line;
+                    while ((line = sr.ReadLine()) != null)
+                    {
+                        string t = line.Trim();
+                        if (t.Length == 0 || t.StartsWith(";", StringComparison.Ordinal) || t.StartsWith("#", StringComparison.Ordinal)) continue;
+                        int eq = t.IndexOf('=');
+                        if (eq <= 0) continue;
+                        string k = t.Substring(0, eq).Trim();
+                        string v = t.Substring(eq + 1).Trim();
+                        if (string.Equals(k, "Schema", StringComparison.OrdinalIgnoreCase) && string.Equals(v, "1", StringComparison.Ordinal))
+                        {
+                            hasSchema1 = true;
+                        }
+                        else if (string.Equals(k, "ProfileLabel", StringComparison.OrdinalIgnoreCase) && v.Length > 0)
+                        {
+                            detectedLabel = v;
+                        }
+                    }
+                }
+                if (!hasSchema1)
+                {
+                    errors.Add("OfficeProfile.ini must include Schema=1.");
+                }
+            }
+            else
+            {
+                ValidateProfileJson(content, out detectedLabel, errors);
+            }
+
+            if (errors.Count > 0)
+            {
+                report.Fail("Brand profile validation failed; existing profile was NOT changed:");
+                foreach (string err in errors)
+                {
+                    report.Fail("  " + err);
+                }
+                return report;
+            }
+
+            try
+            {
+                string destDir = string.IsNullOrWhiteSpace(targetDataDir) ? DefaultDataDir : Path.GetFullPath(targetDataDir);
+                Directory.CreateDirectory(destDir);
+                string destFileName = isIni ? "OfficeProfile.ini" : "profile.json";
+                string destPath = Path.Combine(destDir, destFileName);
+                File.WriteAllText(destPath, content, new UTF8Encoding(false));
+
+                report.Log($"[OK] Validated brand profile '{detectedLabel}'.");
+                report.Log($"[OK] Saved to: {destPath}");
+                if (isIni && File.Exists(Path.Combine(destDir, "profile.json")))
+                {
+                    report.Log("[WARN] A profile.json file also exists in this folder and takes precedence over OfficeProfile.ini.");
+                }
+                report.Log("[PASS] Brand profile imported. Restart Excel, Word, PowerPoint, or Classic Outlook to apply it.");
+                report.Success = true;
+            }
+            catch (Exception ex)
+            {
+                report.Fail("Could not save imported profile: " + ex.Message);
+            }
+
+            return report;
+        }
+
+        public static SetupReport RemoveImportedProfile(string targetDataDir = null)
+        {
+            var report = new SetupReport();
+            try
+            {
+                string destDir = string.IsNullOrWhiteSpace(targetDataDir) ? DefaultDataDir : Path.GetFullPath(targetDataDir);
+                string jsonPath = Path.Combine(destDir, "profile.json");
+                bool removedAny = false;
+                if (File.Exists(jsonPath))
+                {
+                    File.Delete(jsonPath);
+                    report.Log($"[OK] Removed {jsonPath}");
+                    removedAny = true;
+                }
+                report.Log(removedAny
+                    ? "[PASS] Custom profile.json removed. Restart Office to return to Neutral Default (unless a roaming OfficeProfile.ini is present)."
+                    : "[INFO] No local profile.json was found in " + destDir);
+                report.Success = true;
+            }
+            catch (Exception ex)
+            {
+                report.Fail("Could not remove profile.json: " + ex.Message);
+            }
+            return report;
+        }
+
+        private static void ValidateProfileJson(string json, out string label, List<string> errors)
+        {
+            label = "Profile Colours";
+            var hexRegex = new Regex("^#?[0-9A-Fa-f]{6}$", RegexOptions.Compiled);
+            Dictionary<string, object> raw;
+            try
+            {
+                var serializer = new JavaScriptSerializer();
+                var parsed = serializer.Deserialize<Dictionary<string, object>>(json);
+                if (parsed == null)
+                {
+                    errors.Add("Profile JSON root must be a JSON object ({ ... }).");
+                    return;
+                }
+                raw = new Dictionary<string, object>(parsed, StringComparer.OrdinalIgnoreCase);
+            }
+            catch (Exception ex)
+            {
+                errors.Add("Invalid JSON syntax: " + ex.Message);
+                return;
+            }
+
+            string lbl = ReadJsonString(raw, "label") ?? ReadJsonString(raw, "profileLabel");
+            if (!string.IsNullOrWhiteSpace(lbl)) label = lbl;
+
+            string curr = ReadJsonString(raw, "defaultCurrencySymbol");
+            if (!string.IsNullOrEmpty(curr) && curr.Length > 5)
+            {
+                errors.Add("defaultCurrencySymbol must be 1 to 5 characters.");
+            }
+
+            double? bodyPt = ReadJsonDouble(raw, "preferredBodyFontSizePt") ?? ReadJsonDouble(raw, "mailFontSize");
+            if (bodyPt.HasValue && (bodyPt.Value < 6.0 || bodyPt.Value > 72.0))
+            {
+                errors.Add("preferredBodyFontSizePt must be between 6 and 72.");
+            }
+
+            ValidateHexDict(raw, "palette", new[] { "primary", "accent", "highlight", "accentDark", "darkAccent", "accentLight", "lightAccent", "bright", "brightAccent", "positive", "negative", "ink", "paper" }, hexRegex, errors);
+            ValidateHexDict(raw, "modelColours", new[] { "modelMuted", "inputFill", "positiveFill", "importFill", "exportFill", "calcFill", "neutralFill", "negativeFill", "negativeInk", "modelNeutral", "modelLink", "modelInput", "referenceLink" }, hexRegex, errors);
+            ValidateHexDict(raw, "modelColors", new[] { "modelMuted", "inputFill", "positiveFill", "importFill", "exportFill", "calcFill", "neutralFill", "negativeFill", "negativeInk", "modelNeutral", "modelLink", "modelInput", "referenceLink" }, hexRegex, errors);
+
+            foreach (string key in new[] { "tableHeaderHex", "tableHeader", "tableHeaderTextHex", "tableHeaderText", "tableGridHex", "tableGrid", "approvalColourHex", "approvalColorHex", "approvalColour", "modelMutedHex", "inputFillHex", "positiveFillHex", "importFillHex", "exportFillHex", "calcFillHex", "neutralFillHex", "negativeFillHex", "negativeInkHex", "modelNeutralHex", "modelLinkHex", "modelInputHex", "referenceLinkHex" })
+            {
+                string val = ReadJsonString(raw, key);
+                if (!string.IsNullOrWhiteSpace(val) && !hexRegex.IsMatch(val))
+                {
+                    errors.Add($"Invalid hex colour for '{key}': '{val}'. Expected #RRGGBB.");
+                }
+            }
+
+            if (raw.TryGetValue("bulletPreset", out object bpObj) && bpObj is Dictionary<string, object> bpRaw)
+            {
+                var bp = new Dictionary<string, object>(bpRaw, StringComparer.OrdinalIgnoreCase);
+                double? m = ReadJsonDouble(bp, "marginToBulletCm");
+                double? g = ReadJsonDouble(bp, "bulletToTextCm");
+                if (!m.HasValue || !g.HasValue || m.Value < 0 || g.Value < 0 || m.Value > 15 || g.Value > 15)
+                {
+                    errors.Add("bulletPreset requires non-negative marginToBulletCm and bulletToTextCm (<= 15 cm).");
+                }
+            }
+            else
+            {
+                double? indent = ReadJsonDouble(raw, "bulletIndentCm");
+                if (indent.HasValue && (indent.Value < 0 || indent.Value > 15))
+                {
+                    errors.Add("bulletIndentCm must be between 0 and 15 cm.");
+                }
+            }
+        }
+
+        private static void ValidateHexDict(Dictionary<string, object> root, string dictKey, string[] keys, Regex hexRegex, List<string> errors)
+        {
+            if (!root.TryGetValue(dictKey, out object obj) || !(obj is Dictionary<string, object> childRaw)) return;
+            var child = new Dictionary<string, object>(childRaw, StringComparer.OrdinalIgnoreCase);
+            foreach (string k in keys)
+            {
+                string val = ReadJsonString(child, k);
+                if (!string.IsNullOrWhiteSpace(val) && !hexRegex.IsMatch(val))
+                {
+                    errors.Add($"Invalid hex colour for '{dictKey}.{k}': '{val}'. Expected #RRGGBB.");
+                }
+            }
+        }
+
+        private static string ReadJsonString(Dictionary<string, object> dict, string key)
+        {
+            if (dict != null && dict.TryGetValue(key, out object val) && val != null)
+            {
+                return val.ToString().Trim();
+            }
+            return null;
+        }
+
+        private static double? ReadJsonDouble(Dictionary<string, object> dict, string key)
+        {
+            string s = ReadJsonString(dict, key);
+            if (string.IsNullOrWhiteSpace(s)) return null;
+            if (double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) && !double.IsNaN(d) && !double.IsInfinity(d))
+            {
+                return d;
+            }
+            return null;
         }
 
         private static void InspectOfficeEnvironment(SetupReport report)

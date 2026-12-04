@@ -1,0 +1,154 @@
+# Create Your Brand Profile Using Your Work AI / LLM
+
+Okely Office ships with clean, neutral colours out of the box. In about **3 minutes**, you can ask your workplace AI assistant (such as ChatGPT Enterprise, Microsoft 365 Copilot, Claude, or Gemini) to read your organisation's **brand guidelines**, **writing/style guide**, or **website** and generate a ready-to-import `profile.json` file.
+
+Your `profile.json` stays **100% on your own computer** — nothing about your organisation is ever uploaded to GitHub.
+
+> **Privacy tip:** If your brand or writing guide is an internal company document, use your organisation's approved work AI tool (not a personal public account).
+
+---
+
+## Step 1 — Copy this prompt into your work AI
+
+Attach your company's brand guidelines PDF, colour palette, writing/style guide, or paste your company's public website link alongside the prompt below:
+
+````text
+I use Okely Office (a local Windows formatting add-in for Excel, Word, PowerPoint, and Classic Outlook).
+Please read the attached brand guidelines / writing style guide / website I have provided and create a valid `profile.json` file for Okely Office to use.
+
+Follow these rules strictly:
+1. Output a single, valid JSON code block named `profile.json` using the exact schema below.
+   - Use strict 6-digit `#RRGGBB` hex colours for every colour field.
+   - Do NOT include JSON comments (`//`), trailing commas, employee names, email addresses, internal URLs, tenant IDs, or confidential text.
+   - If a value is not specified in my brand/style guide, choose a clean, accessible value that harmonises with the brand palette and note your assumptions briefly AFTER the JSON block.
+2. Colour & accessibility rules:
+   - `label`: Short Ribbon group title (22 characters or fewer, e.g. "Acme Colours").
+   - `palette`:
+     - `primary`: Main brand colour (typically dark or rich; used for headings, primary accents, and text on light fills).
+     - `accent`: Secondary brand colour.
+     - `highlight`: Soft light tint suitable for cell/text highlighting (ensure dark `primary` text is readable on it).
+     - `darkAccent`: Deep dark neutral or dark brand shade.
+     - `lightAccent`: Very light neutral/tinted background shade.
+     - `brightAccent`: Vibrant accent colour for callouts/charts.
+     - `positive`: Readable green for favourable variances / "Good" status.
+     - `negative`: Readable red for unfavourable variances / "Bad" status.
+     - `ink`: Primary dark body text colour (near-black or dark charcoal).
+     - `paper`: Page/light background colour (usually `#FFFFFF`).
+   - `swatchLabels`: Short 1-to-2-word Ribbon labels matching our brand colour names.
+   - `tableHeaderHex` & `tableHeaderTextHex`: Must achieve at least WCAG AA 4.5:1 contrast (e.g., `#FFFFFF` text on a dark `primary` table header).
+   - `tableGridHex`: Subtle light grey/neutral for thin 0.5 pt inner table borders.
+   - `modelColours` (Excel financial model styles): Keep `*Fill` colours very pale/soft pastels so dark text stays effortless to read on screen and in print, while `modelInput`, `modelLink`, `referenceLink`, `negativeInk`, `modelNeutral`, and `modelMuted` are crisp, dark, readable text colours.
+3. Typography, bullets, and Outlook Approval rules:
+   - `preferredFontFamily`: Our primary Windows/Office-safe corporate font (if our brand uses a web-only font, pick the approved Microsoft Office fallback font such as Aptos, Calibri, Segoe UI, or Arial).
+   - `preferredBodyFontSizePt`: Whole number from 6 to 72 (typically 10 or 11).
+   - `bulletPreset`: `marginToBulletCm` (typically `0.0`) and `bulletToTextCm` (between `0.15` and `0.65` cm, e.g. `0.35` or `0.50`).
+   - `approvalGreeting`: Short greeting matching our house style (e.g. `"Hi"` or `"Hello"`).
+   - `approvalColourHex`: Brand colour for the Outlook Approval header text.
+   - `approvalBccPlaceholder`: MUST remain `"donotsend"` (safety guard that prevents accidental sending of review drafts).
+
+Exact `profile.json` schema to output:
+```json
+{
+  "label": "Brand Colours",
+  "defaultCurrencySymbol": "$",
+  "preferredFontFamily": "Calibri",
+  "preferredBodyFontSizePt": 11,
+  "palette": {
+    "primary": "#1E3A5F",
+    "accent": "#2B6CB0",
+    "highlight": "#FEF3C7",
+    "darkAccent": "#1A202C",
+    "lightAccent": "#EDF2F7",
+    "brightAccent": "#0D9488",
+    "positive": "#166534",
+    "negative": "#991B1B",
+    "ink": "#111827",
+    "paper": "#FFFFFF"
+  },
+  "swatchLabels": {
+    "primary": "Primary",
+    "accent": "Accent",
+    "highlight": "Highlight",
+    "darkAccent": "Dark",
+    "lightAccent": "Light",
+    "brightAccent": "Bright",
+    "positive": "Positive",
+    "negative": "Negative",
+    "ink": "Ink"
+  },
+  "tableHeaderHex": "#1E3A5F",
+  "tableHeaderTextHex": "#FFFFFF",
+  "tableGridHex": "#CBD5E1",
+  "approvalGreeting": "Hi",
+  "approvalColourHex": "#1E3A5F",
+  "approvalBccPlaceholder": "donotsend",
+  "bulletFont": "Calibri",
+  "bulletPreset": {
+    "marginToBulletCm": 0.0,
+    "bulletToTextCm": 0.35
+  },
+  "modelColours": {
+    "modelMuted": "#64748B",
+    "inputFill": "#EFF6FF",
+    "positiveFill": "#DCFCE7",
+    "importFill": "#F0FDFA",
+    "exportFill": "#CCFBF1",
+    "calcFill": "#F8FAFC",
+    "neutralFill": "#FEF9C3",
+    "negativeFill": "#FEE2E2",
+    "negativeInk": "#991B1B",
+    "modelNeutral": "#854D0E",
+    "modelLink": "#15803D",
+    "modelInput": "#1D4ED8",
+    "referenceLink": "#2B6CB0"
+  }
+}
+```
+
+OPTIONAL — Writing Guide Prompt Templates:
+If I attached a writing or tone-of-voice guide, also output four short plain-text files I can optionally save locally for Classic Outlook's Prompt Export commands (keeping each to 4–6 concise bullet points, matching our house spelling, tone, and clarity rules, with no confidential facts):
+- `Prompt_Email.txt` (drafting a reply to an incoming email)
+- `Prompt_Review_Draft.txt` (light-touch review suggestions without rewriting in full)
+- `Prompt_Change_Draft.txt` (revising a working draft into a polished replacement)
+- `Prompt_Approval.txt` (preparing a proposed reply for internal sign-off without sending)
+````
+
+---
+
+## Step 2 — Save the JSON to a file
+
+1. Copy the JSON block your AI produced (everything from the opening `{` to the closing `}`).
+2. Open **Notepad** on Windows and paste it in.
+3. Click **File → Save As**.
+4. In **Save as type**, choose **All Files (`*.*`)**.
+5. Name the file **`profile.json`** and save it somewhere easy to find (such as your **Desktop** or **Downloads** folder).
+
+---
+
+## Step 3 — Import `profile.json` into Okely Office (2 clicks)
+
+1. Double-click **`OkelyOfficeSetup.exe`**.
+2. Click **Import Brand Profile (.json)...** and select the `profile.json` file you just saved.
+   - The installer automatically checks every colour and setting for typos and copies it into `%LOCALAPPDATA%\OkelyOffice\profile.json`.
+   - If the AI made a typo in a colour code, the installer tells you the exact field name without overwriting your existing profile.
+3. Close and reopen **Excel**, **Word**, **PowerPoint**, or **Classic Outlook**.
+
+Your custom **Brand Colours**, **Profile Quick Styles** (Excel), **Profile default** bullets (Word & Outlook), and **Outlook table/approval styling** will now appear automatically.
+
+### Optional: Installing Custom Outlook Writing Prompts
+
+If your AI also created customised `Prompt_Email.txt`, `Prompt_Review_Draft.txt`, `Prompt_Change_Draft.txt`, or `Prompt_Approval.txt` files:
+
+1. Press **Win + R**, paste `%LOCALAPPDATA%\OkelyOffice\Prompts`, and press **Enter** (create the `Prompts` folder if it does not exist yet).
+2. Save those `.txt` files inside that folder. Okely Office will pick them up automatically on the next prompt export.
+
+---
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| Notepad saved `profile.json.txt` instead of `profile.json` | Re-save with **Save as type: All Files (`*.*`)** and filename `profile.json`. |
+| Setup reports an invalid hex colour | Make sure the colour is 6 hex digits like `#1E3A5F` (not a colour name like `"navy"` or `rgb(...)`). |
+| Brand Colours still do not appear in Office | Fully close all open windows of that Office app (including Classic Outlook) and reopen it, then check **Status** in `OkelyOfficeSetup.exe`. |
+| Want to go back to Neutral defaults | Open `OkelyOfficeSetup.exe` and click **Reset Brand Profile to Neutral**, then restart Office. |

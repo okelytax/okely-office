@@ -155,5 +155,76 @@ ApprovalGreeting=Hello team
             Assert.IsFalse(defaults.ExcelShowSeparateStyleShortcuts);
             Assert.IsFalse(defaults.OutlookZuluUtc);
         }
+
+        [Test]
+        public static void ProfileJsonSupportsModelColoursCaseInsensitiveKeysAliasesAndRejectsInvalidHex()
+        {
+            string richJson = @"{
+                ""Label"": ""Executive Theme"",
+                ""PreferredFontFamily"": ""Aptos"",
+                ""preferredBodyFontSizePt"": 10,
+                ""Palette"": {
+                    ""Primary"": ""102030"",
+                    ""Accent"": ""#204060"",
+                    ""AccentDark"": ""#0A1520"",
+                    ""AccentLight"": ""#E8F0F8"",
+                    ""Bright"": ""#008080"",
+                    ""Paper"": ""#FFFFFF""
+                },
+                ""swatchLabels"": {
+                    ""primary"": ""Deep Navy"",
+                    ""bright"": ""Teal""
+                },
+                ""tableHeaderHex"": ""#102030"",
+                ""tableHeaderTextHex"": ""#FFFFFF"",
+                ""tableGridHex"": ""#D0D7DE"",
+                ""approvalGreeting"": ""Hello"",
+                ""approvalColorHex"": ""#204060"",
+                ""approvalBccPlaceholder"": """",
+                ""bulletIndentCm"": 0.45,
+                ""modelColours"": {
+                    ""modelMuted"": ""#556677"",
+                    ""inputFill"": ""#EEF4FF"",
+                    ""positiveFill"": ""#E6F9EE"",
+                    ""importFill"": ""#ECFEFF"",
+                    ""exportFill"": ""#D1FAE5"",
+                    ""calcFill"": ""#F9FAFB"",
+                    ""neutralFill"": ""#FEFCE8"",
+                    ""negativeFill"": ""#FEF2F2"",
+                    ""negativeInk"": ""#B91C1C"",
+                    ""modelNeutral"": ""#92400E"",
+                    ""modelLink"": ""#166534"",
+                    ""modelInput"": ""#1E40AF"",
+                    ""referenceLink"": ""#1D4ED8""
+                }
+            }";
+
+            var parsed = ProfileConfig.ParseJson(richJson);
+            Assert.IsTrue(parsed.HasBrandProfile);
+            Assert.IsTrue(parsed.HasValidExcelQuickStyles);
+            Assert.IsTrue(parsed.HasValidBulletPreset);
+            Assert.AreEqual("Executive Theme", parsed.Label);
+            Assert.AreEqual("Aptos", parsed.PreferredFontFamily);
+            Assert.AreEqual(10, parsed.GetOutlookMailFontSizePt());
+            Assert.AreEqual("#102030", parsed.Palette.Primary);
+            Assert.AreEqual("#0A1520", parsed.Palette.DarkAccent);
+            Assert.AreEqual("#E8F0F8", parsed.Palette.LightAccent);
+            Assert.AreEqual("#008080", parsed.Palette.BrightAccent);
+            Assert.AreEqual("Deep Navy", parsed.GetSwatchLabel(SwatchKind.Primary));
+            Assert.AreEqual("Teal", parsed.GetSwatchLabel(SwatchKind.BrightAccent));
+            Assert.AreEqual("#204060", parsed.ApprovalColourHex);
+            Assert.AreEqual("donotsend", parsed.ApprovalBccPlaceholder);
+            Assert.AreNear(0.45, parsed.GetEffectiveBulletPreset(clampOutlookRange: true).BulletToTextCm);
+            Assert.AreEqual("#556677", parsed.ModelMutedHex);
+            Assert.AreEqual("#EEF4FF", parsed.InputFillHex);
+            Assert.AreEqual("#1E40AF", parsed.ModelInputHex);
+            Assert.AreEqual("#1D4ED8", parsed.ReferenceLinkHex);
+
+            // US spelling modelColors + invalid hex fails closed
+            var badModel = ProfileConfig.ParseJson(@"{ ""modelColors"": { ""inputFill"": ""not-hex"" } }");
+            Assert.IsFalse(badModel.HasBrandProfile);
+            Assert.IsTrue(badModel.ValidationErrors.Count >= 1);
+            Assert.AreEqual("#EFF6FF", badModel.InputFillHex);
+        }
     }
 }

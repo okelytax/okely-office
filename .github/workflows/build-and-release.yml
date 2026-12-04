@@ -1,0 +1,113 @@
+name: Build, Test, Validate & Release
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Package version (defaults to 1.0.0 or tag version)'
+        required: false
+        default: '1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-validate:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine version and build date
+        id: meta
+        shell: pwsh
+        run: |
+          $ver = '1.0.0'
+          if ($env:GITHUB_REF -like 'refs/tags/v*') {
+            $ver = $env:GITHUB_REF.Substring('refs/tags/v'.Length)
+          } elseif (-not [string]::IsNullOrWhiteSpace('${{ github.event.inputs.version }}')) {
+            $ver = '${{ github.event.inputs.version }}'
+          }
+          $date = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "build_date=$date" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Building Okely Office $ver ($date)"
+
+      - name: Build Release suite and single-file installer
+        shell: pwsh
+        run: |
+          .\scripts\build.ps1 -Configuration Release -Version '${{ steps.meta.outputs.version }}' -BuildDate '${{ steps.meta.outputs.build_date }}'
+
+      - name: Run unit tests, safe adapter/package regressions, and validator regressions
+        shell: pwsh
+        run: |
+          .\scripts\test.ps1 -Configuration Release -Integration
+
+      - name: Run read-only installer validation and clean-room audit
+        shell: pwsh
+        run: |
+          .\dist\OkelyOfficeSetup.exe --validate
+          .\scripts\validate.ps1
+
+      - name: Generate SHA-256 checksums for release assets
+        shell: pwsh
+        run: |
+          $assets = @(
+            'dist\OkelyOfficeSetup.exe',
+            "dist\OkelyOffice-${{ steps.meta.outputs.version }}-portable.zip",
+            'dist\manifest.json'
+          )
+          $lines = foreach ($path in $assets) {
+            $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $(Split-Path -Leaf $path)"
+          }
+          [IO.File]::WriteAllLines((Join-Path $PWD 'dist\SHA256SUMS.txt'), $lines, (New-Object Text.UTF8Encoding($false)))
+          Get-Content .\dist\SHA256SUMS.txt
+
+      - name: Upload build artefacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: OkelyOffice-${{ steps.meta.outputs.version }}
+          path: |
+            dist/OkelyOfficeSetup.exe
+            dist/OkelyOffice-*-portable.zip
+            dist/manifest.json
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Publish GitHub Release on version tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $ver = '${{ steps.meta.outputs.version }}'
+          $notes = @(
+            "## Okely Office $ver",
+            '',
+            '### Simple Windows Install (No Coding Required)',
+            '1. Download **`OkelyOfficeSetup.exe`** from the assets below.',
+            '2. Close **Excel**, **Word**, **PowerPoint**, and **Classic Outlook**.',
+            '3. Double-click **`OkelyOfficeSetup.exe`** and click **Install** (per-user install; no administrator rights required).',
+            '4. Reopen Office to see the **Okely Office** tab.',
+            '',
+            '### Optional: Customise with Your Organisation''s Brand Colours',
+            'Follow `docs/CREATE-BRAND-PROFILE-PROMPT.md` with your work AI/LLM to generate a `profile.json`, then click **Import Brand Profile (.json)...** inside `OkelyOfficeSetup.exe`.',
+            '',
+            '### Verification',
+            'All builds are verified by automated unit tests, safe adapter/package regressions, `OkelyOfficeSetup.exe --validate`, and `scripts/validate.ps1` clean-room auditing. Verify downloads against `SHA256SUMS.txt`.'
+          ) -join "`n"
+          gh release create $tag `
+            "dist/OkelyOfficeSetup.exe" `
+            "dist/OkelyOffice-$ver-portable.zip" `
+            "dist/manifest.json" `
+            "dist/SHA256SUMS.txt" `
+            --title "Okely Office $tag" `
+            --notes $notes

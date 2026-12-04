@@ -1,5 +1,5 @@
 {
-  "label": "Neutral Sample Profile",
+  "label": "Sample Brand Colours",
   "defaultCurrencySymbol": "$",
   "preferredFontFamily": "Calibri",
   "preferredBodyFontSizePt": 11,
@@ -12,20 +12,44 @@
     "brightAccent": "#0D9488",
     "positive": "#166534",
     "negative": "#991B1B",
-    "ink": "#111827"
+    "ink": "#111827",
+    "paper": "#FFFFFF"
   },
+  "swatchLabels": {
+    "primary": "Navy",
+    "accent": "Blue",
+    "highlight": "Highlight",
+    "darkAccent": "Charcoal",
+    "lightAccent": "Mist",
+    "brightAccent": "Teal",
+    "positive": "Green",
+    "negative": "Red",
+    "ink": "Ink"
+  },
+  "tableHeaderHex": "#1E3A5F",
+  "tableHeaderTextHex": "#FFFFFF",
+  "tableGridHex": "#CBD5E1",
+  "approvalGreeting": "Hi",
+  "approvalColourHex": "#1E3A5F",
+  "approvalBccPlaceholder": "donotsend",
+  "bulletFont": "Calibri",
   "bulletPreset": {
-    "marginToBulletCm": 0.25,
+    "marginToBulletCm": 0.0,
     "bulletToTextCm": 0.35
   },
-  "excelQuickStyles": [
-    {
-      "name": "A_H1",
-      "fontName": "Calibri",
-      "fontSize": 13,
-      "bold": true,
-      "fontColorHex": "#FFFFFF",
-      "fillColorHex": "#1E3A5F"
-    }
-  ]
+  "modelColours": {
+    "modelMuted": "#64748B",
+    "inputFill": "#EFF6FF",
+    "positiveFill": "#DCFCE7",
+    "importFill": "#F0FDFA",
+    "exportFill": "#CCFBF1",
+    "calcFill": "#F8FAFC",
+    "neutralFill": "#FEF9C3",
+    "negativeFill": "#FEE2E2",
+    "negativeInk": "#991B1B",
+    "modelNeutral": "#854D0E",
+    "modelLink": "#15803D",
+    "modelInput": "#1D4ED8",
+    "referenceLink": "#2B6CB0"
+  }
 }
