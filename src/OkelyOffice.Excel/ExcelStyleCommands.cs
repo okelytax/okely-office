@@ -14,8 +14,8 @@ using OkelyOffice.Core.Excel;
 namespace OkelyOffice.Excel
 {
     /// <summary>
-    /// Implements Load Model Styles (25 A_ styles driven by workbook Normal font/size + profile colour roles),
-    /// Load Finance Styles (26 Z_ number-only styles), arbitrary OkelyModelStylePrefix resolution,
+    /// Implements Load Model Styles (25 _ styles driven by workbook Normal font/size + profile colour roles),
+    /// Load Finance Styles (26 __ number-only styles), arbitrary OkelyModelStylePrefix resolution,
     /// Profile Quick Styles (19 built-in Quick Styles backed up &amp; signed in workbook Custom XML),
     /// Normal/Excel Default appearance, and all 25 Headings / Model role shortcut buttons.
     /// </summary>
@@ -140,7 +140,7 @@ namespace OkelyOffice.Excel
                 ApplyFourBorders(style, def.LeftBorder, def.TopBorder, def.BottomBorder, def.RightBorder, ColorPalette.ToOleColor(def.ResolveBorderColor(_ctrl.Profile)));
             }
 
-            string prefix = useUnprefixed ? string.Empty : "A_";
+            string prefix = useUnprefixed ? string.Empty : ModelStyleCatalog.DefaultPrefix;
             _workbookPrefixCache[GetActiveWorkbookKey()] = prefix;
             SaveWorkbookPrefixProperty(wb, prefix);
         }
@@ -179,7 +179,7 @@ namespace OkelyOffice.Excel
             if (collisions.Count > 0)
             {
                 if (!UiPrompts.ShowConfirm("Okely Office - Update Finance Styles",
-                    $"The active workbook already contains {collisions.Count} matching Z_ finance style(s).\n\n" +
+                    $"The active workbook already contains {collisions.Count} matching __ finance style(s).\n\n" +
                     "Updating them refreshes their number formats only while preserving all unrelated styles and cell formatting. Proceed?"))
                 {
                     return;
@@ -191,7 +191,7 @@ namespace OkelyOffice.Excel
             foreach (FinanceStyleDefinition def in defs)
             {
                 dynamic style = GetOrAddStyle(wb, def.Name);
-                // Z_ finance styles strictly include NUMBER FORMAT ONLY!
+                // __ finance styles strictly include NUMBER FORMAT ONLY!
                 style.IncludeNumber = true;
                 style.IncludeFont = false;
                 style.IncludeAlignment = false;
@@ -843,7 +843,13 @@ namespace OkelyOffice.Excel
             {
                 return cached;
             }
-            return "A_";
+            // Workbooks predating the prefix property can still use their legacy styles.
+            // Prefer the current family when both are present; never rename applied styles.
+            var names = GetWorkbookStyleNames(wb);
+            if (!ModelStyleCatalog.All.Any(d => names.Contains(d.CompactName)) &&
+                ModelStyleCatalog.All.Any(d => names.Contains(ModelStyleCatalog.GetStyleNameForPrefix(d, ModelStyleCatalog.LegacyPrefix))))
+                return ModelStyleCatalog.LegacyPrefix;
+            return ModelStyleCatalog.DefaultPrefix;
         }
 
         private static void ApplyFourBorders(

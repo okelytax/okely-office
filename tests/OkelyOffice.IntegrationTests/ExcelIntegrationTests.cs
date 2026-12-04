@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 
 namespace OkelyOffice.IntegrationTests
@@ -83,6 +85,7 @@ namespace OkelyOffice.IntegrationTests
                     "Missing expected context menus, suffix controls, First Sheet, or unexpected FullRightClick toggle.",
                     $"{xml.Length} chars");
 
+                VerifyLegacyStyles(ctx, app, addInObj);
                 wb = app.Workbooks.Add();
                 dynamic ws = wb.Worksheets[1];
                 ws.Name = "O'Brien Summary";
@@ -91,13 +94,13 @@ namespace OkelyOffice.IntegrationTests
                 dynamic customStyle = wb.Styles.Add("PreExisting_Custom");
                 customStyle.Font.Italic = true;
 
-                // 2. Load 25 A_ Model Styles & verify preservation of value, formula, number format, alignment, and custom style
+                // 2. Load 25 _ Model Styles & verify preservation of value, formula, number format, alignment, and custom style
                 ws.Range["B2"].Formula = "=1000000";
                 ws.Range["B2"].NumberFormat = "$#,##0.00";
                 ws.Range["B2"].HorizontalAlignment = -4152; // xlRight
 
                 string r1 = Convert.ToString(addInObj.InvokeCommand("LoadModelStyles", ""));
-                ctx.Check("Excel", "Load 25 A_ Model Styles", r1 == "OK" && HasStyle(wb, "A_H1") && HasStyle(wb, "A_Input") && HasStyle(wb, "A_WIP") && HasStyle(wb, "PreExisting_Custom"),
+                ctx.Check("Excel", "Load 25 _ Model Styles", r1 == "OK" && HasStyle(wb, "_H1") && HasStyle(wb, "_Input") && HasStyle(wb, "_WIP") && HasStyle(wb, "PreExisting_Custom"),
                     $"Result={r1}");
                 foreach (var spec in OkelyOffice.Core.Excel.ModelStyleCatalog.All)
                 {
@@ -121,21 +124,34 @@ namespace OkelyOffice.IntegrationTests
 
                 ws.Range["B2"].Select();
                 addInObj.InvokeCommand("ApplyModelRole", "Input");
-                ctx.Check("Excel", "Apply A_Input preserves formula, number format, and alignment",
+                ctx.Check("Excel", "Apply _Input preserves formula, number format, and alignment",
                     Convert.ToString(ws.Range["B2"].Formula) == "=1000000" &&
                     Convert.ToString(ws.Range["B2"].NumberFormat) == "$#,##0.00" &&
                     Convert.ToInt32(ws.Range["B2"].HorizontalAlignment) == -4152,
                     $"Formula={ws.Range["B2"].Formula}, NumFmt={ws.Range["B2"].NumberFormat}, HAlign={ws.Range["B2"].HorizontalAlignment}");
 
-                // 3. Load 26 Z_ Finance Styles & verify Z_ style modifies number format ONLY
+                // 3. Load 26 __ Finance Styles & verify __ style modifies number format ONLY
                 string rFin = Convert.ToString(addInObj.InvokeCommand("LoadFinanceStyles", ""));
-                ctx.Check("Excel", "Load 26 Z_ Finance Styles",
-                    rFin == "OK" && HasStyle(wb, "Z_YYYY-MM-DD") && HasStyle(wb, "Z_0.0m") && HasStyle(wb, "Z_0.00 bps") && HasStyle(wb, "Z_DR 0.00 CR (0.00)"),
+                ctx.Check("Excel", "Load 26 __ Finance Styles",
+                    rFin == "OK" && HasStyle(wb, "__YYYY-MM-DD") && HasStyle(wb, "__0.0m") && HasStyle(wb, "__0.00 bps") && HasStyle(wb, "__DR 0.00 CR (0.00)"),
                     $"Result={rFin}");
 
+                // Read Excel's actual alphabetic collection, not a .NET surrogate comparer.
+                var suiteNames = new List<string>();
+                foreach (dynamic loadedStyle in wb.Styles)
+                {
+                    string name = Convert.ToString(loadedStyle.Name);
+                    if (OkelyOffice.Core.Excel.FinanceStyleCatalog.FindByName(name) != null ||
+                        OkelyOffice.Core.Excel.ModelStyleCatalog.All.Any(d => d.CompactName == name)) suiteNames.Add(name);
+                }
+                ctx.Check("Excel", "Native style ordering: all 26 financial formats before all 25 model styles",
+                    suiteNames.Count == 51 && suiteNames.Take(26).All(n => n.StartsWith("__", StringComparison.Ordinal)) &&
+                    suiteNames.Skip(26).All(n => n.StartsWith("_", StringComparison.Ordinal) && !n.StartsWith("__", StringComparison.Ordinal)),
+                    string.Join(", ", suiteNames));
+
                 int fontColorBefore = Convert.ToInt32(ws.Range["B2"].Font.Color);
-                ws.Range["B2"].Style = "Z_0.0m";
-                ctx.Check("Excel", "Z_ finance style changes only number format (preserves model font color)",
+                ws.Range["B2"].Style = "__0.0m";
+                ctx.Check("Excel", "__ finance style changes only number format (preserves model font color)",
                     Convert.ToString(ws.Range["B2"].NumberFormat).Contains("\"m\"") && Convert.ToInt32(ws.Range["B2"].Font.Color) == fontColorBefore,
                     $"NumFmt={ws.Range["B2"].NumberFormat}");
 
@@ -315,10 +331,10 @@ namespace OkelyOffice.IntegrationTests
                 string numFmtBeforeDefault = Convert.ToString(ws.Range["B2"].NumberFormat);
                 addInObj.InvokeCommand("ExcelDefaultAppearance", "");
                 string prefixProp = Convert.ToString(wb.CustomDocumentProperties["OkelyModelStylePrefix"].Value);
-                ctx.Check("Excel", "ExcelDefaultAppearance creates Okely Excel Default style preserving number format & persists A_ prefix property",
+                ctx.Check("Excel", "ExcelDefaultAppearance creates Okely Excel Default style preserving number format & persists _ prefix property",
                     HasStyle(wb, "Okely Excel Default") &&
                     Convert.ToString(ws.Range["B2"].NumberFormat) == numFmtBeforeDefault &&
-                    prefixProp == "A_",
+                    prefixProp == "_",
                     $"HasDefaultStyle={HasStyle(wb, "Okely Excel Default")}, NumFmt={ws.Range["B2"].NumberFormat}, PrefixProp={prefixProp}");
 
                 // 8. Copy quoted sheet reference with embedded apostrophe
@@ -425,6 +441,43 @@ namespace OkelyOffice.IntegrationTests
                     $"Result={value}, actual interval={actualBand}, synthetic interval={syntheticBand}");
             }
             for (int row = 2; row <= 6; row++) { ws.Cells[row, 8].Value2 = 90 + row * 5; ws.Cells[row, 9].Value2 = 2019 + row; }
+        }
+
+        private static void VerifyLegacyStyles(IntegrationContext ctx, dynamic app, dynamic addInObj)
+        {
+            dynamic legacy = app.Workbooks.Add();
+            try
+            {
+                dynamic cells = legacy.Worksheets[1].Cells;
+                legacy.Styles.Add("A_Link Same");
+                legacy.Styles.Add("Z_0.0m").NumberFormat = "0.000";
+                cells[1, 1].Style = "Normal";
+                cells[1, 1].Formula = "=1+1";
+                cells[1, 1].NumberFormat = "0.00";
+                cells[1, 2].Style = "Z_0.0m";
+                cells[1, 1].Select();
+                addInObj.InvokeCommand("ApplyModelRole", "LinkSame");
+                ctx.Check("Excel", "Legacy A_ compact suffix works without a prefix property",
+                    Convert.ToString(cells[1, 1].Style.Name) == "A_Link Same" && Convert.ToString(cells[1, 1].Formula) == "=1+1",
+                    "Legacy role did not resolve to the existing style.");
+
+                legacy.CustomDocumentProperties.Add("OkelyModelStylePrefix", false, 4, "A_");
+                cells[1, 1].Style = "Normal";
+                cells[1, 1].NumberFormat = "0.00";
+                addInObj.InvokeCommand("ApplyModelRole", "LinkSame");
+                ctx.Check("Excel", "Saved legacy A_ prefix remains supported",
+                    Convert.ToString(cells[1, 1].Style.Name) == "A_Link Same", "Saved legacy prefix was ignored.");
+                addInObj.InvokeCommand("LoadModelStyles", "");
+                addInObj.InvokeCommand("LoadFinanceStyles", "");
+                ctx.Check("Excel", "Loading underscore families preserves legacy styles and their applied cells",
+                    HasStyle(legacy, "_Link Same") && HasStyle(legacy, "__0.0m") &&
+                    Convert.ToString(legacy.CustomDocumentProperties["OkelyModelStylePrefix"].Value) == "_" &&
+                    Convert.ToString(cells[1, 1].Style.Name) == "A_Link Same" && Convert.ToString(cells[1, 1].Formula) == "=1+1" &&
+                    Convert.ToString(cells[1, 1].NumberFormat) == "0.00" &&
+                    Convert.ToString(cells[1, 2].Style.Name) == "Z_0.0m" && Convert.ToString(cells[1, 2].NumberFormat) == "0.000",
+                    $"Model={cells[1, 1].Style.Name}, Formula={cells[1, 1].Formula}, Format={cells[1, 1].NumberFormat}; Finance={cells[1, 2].Style.Name}, Format={cells[1, 2].NumberFormat}");
+            }
+            finally { legacy.Close(false); }
         }
 
         private static bool HasStyle(dynamic wb, string name)

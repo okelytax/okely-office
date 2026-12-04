@@ -7,6 +7,7 @@
         <group id="okelyHomeFormats" label="Okely Formats" insertAfterMso="GroupNumber">
           <button id="homeThousands" getLabel="GetThousandsLabel" keytip="OK" imageMso="NumberFormatAccounting" onAction="OnFormatAction" tag="ScaleThousands" getEnabled="GetScopeTargetEnabled" screentip="Thousands" getSupertip="GetFormatSupertip" />
           <button id="homeMillions" getLabel="GetMillionsLabel" keytip="OM" imageMso="NumberFormatAccounting" onAction="OnFormatAction" tag="ScaleMillions" getEnabled="GetScopeTargetEnabled" screentip="Millions" getSupertip="GetFormatSupertip" />
+          <button id="homeUnscaled" label="Unscaled" imageMso="ClearFormats" onAction="OnFormatAction" tag="Unscaled" getEnabled="GetScopeTargetEnabled" screentip="Unscaled" supertip="Remove display scaling and unit suffix while preserving decimals, currency, and negative convention." />
           <button id="homeDecimals" getLabel="GetDecimalsLabel" keytip="OD" imageMso="DecimalsIncrease" onAction="OnFormatAction" tag="Decimals" getEnabled="GetScopeTargetEnabled" screentip="Decimals" getSupertip="GetFormatSupertip" />
           <button id="homeDate" label="Date" keytip="OI" imageMso="DateAndTimeInsert" onAction="OnFormatAction" tag="DateFormat" getEnabled="GetScopeTargetEnabled" screentip="ISO Date" supertip="Apply yyyy-mm-dd date formatting to the active scope." />
           <button id="homeNegatives" getLabel="GetNegativesLabel" keytip="ON" imageMso="AccountingFormat" onAction="OnFormatAction" tag="Negatives" getEnabled="GetScopeTargetEnabled" screentip="Negative style" getSupertip="GetFormatSupertip" />
@@ -59,6 +60,16 @@
             <toggleButton id="homeTglReplaceAllSheets" label="All sheets" getPressed="GetReplaceAllSheetsPressed" onAction="OnReplaceAllSheetsToggle" getEnabled="GetReplaceMatchingPressed" />
           </menu>
         </group>
+        <group id="okelyHomeTools" label="Okely Tools" insertAfterMso="GroupStyles">
+          <button id="homeCfFlags" label="Flags" imageMso="ConditionalFormattingIconSetsGallery" onAction="OnConditionalAction" tag="Flags" screentip="Sign flags" supertip="Cycle native Excel 3-Flag icon sets. Values between -1 and 1 display no icon." />
+          <button id="homeCfColorScale" label="Colour Scale" imageMso="ConditionalFormattingColorScalesGallery" onAction="OnConditionalAction" tag="ColorScale" />
+          <button id="homeCfClearAll" label="Clear All" imageMso="ConditionalFormattingClearMenu" onAction="OnConditionalAction" tag="ClearAll" screentip="Clear conditional formats" supertip="Delete all conditional-formatting rules intersecting the selected areas." />
+          <button id="homeAddNames" label="Add Names" imageMso="NameDefine" onAction="OnLambdaAction" tag="AddNames" />
+          <button id="homeTaxReview" label="Tax Review" imageMso="TableInsertExcel" onAction="OnLambdaAction" tag="TaxReview" />
+          <button id="homeFinanceStyles" label="Finance" imageMso="AccountingFormat" onAction="OnStyleAction" tag="LoadFinanceStyles" screentip="Load 26 __ finance styles" supertip="Add or update the 26 __ number-format-only workbook styles and set default workbook palette slots." />
+          <button id="homePrepareSave" label="Prepare and Save" imageMso="FileSave" onAction="OnToolAction" tag="PrepareAndSave" screentip="Prepare and Save" supertip="Position every worksheet to A1 top-left across open windows and save the workbook." />
+          <button id="homeGridlines" label="Gridlines" imageMso="GridlinesExcel" onAction="OnToolAction" tag="Gridlines" />
+        </group>
         <group id="okelyHomeColors" getLabel="GetProfileGroupLabel" getVisible="GetBrandProfileVisible">
           <toggleButton id="homeColorText" label="Text" imageMso="FontColorPicker" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" />
           <toggleButton id="homeColorFill" label="Fill" imageMso="CellFillColorPicker" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" />
@@ -76,7 +87,8 @@
         </group>
       </tab>
 
-      <!-- Dedicated Okely Office tab -->
+      <!-- Omit positional attributes: Office appends this tab by default. A user's
+           customised tab order and tabs loaded later by other add-ins take precedence. -->
       <tab id="okelyExcelTab" label="Okely Office" keytip="OO">
         <!-- Number formats and Scope -->
         <group id="grpFormats" label="Okely Formats">
@@ -134,7 +146,7 @@
 
         <!-- Model Styles -->
         <group id="grpModelStyles" label="Model Styles">
-          <button id="btnLoadModelStyles" label="Load Model Styles" keytip="L" size="large" imageMso="CellStylesGallery" onAction="OnStyleAction" tag="LoadModelStyles" screentip="Load 25 A_ model styles" supertip="Add or update the 25 compact A_ workbook model styles using the workbook's Normal font and active profile colours. Preserves values, formulas, number formats, alignment, and unrelated styles." />
+          <button id="btnLoadModelStyles" label="Load Model Styles" keytip="L" size="large" imageMso="CellStylesGallery" onAction="OnStyleAction" tag="LoadModelStyles" screentip="Load 25 _ model styles" supertip="Add or update the 25 compact _ workbook model styles using the workbook's Normal font and active profile colours. Preserves values, formulas, number formats, alignment, and unrelated styles." />
           <gallery idMso="CellStylesGallery" size="large" />
           <menu id="mnuStyleOptions" label="Style Options" imageMso="StylesModifyStyle" screentip="Style options" supertip="Unprefixed model styles, Profile Quick Styles, Normal/Excel Default appearance, and shortcut visibility.">
             <button id="btnLoadUnprefixed" label="Load original unprefixed styles" onAction="OnStyleAction" tag="LoadUnprefixedStyles" />
@@ -229,7 +241,7 @@
 
         <!-- Tools & Advanced -->
         <group id="grpTools" label="Tools">
-          <button id="btnFinanceStyles" label="Finance" size="large" imageMso="AccountingFormat" onAction="OnStyleAction" tag="LoadFinanceStyles" screentip="Load 26 Z_ finance styles" supertip="Add or update the 26 Z_ number-format-only workbook styles and set default workbook palette slots." />
+          <button id="btnFinanceStyles" label="Finance" size="large" imageMso="AccountingFormat" onAction="OnStyleAction" tag="LoadFinanceStyles" screentip="Load 26 __ finance styles" supertip="Add or update the 26 __ number-format-only workbook styles and set default workbook palette slots." />
           <button id="btnInspect" label="Inspect" imageMso="Info" onAction="OnToolAction" tag="Inspect" screentip="Inspect selection" supertip="Show number format, style, alignment, wrapping, font, and active profile details for the selection." />
           <button id="btnPrepareSave" label="Prepare and Save" imageMso="FileSave" onAction="OnToolAction" tag="PrepareAndSave" screentip="Prepare and Save" supertip="Position every worksheet to A1 top-left across open windows (preserving hidden sheet visibility) and save the workbook." />
           <button id="btnFirstSheet" label="First Sheet" imageMso="GoToFirstRecord" onAction="OnToolAction" tag="FirstSheet" screentip="First visible sheet" supertip="Activate the first visible worksheet in tab order, select A1, and scroll to the top-left without saving." />

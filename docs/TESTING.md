@@ -17,6 +17,10 @@ The build accepts `-DotNetPath` for a locally installed SDK. Output still target
 
 Coverage includes attempted-name replacement rollback, forecast timelines and option validation, coloured number formats, Quick Style recovery persistence/reset failure/underline signatures, calculated defined-name values, quoted-sheet embedding, Word style XML/dependencies and partial-transfer rollback, story-safe cleanup/conversion, alignment, PowerPoint selected-paragraph offsets, configured approval guards, inline-save failure before export, and Classic Outlook Outbox/unsaved-compose guard regressions (transient unsaved compose drafts, post-save Drafts transition, persisted/shared/localised Outbox blocking, `Submitted=True` blocking, fail-closed unreadable/conflicting state, wrong-window and read-only export preservation, Explorer folder pre-guard without touching `Selection` or `ActiveInlineResponse`, and mid-flight state-change aborts).
 
+The safe Excel ribbon regression checks direct compact Home access to the marked controls, matching full-tab callbacks and scope gates, unique IDs, the native Cell Styles gallery, and default appended tab positioning. Native Excel tests additionally read the actual style collection to verify all 26 `__` financial formats precede all 25 `_` model styles, apply legacy `A_` role shortcuts with and without a saved prefix, and verify new-family loading preserves old `A_`/`Z_` applied cells, number formats, and formulas. Ribbon XML checks do not replace visual review at different window widths or with user-customised tab orders.
+
+Verified on 4 December 2026 (Australia/Perth): Release build passed; 38 unit tests, 101 combined safe-adapter/native Excel checks, and four validator regressions passed. The new Excel tests used disposable workbooks through an unregistered adapter. No new startup registration or installed ribbon layout was tested, and the installed build, external profile, and customised prompts were left unchanged.
+
 ## Disposable documents through unregistered adapters
 
 ```powershell

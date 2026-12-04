@@ -6,6 +6,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
+using System.Xml.Linq;
 using OkelyOffice.ComInterop.Dialogs;
 using OkelyOffice.Core;
 using OkelyOffice.Core.Excel;
@@ -48,6 +49,7 @@ namespace OkelyOffice.IntegrationTests
                 foreach (string host in new[] { "Excel", "Word", "PowerPoint", "Outlook" })
                     Assemblies[host] = Assembly.Load(File.ReadAllBytes(Path.Combine(_payload, "OkelyOffice." + host + ".dll")));
                 Check(ctx, "Setup", "D1 Office process names guarded", () => { Require(Program.IsOfficeProcessName("WINWORD") && !Program.IsOfficeProcessName("test")); });
+                Check(ctx, "Excel", "Compact Home controls reuse full-tab actions, native gallery remains, and custom tab appends by default", ExcelHomeRibbon);
                 Check(ctx, "Setup", "Setup ImportProfile validates JSON, saves cleanly, protects existing profile on error, and resets", () => SetupProfileImport(setupAssembly));
                 Check(ctx, "Excel", "D2 failed replacement restored through real name adapter", NameRollback);
                 Check(ctx, "Excel", "D5 backup persistence failure prevents every style write", BackupFailure);
@@ -111,6 +113,33 @@ namespace OkelyOffice.IntegrationTests
         {
             try { UiPrompts.ClearLastNotification(); action(); ctx.Pass(host, name); }
             catch (Exception ex) { ctx.Fail(host, name, (ex.InnerException ?? ex).ToString()); }
+        }
+
+        private static void ExcelHomeRibbon()
+        {
+            object addIn = Create("Excel", "ExcelAddIn");
+            string xml = (string)Call(addIn, "GetRibbonXml");
+            IntegrationContext.ValidateRibbonXml(xml);
+            XNamespace ns = "http://schemas.microsoft.com/office/2009/07/customui";
+            var doc = XDocument.Parse(xml);
+            var tabs = doc.Descendants(ns + "tab").ToList();
+            var home = tabs.Single(t => (string)t.Attribute("idMso") == "TabHome");
+            var full = tabs.Single(t => (string)t.Attribute("id") == "okelyExcelTab");
+            Require(!full.Attributes().Any(a => a.Name.LocalName.StartsWith("insert", StringComparison.Ordinal)));
+            Require(full.Descendants().Any(e => (string)e.Attribute("idMso") == "CellStylesGallery"));
+            Require((string)home.Elements(ns + "group").Single(g => (string)g.Attribute("id") == "okelyHomeFormats").Attribute("insertAfterMso") == "GroupNumber");
+            foreach (string tag in new[] { "ScaleThousands", "ScaleMillions", "Unscaled", "Decimals", "DateFormat", "Negatives", "Currency", "Flags", "ColorScale", "ClearAll", "AddNames", "TaxReview", "LoadFinanceStyles", "PrepareAndSave", "Gridlines" })
+            {
+                // Require a small direct button, rather than a duplicate hidden inside More.
+                var compact = home.Elements(ns + "group").Elements(ns + "button").Single(e => (string)e.Attribute("tag") == tag);
+                var original = full.Descendants(ns + "button").First(e => (string)e.Attribute("tag") == tag);
+                foreach (string attribute in new[] { "onAction", "getEnabled" })
+                    Require((string)compact.Attribute(attribute) == (string)original.Attribute(attribute));
+                Require((string)compact.Attribute("size") != "large");
+            }
+            var ids = doc.Descendants().Attributes("id").Select(a => a.Value).ToList();
+            Require(ids.Count == ids.Distinct(StringComparer.Ordinal).Count());
+            Require(!xml.Contains("FullRightClick"));
         }
 
         private static void SetupProfileImport(Assembly setupAssembly)

@@ -143,7 +143,9 @@ namespace OkelyOffice.Tests
             Assert.AreEqual(BorderEdgeStyle.DashedThin, wip.BottomBorder);
 
             // Arbitrary prefix support (Q18)
+            Assert.AreEqual("_H1", ModelStyleCatalog.GetStyleNameForPrefix(h1, ModelStyleCatalog.DefaultPrefix));
             Assert.AreEqual("A_H1", ModelStyleCatalog.GetStyleNameForPrefix(h1, "A_"));
+            Assert.AreEqual("A_Link Same", ModelStyleCatalog.GetStyleNameForPrefix(ModelStyleCatalog.FindByRoleKey("LinkSame"), "a_"));
             Assert.AreEqual("Heading 1", ModelStyleCatalog.GetStyleNameForPrefix(h1, ""));
             Assert.AreEqual("Custom_Heading 1", ModelStyleCatalog.GetStyleNameForPrefix(h1, "Custom_"));
 
@@ -153,12 +155,17 @@ namespace OkelyOffice.Tests
             Assert.IsTrue(ModelStyleCatalog.BuiltInQuickStyles.Any(q => q.Name == "Explanatory Text"));
             Assert.IsTrue(ModelStyleCatalog.BuiltInQuickStyles.Any(q => q.Name == "Warning Text"));
 
-            // 26 Z_ finance styles + FF recognition
+            // New finance family with legacy recognition; model names must not be finance styles.
             var fin = FinanceStyleCatalog.DefaultAll;
             Assert.AreEqual(26, fin.Count);
-            Assert.IsTrue(fin.All(s => s.Name.StartsWith("Z_", StringComparison.Ordinal)));
+            Assert.IsTrue(fin.All(s => s.Name.StartsWith("__", StringComparison.Ordinal)));
+            Assert.IsTrue(ModelStyleCatalog.All.All(s => s.CompactName.StartsWith("_", StringComparison.Ordinal) && !s.CompactName.StartsWith("__", StringComparison.Ordinal)));
+            Assert.AreEqual(51, fin.Select(s => s.Name).Concat(ModelStyleCatalog.All.Select(s => s.CompactName)).Distinct(StringComparer.OrdinalIgnoreCase).Count());
             Assert.IsTrue(fin.All(s => s.IncludeNumber && !s.IncludeFont && !s.IncludeAlignment && !s.IncludeBorder && !s.IncludePatterns && !s.IncludeProtection));
             Assert.IsTrue(FinanceStyleCatalog.IsRecognizedFinanceStyleName("Z_0.00"));
+            Assert.IsTrue(FinanceStyleCatalog.IsRecognizedFinanceStyleName("__0.00"));
+            Assert.IsFalse(FinanceStyleCatalog.IsRecognizedFinanceStyleName("_Input"));
+            Assert.AreEqual(FinanceStyleCatalog.FindByName("__0.00").NumberFormat, FinanceStyleCatalog.FindByName("Z_0.00").NumberFormat);
             Assert.IsTrue(FinanceStyleCatalog.IsRecognizedFinanceStyleName("FF 0.00"));
         }
 
