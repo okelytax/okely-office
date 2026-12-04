@@ -30,7 +30,7 @@ See [Microsoft's tab-position specification](https://learn.microsoft.com/en-us/o
 You do **not** need Git, Visual Studio, PowerShell, or administrator rights to install Okely Office.
 
 ### 1. Download the Installer
-Go to the **[Releases](../../releases)** page on GitHub and download **`OkelyOfficeSetup.exe`** from the latest release.
+Go to the **[Releases](https://github.com/okelytax/okely-office/releases)** page on GitHub and download **`OkelyOfficeSetup.exe`** from the latest release.
 
 > **Using a work laptop?** Because `OkelyOfficeSetup.exe` is an unsigned open-source installer, Windows SmartScreen or your IT endpoint policy may warn or block it. If SmartScreen shows *"Windows protected your PC"*, click **More info → Run anyway** (or ask your IT team to review the source code and `SHA256SUMS.txt` first; never bypass corporate security policies).
 

@@ -1,6 +1,6 @@
 # Windows cutover and rollback
 
-This is a manual runbook. Building and validation do not install the suite. Complete pre-flight before disabling the existing installation. Keep the repository private; do not upload the backup, profile, prompts, mailbox exports, logs, or test documents to GitHub.
+This is a manual runbook. Building and validation do not install the suite. Complete pre-flight before disabling any existing installation. Never upload local backups, custom brand profiles, customised prompts, mailbox exports, logs, or test documents to GitHub.
 
 ## Accepted Outlook limitation in 09f0ef2
 
@@ -32,13 +32,13 @@ In an imported JSON profile, `label` supplies the ribbon group title, `swatchLab
 
 ## 1. Pull, build, and validate first
 
-Prerequisites: Git authenticated to the private repository, .NET Framework 4.8+, and either Visual Studio Build Tools/MSBuild or a .NET SDK. A GitHub connector connection does not authenticate the local Git client. Complete normal Git Credential Manager sign-in before cutover if needed. If corporate policy blocks a script or unsigned executable, obtain an approved deployment route from IT; do not lower policy or add broad exclusions.
+Prerequisites: Git, .NET Framework 4.8+, and either Visual Studio Build Tools/MSBuild or a .NET SDK. If corporate policy blocks a script or unsigned executable, obtain an approved deployment route from IT; do not lower policy or add broad exclusions.
 
 Keep all build, cache, temporary, test, and backup files in local storage:
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$repo = Join-Path $env:USERPROFILE '.codex\src\okely-office'
+$repo = Join-Path $env:LOCALAPPDATA 'OkelyOfficeBuild\src\okely-office'
 $env:TEMP = Join-Path $env:USERPROFILE '.cache\OkelyOffice\Temp'
 $env:TMP = $env:TEMP
 $env:DOTNET_CLI_HOME = Join-Path $env:USERPROFILE '.cache\OkelyOffice\DotNetHome'
@@ -82,7 +82,7 @@ The validator also reads the external profile, where present, to check for profi
 
 ```powershell
 # Set this to your external file; never save its contents in the repository.
-$privateAudit = Join-Path $env:USERPROFILE '.codex\PrivateAudit\denylist.json'
+$privateAudit = Join-Path $env:LOCALAPPDATA 'OkelyOfficeBuild\PrivateAudit\denylist.json'
 if (Test-Path -LiteralPath $privateAudit) {
     .\scripts\validate.ps1 -DenyListPath $privateAudit
     if ($LASTEXITCODE -ne 0) { throw 'Private-content audit failed.' }
@@ -101,7 +101,7 @@ function Assert-OfficeClosed {
 }
 Assert-OfficeClosed
 $stamp = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTimeOffset]::UtcNow, 'W. Australia Standard Time').ToString('yyyy-MM-dd-HHmm')
-$cutover = Join-Path $env:USERPROFILE ".codex\OkelyOfficeCutover\$stamp"
+$cutover = Join-Path $env:LOCALAPPDATA "OkelyOfficeCutover\$stamp"
 New-Item -ItemType Directory -Path $cutover, (Join-Path $cutover 'files'), (Join-Path $cutover 'registry'), (Join-Path $cutover 'quarantine'), (Join-Path $cutover 'new-package') -Force | Out-Null
 
 $legacyOutlookKey = 'HKCU:\Software\Microsoft\Office\Outlook\Addins\Okely.OfficeFormaters.OutlookAddIn'
@@ -201,7 +201,7 @@ if ($legacyDll) {
 }
 ```
 
-Do not move `PERSONAL.XLSB`, unrelated startup templates, SAP/other add-ins, or the external profile. The legacy Outlook DLL stays at its existing location with its Office load entry disabled. Its ProgID differs from the four new ProgIDs. Resolve differing prompt versions before testing those commands; the user-side file takes precedence.
+Do not move `PERSONAL.XLSB`, unrelated startup templates, third-party add-ins, or the external profile. The legacy Outlook DLL stays at its existing location with its Office load entry disabled. Its ProgID differs from the four new ProgIDs. Resolve differing prompt versions before testing those commands; the user-side file takes precedence.
 
 ## 4. Install per user
 
@@ -319,4 +319,4 @@ foreach ($addIn in $manifest.AddIns) {
 
 Then run the template/legacy-registration restoration portion above, leaving the original profile and customised prompts in place. This fallback disables the new suite but does not claim a complete uninstall; IT must complete removal through an approved route. Do not manually delete unrelated CLSIDs or Resiliency entries. If policy forces either suite to load, stop reopening Office until IT resolves that policy conflict.
 
-Reopen each host and verify the legacy Ribbon works, the new Ribbon is absent, and profile/prompt customisations are available. Keep backups until the replacement has completed the agreed acceptance checks. No public release is part of this runbook.
+Reopen each host and verify the legacy Ribbon works, the new Ribbon is absent, and profile/prompt customisations are available. Keep local backups until the replacement has completed your acceptance checks.

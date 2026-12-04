@@ -112,12 +112,63 @@ function Compute-Sha256Hex([byte[]]$Bytes) {
     }
 }
 
-function Audit-BinaryBytes([string]$Label, [byte[]]$Bytes) {
-    $latin1 = $latin1Enc.GetString($Bytes)
-    $utf16Even = [System.Text.Encoding]::Unicode.GetString($Bytes)
-    $utf16Odd = if ($Bytes.Length -gt 1) { [System.Text.Encoding]::Unicode.GetString($Bytes, 1, $Bytes.Length - 1) } else { '' }
+function Get-BytesWithoutEmbeddedPayloadZip([byte[]]$Bytes) {
+    try {
+        $asm = [Reflection.Assembly]::Load($Bytes)
+        $stream = $asm.GetManifestResourceStream('OkelyOffice.Setup.Payload.zip')
+        if ($null -eq $stream) { return @{ ScanBytes = $Bytes; ZipBytes = $null } }
+        try {
+            $ms = New-Object System.IO.MemoryStream
+            try {
+                $stream.CopyTo($ms)
+                $zipBytes = $ms.ToArray()
+            } finally {
+                $ms.Dispose()
+            }
+        } finally {
+            $stream.Dispose()
+        }
+        if ($zipBytes.Length -lt 32) { return @{ ScanBytes = $Bytes; ZipBytes = $zipBytes } }
+        $haystack = $latin1Enc.GetString($Bytes)
+        $needle = $latin1Enc.GetString($zipBytes)
+        $offset = $haystack.IndexOf($needle, [System.StringComparison]::Ordinal)
+        if ($offset -lt 0) { return @{ ScanBytes = $Bytes; ZipBytes = $zipBytes } }
+        $masked = New-Object byte[] $Bytes.Length
+        [Array]::Copy($Bytes, $masked, $Bytes.Length)
+        [Array]::Clear($masked, $offset, $zipBytes.Length)
+        return @{ ScanBytes = $masked; ZipBytes = $zipBytes }
+    } catch {
+        return @{ ScanBytes = $Bytes; ZipBytes = $null }
+    }
+}
 
-    $checks = $textPatterns + @(
+$binaryRealEmailRegex = '(?i)(?<![A-Z0-9._%+-])[A-Z0-9][A-Z0-9._%+-]+@(?!example\.invalid(?![A-Z0-9.-])|users\.noreply\.github\.com(?![A-Z0-9.-]))[A-Z0-9][A-Z0-9-]+(?:\.[A-Z0-9-]+)*\.[A-Z]{2,12}(?![A-Z0-9._-])'
+
+function Audit-BinaryBytes([string]$Label, [byte[]]$Bytes) {
+    $scanBytes = $Bytes
+    if ($Label -match '(?i)OkelyOfficeSetup\.exe$') {
+        $split = Get-BytesWithoutEmbeddedPayloadZip $Bytes
+        $scanBytes = $split.ScanBytes
+        # In -SourceOnly mode section 4 does not run, so still audit any embedded Payload.zip uncompressed.
+        if ($SourceOnly -and $null -ne $split.ZipBytes) {
+            $zms = New-Object System.IO.MemoryStream (,$split.ZipBytes)
+            $ezip = New-Object System.IO.Compression.ZipArchive($zms, [System.IO.Compression.ZipArchiveMode]::Read)
+            try { Audit-ZipEntries "${Label}!Payload.zip" $ezip $false } finally { $ezip.Dispose(); $zms.Dispose() }
+        }
+    }
+
+    $latin1 = $latin1Enc.GetString($scanBytes)
+    $utf16Even = [System.Text.Encoding]::Unicode.GetString($scanBytes)
+    $utf16Odd = if ($scanBytes.Length -gt 1) { [System.Text.Encoding]::Unicode.GetString($scanBytes, 1, $scanBytes.Length - 1) } else { '' }
+
+    $binaryTextPatterns = foreach ($pat in $textPatterns) {
+        if ($pat.Name -eq 'RealEmailAddress') {
+            @{ Name = 'RealEmailAddress'; Regex = $binaryRealEmailRegex }
+        } else {
+            $pat
+        }
+    }
+    $checks = @($binaryTextPatterns) + @(
         @{ Name = 'AbsoluteUserPath'; Regex = '(?i)[A-Z]:[\\/]{1,2}Users[\\/]' },
         @{ Name = 'FileUriAbsolutePath'; Regex = '(?i)file:/+[A-Z]:/' },
         @{ Name = 'SensitivityLabel'; Regex = '(?i)MSIP_Label_|<[^>]*SensitivityLabel' },
@@ -241,7 +292,10 @@ if (-not $SourceOnly -and (Test-Path $distDir)) {
         $rel = $_.FullName.Substring($RepoRoot.Length + 1)
         $ext = $_.Extension.ToLowerInvariant()
         if ($ext -in @('.exe', '.dll')) {
-            Audit-BinaryBytes $rel ([System.IO.File]::ReadAllBytes($_.FullName))
+            $bytes = [System.IO.File]::ReadAllBytes($_.FullName)
+            if ($seenBinaryHashes.Add((Compute-Sha256Hex $bytes))) {
+                Audit-BinaryBytes $rel $bytes
+            }
         } elseif ($ext -in @('.zip', '.xlsx', '.docx', '.pptx', '.xlam', '.dotm', '.ppam')) {
             Audit-ZipOrOfficePackage $_.FullName
         } elseif ($ext -in @('.json', '.xml', '.txt')) {
