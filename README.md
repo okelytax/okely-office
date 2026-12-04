@@ -51,6 +51,8 @@ Want Okely Office to match your organisation's brand palette, fonts, bullet spac
 
 You can also inspect [docs/profile.example.json](docs/profile.example.json) to edit a profile by hand (legacy roaming `OfficeProfile.ini` with `Schema=1` is also supported). Your profile stays strictly local on your computer (`%LOCALAPPDATA%\OkelyOffice\profile.json`) and is never uploaded to GitHub.
 
+**Reinstalling an existing setup?** External profiles and customised prompts are preserved. A valid existing profile can automatically restore your organisation's colour labels and swatches after reinstalling the generic suite. A computer without a valid external profile uses the neutral defaults. See [profile discovery and clean reinstalls](docs/WINDOWS-CUTOVER.md#external-profiles-and-clean-reinstalls).
+
 ---
 
 ## How to Uninstall or Reset

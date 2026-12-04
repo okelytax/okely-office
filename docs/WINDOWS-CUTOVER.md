@@ -8,13 +8,19 @@ The cutover to `09f0ef2dedc4844ae1c68a3bc357a9e3cc92c8c0` was accepted on 3 Dece
 
 Save a new draft with **Ctrl+S** and confirm it is in Drafts before using formatting, Approval, or export commands while running the accepted `09f0ef2` installation. Keep the submitted-message and Outbox guards enabled.
 
-### Status of the save-first code correction
+### Status of the save-first correction: verified formatting on 4 December 2026
 
-- **Implemented on `main` (not yet installed):** A narrowly scoped, fail-closed `MailOutboxGuard` fix has been implemented in `OkelyOffice.Core` and `OkelyOffice.Outlook` to allow genuinely new, unsaved compose drafts (`Submitted=False`, `Sent=False`, readable empty `EntryID`, verified compose Inspector with `EditorType=4`/`WordEditor` or active inline response in a verified non-Outbox Explorer) without auto-saving, moving, or sending formatting targets, while preserving persisted/shared/localised Outbox blocking, `Submitted=True` blocking, Explorer folder pre-guards before `Selection`/`ActiveInlineResponse`, and pre-mutation/pre-export re-checks.
-- **Automated verification only:** Verified via unit tests, safe adapter/package integration regressions (cases A–H), validator regressions, and clean-room package auditing.
-- **Pending live verification and deployment approval:** The active installed binaries remain those built from `09f0ef2` until separately approved for installation. Do not treat the live Outlook save-first issue as resolved until the updated build is approved, installed, and verified in native Classic Outlook on a newly created, unsaved synthetic draft before first save (plus saved-draft and read-only smoke checks).
+- **Implemented and installed:** A narrowly scoped, fail-closed `MailOutboxGuard` correction in `OkelyOffice.Core` and `OkelyOffice.Outlook` permits positively verified transient unsaved compose items without auto-saving formatting targets. Submitted and persisted Outbox messages remain blocked, with Explorer folder checks before item retrieval and guard rechecks before mutations/exports. The approved build from `f101492a65599141d57a0b348dfd3697479243f9` replaced the earlier `09f0ef2` installation on 4 December 2026 (Australia/Perth).
+- **Verification completed:** Windows build, automated regressions, installer validation, and clean-room auditing passed. All four installed add-ins then loaded on startup, displayed one Ribbon with external profile controls, and passed basic disposable-content smoke checks. In native Classic Outlook, a new recipient-free draft still had an empty `EntryID` after its first successful formatting command; repeated formatting, table styling, and list/text preservation passed. The draft remained unsubmitted and was discarded unsaved. See [the verification record](TESTING.md#verified-fresh-install-4-december-2026).
+- **Remaining live checks:** Approval, exports, inline responses, shared stores, and actual queued/submitted-message transport cases are not claimed as live-verified. The save-first workaround above remains historical guidance for `09f0ef2`, rather than a requirement for the tested formatting flow in the new build. No mail was sent or queued by the tests, and no Office process was force-closed.
 
 Use a normal, 64-bit PowerShell session as the Office user. Do not elevate. The suite remains .NET Framework 4.8, AnyCPU, per-user HKCU COM add-ins for Excel, Word, PowerPoint, and Classic Outlook. New Outlook is unsupported. No XLAM, DOTM, PPAM, PIA, VSTO, macro-policy change, or VBProject trust setting is required for the new suite.
+
+## External profiles and clean reinstalls
+
+Removing and reinstalling suite binaries and COM registrations preserves external user configuration. An existing valid profile can therefore populate organisation-specific colour labels and swatches immediately after a clean reinstall. The generic installer does not need to contain those values.
+
+Normal profile discovery checks an explicit `OKELY_OFFICE_PROFILE_PATH`, then `ProfilePath` in user settings, then local `profile.json` or `OfficeProfile.ini` in the active data directory, and finally the roaming `%APPDATA%\Okely\OfficeFormaters\OfficeProfile.ini`. Roaming discovery is skipped for an isolated custom data directory. A valid roaming `Schema=1` profile can supply the palette without using the new JSON importer. Custom prompts remain in the external user prompt directory. Keep private profile values and prompts out of repository examples, binaries, test fixtures, and packaged prompt defaults.
 
 ## 1. Pull, build, and validate first
 
