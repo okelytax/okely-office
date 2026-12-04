@@ -73,6 +73,12 @@ namespace OkelyOffice.Excel
                 case "LoadFinanceStyles":
                     LoadFinanceStyles();
                     break;
+                case "ApplyProfileQuickStyles":
+                    ToggleProfileQuickStyles(true);
+                    break;
+                case "ResetProfileQuickStyles":
+                    ToggleProfileQuickStyles(false);
+                    break;
                 case "NormalAppearance":
                     ApplyAppearancePreset(useFreshExcelDefault: false);
                     break;
@@ -267,6 +273,7 @@ namespace OkelyOffice.Excel
 
             if (!enable)
             {
+                bool showedModifiedWarning = false;
                 dynamic existingPart = FindQuickStyleBackupXmlPart(wb, marker);
                 if (existingPart != null)
                 {
@@ -275,54 +282,74 @@ namespace OkelyOffice.Excel
                     if (!string.IsNullOrEmpty(storedSignature) &&
                         !string.Equals(storedSignature, currentSignature, StringComparison.OrdinalIgnoreCase))
                     {
-                        if (!UiPrompts.ShowConfirm("Okely Office - Reset Profile Quick Styles",
-                            "One or more Quick Styles appear to have been modified since the profile was applied.\n\n" +
-                            "Resetting Profile Quick Styles will replace the 19 built-in Quick Styles with fresh Excel defaults, which may overwrite later edits. Continue?"))
+                        showedModifiedWarning = true;
+                        if (!UiPrompts.ShowConfirm("Okely Office - Restore Built-in Excel Styles",
+                            "One or more built-in Excel styles appear to have been modified since the profile was applied.\n\n" +
+                            "Restoring built-in Excel styles will replace the 19 built-in styles with fresh Excel defaults, which may overwrite later edits. Continue?"))
                         {
                             return;
                         }
                     }
                 }
 
-                if (ResetBuiltInQuickStylesToFreshExcelDefaults(wb)) DeleteQuickStyleBackupXmlParts(wb, marker);
+                if (ResetBuiltInQuickStylesToFreshExcelDefaults(wb))
+                {
+                    DeleteQuickStyleBackupXmlParts(wb, marker);
+                    if (!showedModifiedWarning)
+                    {
+                        UiPrompts.ShowInfo("Okely Office - Restore Built-in Excel Styles",
+                            "Restored built-in Excel Cell Styles to fresh Excel defaults.");
+                    }
+                }
                 return;
             }
 
             if (!_ctrl.Profile.HasBrandProfile)
             {
-                UiPrompts.ShowInfo("Okely Office - Profile Quick Styles", "No valid external profile is loaded.");
+                UiPrompts.ShowInfo("Okely Office - Apply Brand to Built-in Styles", "No valid external brand profile is loaded.");
                 return;
             }
 
-            if (!UiPrompts.ShowConfirm("Okely Office - Profile Quick Styles",
-                $"Apply profile colours from '{_ctrl.Profile.Label}' to the 19 built-in Excel Quick Styles using the workbook's Normal font and base size?"))
+            if (!UiPrompts.ShowConfirm("Okely Office - Apply Brand to Built-in Styles",
+                $"Apply brand colours from '{_ctrl.Profile.Label}' to Excel's 19 built-in Cell Styles (with WCAG-readable contrast) using this workbook's Normal font and size?"))
             {
                 return;
             }
 
             // Persist and verify recovery metadata before the first style mutation.
-            if (FindQuickStyleBackupXmlPart(wb, marker) != null)
+            // If a backup already exists, preserve its original pre-brand <Styles> snapshot so re-applying refreshes styles safely.
+            dynamic priorBackupPart = FindQuickStyleBackupXmlPart(wb, marker);
+            string preBackupStylesXml = null;
+            dynamic recoveryPart = priorBackupPart;
+            if (priorBackupPart != null)
             {
-                UiPrompts.ShowWarning("Okely Office - Profile Quick Styles", "A profile backup already exists. Reset the profile before applying it again; the original backup was retained.");
-                return;
+                preBackupStylesXml = ExtractInnerStylesXml(Convert.ToString(priorBackupPart.XML));
             }
-            string preBackupStylesXml = CaptureBuiltInQuickStylesBackupXml(wb);
+            if (string.IsNullOrWhiteSpace(preBackupStylesXml))
+            {
+                preBackupStylesXml = CaptureBuiltInQuickStylesBackupXml(wb);
+            }
+
             string backupPrefix = $"<OkelyProfileQuickStyles xmlns=\"{QuickStyleBackupXmlNamespace}\" marker=\"{SecurityEscape(marker)}\" profile=\"{SecurityEscape(_ctrl.Profile.Label)}\"";
-            dynamic recoveryPart;
-            try
+            if (recoveryPart == null)
             {
-                recoveryPart = wb.CustomXMLParts.Add(backupPrefix + " state=\"pending\">" + preBackupStylesXml + "</OkelyProfileQuickStyles>");
-                if (recoveryPart == null || string.IsNullOrWhiteSpace(Convert.ToString(recoveryPart.XML)))
-                    throw new InvalidOperationException("Recovery XML could not be verified.");
-            }
-            catch (Exception ex)
-            {
-                UiPrompts.ShowError("Okely Office - Profile Quick Styles", "No styles were changed because recovery metadata could not be saved: " + ex.Message);
-                return;
+                try
+                {
+                    recoveryPart = wb.CustomXMLParts.Add(backupPrefix + " state=\"pending\">" + preBackupStylesXml + "</OkelyProfileQuickStyles>");
+                    if (recoveryPart == null || string.IsNullOrWhiteSpace(Convert.ToString(recoveryPart.XML)))
+                        throw new InvalidOperationException("Recovery XML could not be verified.");
+                }
+                catch (Exception ex)
+                {
+                    UiPrompts.ShowError("Okely Office - Apply Brand to Built-in Styles", "No styles were changed because recovery metadata could not be saved: " + ex.Message);
+                    return;
+                }
             }
 
             ReadWorkbookNormalFont(wb, out string baseFontName, out double baseFontSize);
+            Color paperColor = ModelStyleCatalog.ResolveRoleColor(_ctrl.Profile, ModelColorRole.Paper) ?? Color.White;
             var failures = new List<string>();
+            int updatedCount = 0;
 
             foreach (BuiltInQuickStyleSpec spec in ModelStyleCatalog.BuiltInQuickStyles)
             {
@@ -338,14 +365,17 @@ namespace OkelyOffice.Excel
                     style.Font.Underline = spec.Underline ? 2 : -4142; // xlUnderlineStyleSingle=2, xlUnderlineStyleNone=-4142
 
                     Color? fill = ModelStyleCatalog.ResolveRoleColor(_ctrl.Profile, spec.FillColorRole);
+                    Color background = fill ?? paperColor;
                     Color fontColor;
                     if (spec.FillColorRole == ModelColorRole.Primary && fill.HasValue)
                     {
-                        fontColor = _ctrl.Profile.Palette.ChooseContrastingTextColor(fill.Value);
+                        Color chosen = _ctrl.Profile.Palette.ChooseContrastingTextColor(fill.Value);
+                        fontColor = ColorPalette.EnsureReadableOnBackground(chosen, fill.Value, 4.5);
                     }
                     else
                     {
-                        fontColor = ModelStyleCatalog.ResolveRoleColor(_ctrl.Profile, spec.FontColorRole) ?? Color.Black;
+                        Color rawFont = ModelStyleCatalog.ResolveRoleColor(_ctrl.Profile, spec.FontColorRole) ?? Color.Black;
+                        fontColor = ColorPalette.EnsureReadableOnBackground(rawFont, background, 4.5);
                     }
                     style.Font.Color = ColorPalette.ToOleColor(fontColor);
 
@@ -359,15 +389,20 @@ namespace OkelyOffice.Excel
                         style.Interior.Pattern = -4142;
                     }
 
-                    Color borderColor = ModelStyleCatalog.ResolveRoleColor(_ctrl.Profile, spec.BorderColorRole) ?? _ctrl.Profile.Palette.GetColor(SwatchKind.Primary);
+                    Color rawBorder = ModelStyleCatalog.ResolveRoleColor(_ctrl.Profile, spec.BorderColorRole) ?? _ctrl.Profile.Palette.GetColor(SwatchKind.Primary);
+                    Color borderColor = ColorPalette.EnsureReadableOnBackground(
+                        ColorPalette.EnsureReadableOnBackground(rawBorder, background, 3.0),
+                        paperColor,
+                        3.0);
                     ApplyFourBorders(style, spec.LeftBorder, spec.TopBorder, spec.BottomBorder, spec.RightBorder, ColorPalette.ToOleColor(borderColor));
+                    updatedCount++;
                 }
                 catch (Exception ex) { failures.Add(spec.Name + ": " + ex.Message); }
             }
 
             if (failures.Count > 0)
             {
-                UiPrompts.ShowError("Okely Office - Profile Quick Styles", "Some styles could not be applied. Recovery XML was retained. " + string.Join("; ", failures));
+                UiPrompts.ShowError("Okely Office - Apply Brand to Built-in Styles", "Some styles could not be applied. Recovery XML was retained. " + string.Join("; ", failures));
                 return;
             }
 
@@ -385,8 +420,10 @@ namespace OkelyOffice.Excel
                 if (!string.Equals(ExtractXmlAttribute(Convert.ToString(completedPart.XML), "signature"), signature, StringComparison.Ordinal))
                     throw new InvalidOperationException("Completed profile signature could not be verified.");
                 recoveryPart.Delete();
+                UiPrompts.ShowInfo("Okely Office - Apply Brand to Built-in Styles",
+                    $"Applied '{_ctrl.Profile.Label}' colours to {updatedCount} built-in Excel style(s) with WCAG-readable contrast. Use 'Restore Built-in Excel Styles' anytime to revert.");
             }
-            catch (Exception ex) { UiPrompts.ShowError("Okely Office - Profile Quick Styles", "Styles were applied, but recovery metadata needs review. The original backup was retained. " + ex.Message); }
+            catch (Exception ex) { UiPrompts.ShowError("Okely Office - Apply Brand to Built-in Styles", "Styles were applied, but recovery metadata needs review. The original backup was retained. " + ex.Message); }
         }
 
         private bool ResetBuiltInQuickStylesToFreshExcelDefaults(dynamic wb)
@@ -646,6 +683,18 @@ namespace OkelyOffice.Excel
             }
         }
 
+        private static string ExtractInnerStylesXml(string xml)
+        {
+            if (string.IsNullOrWhiteSpace(xml)) return null;
+            int start = xml.IndexOf("<Styles>", StringComparison.Ordinal);
+            int end = xml.LastIndexOf("</Styles>", StringComparison.Ordinal);
+            if (start >= 0 && end > start)
+            {
+                return xml.Substring(start, (end + "</Styles>".Length) - start);
+            }
+            return null;
+        }
+
         private static string SecurityEscape(string value)
         {
             if (string.IsNullOrEmpty(value)) return string.Empty;
@@ -692,6 +741,7 @@ namespace OkelyOffice.Excel
                         dynamic local = GetOrAddStyle(wb, "Okely Workbook Normal");
                         CopyAppearanceOnly(normal, local);
                         AssignStyleIncludingHiddenRows(rng, local.Name);
+                        ResetDirectAppearanceOverrides(rng, local);
                     }
                     finally
                     {
@@ -735,6 +785,7 @@ namespace OkelyOffice.Excel
                 localDefault.Font.Subscript = false;
                 localDefault.Font.Superscript = false;
                 AssignStyleIncludingHiddenRows(rng, localDefault.Name);
+                ResetDirectAppearanceOverrides(rng, localDefault);
             }
             catch (Exception ex)
             {
@@ -775,6 +826,35 @@ namespace OkelyOffice.Excel
             try { destStyle.Font.TintAndShade = 0; } catch { }
             destStyle.Interior.Pattern = -4142; // xlPatternNone
             destStyle.Borders.LineStyle = -4142; // xlLineStyleNone
+        }
+
+        private static void ResetDirectAppearanceOverrides(dynamic targetRange, dynamic appearanceStyle)
+        {
+            try
+            {
+                string fontName = Convert.ToString(appearanceStyle.Font.Name);
+                double fontSize = Convert.ToDouble(appearanceStyle.Font.Size);
+                bool bold = Convert.ToBoolean(appearanceStyle.Font.Bold);
+                bool italic = Convert.ToBoolean(appearanceStyle.Font.Italic);
+                int underline = Convert.ToInt32(appearanceStyle.Font.Underline);
+                int fontColor = Convert.ToInt32(appearanceStyle.Font.Color);
+
+                foreach (dynamic area in targetRange.Areas)
+                {
+                    area.Font.Name = fontName;
+                    area.Font.Size = fontSize;
+                    area.Font.Bold = bold;
+                    area.Font.Italic = italic;
+                    area.Font.Underline = underline;
+                    area.Font.Strikethrough = false;
+                    area.Font.Subscript = false;
+                    area.Font.Superscript = false;
+                    area.Font.Color = fontColor;
+                    area.Interior.Pattern = -4142; // xlPatternNone
+                    area.Borders.LineStyle = -4142; // xlLineStyleNone
+                }
+            }
+            catch { }
         }
 
         private static void AssignStyleIncludingHiddenRows(dynamic targetRange, string styleName)

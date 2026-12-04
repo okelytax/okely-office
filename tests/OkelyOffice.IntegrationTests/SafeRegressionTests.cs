@@ -127,8 +127,19 @@ namespace OkelyOffice.IntegrationTests
             var full = tabs.Single(t => (string)t.Attribute("id") == "okelyExcelTab");
             Require(!full.Attributes().Any(a => a.Name.LocalName.StartsWith("insert", StringComparison.Ordinal)));
             Require(full.Descendants().Any(e => (string)e.Attribute("idMso") == "CellStylesGallery"));
-            Require((string)home.Elements(ns + "group").Single(g => (string)g.Attribute("id") == "okelyHomeFormats").Attribute("insertAfterMso") == "GroupNumber");
-            foreach (string tag in new[] { "ScaleThousands", "ScaleMillions", "Unscaled", "Decimals", "DateFormat", "Negatives", "Currency", "Flags", "ColorScale", "ClearAll", "AddNames", "TaxReview", "LoadFinanceStyles", "PrepareAndSave", "Gridlines" })
+
+            var homeGroups = home.Elements(ns + "group").ToList();
+            var homeFormats = homeGroups.Single(g => (string)g.Attribute("id") == "okelyHomeFormats");
+            var homeColors = homeGroups.Single(g => (string)g.Attribute("id") == "okelyHomeColors");
+            var homeTools = homeGroups.Single(g => (string)g.Attribute("id") == "okelyHomeTools");
+            Require((string)homeFormats.Attribute("insertAfterMso") == "GroupNumber");
+            Require((string)homeColors.Attribute("insertAfterMso") == "GroupStyles");
+            Require(homeTools.Attribute("insertAfterMso") == null && homeGroups.IndexOf(homeTools) > homeGroups.IndexOf(homeColors));
+            // Date removed from Home direct face (kept in Home -> More and full Okely Office tab)
+            Require(!homeFormats.Elements(ns + "button").Any(e => (string)e.Attribute("tag") == "DateFormat"));
+            Require(homeFormats.Descendants(ns + "button").Any(e => (string)e.Attribute("tag") == "DateFormat"));
+
+            foreach (string tag in new[] { "ScaleThousands", "ScaleMillions", "Unscaled", "Decimals", "Negatives", "Currency", "Flags", "ColorScale", "ClearAll", "AddNames", "TaxReview", "LoadFinanceStyles", "PrepareAndSave", "Gridlines" })
             {
                 // Require a small direct button, rather than a duplicate hidden inside More.
                 var compact = home.Elements(ns + "group").Elements(ns + "button").Single(e => (string)e.Attribute("tag") == tag);
@@ -137,6 +148,23 @@ namespace OkelyOffice.IntegrationTests
                     Require((string)compact.Attribute(attribute) == (string)original.Attribute(attribute));
                 Require((string)compact.Attribute("size") != "large");
             }
+
+            // Full Okely Office tab layout checks:
+            // Finance moved into Model Styles; Build indicator removed; Headings/Model Roles visible by default; Style Options cleaned up
+            var modelStylesGrp = full.Elements(ns + "group").Single(g => (string)g.Attribute("id") == "grpModelStyles");
+            var toolsGrp = full.Elements(ns + "group").Single(g => (string)g.Attribute("id") == "grpTools");
+            var headingsGrp = full.Elements(ns + "group").Single(g => (string)g.Attribute("id") == "grpHeadings");
+            var rolesGrp = full.Elements(ns + "group").Single(g => (string)g.Attribute("id") == "grpModelRoles");
+            var styleOpts = modelStylesGrp.Elements(ns + "menu").Single(m => (string)m.Attribute("id") == "mnuStyleOptions");
+            Require(modelStylesGrp.Elements(ns + "button").Any(b => (string)b.Attribute("id") == "btnFinanceStyles"));
+            Require(!toolsGrp.Elements(ns + "button").Any(b => (string)b.Attribute("id") == "btnFinanceStyles"));
+            Require(!toolsGrp.Descendants().Any(e => (string)e.Attribute("id") == "btnBuildIndicator"));
+            Require(toolsGrp.Elements(ns + "button").Any(b => (string)b.Attribute("id") == "btnBuildInfo"));
+            Require(headingsGrp.Attribute("getVisible") == null && rolesGrp.Attribute("getVisible") == null);
+            Require(!styleOpts.Descendants().Any(e => (string)e.Attribute("id") == "tglShowSeparateShortcuts" || (string)e.Attribute("id") == "btnLoadUnprefixed"));
+            Require(styleOpts.Elements(ns + "button").Any(b => (string)b.Attribute("tag") == "ApplyProfileQuickStyles"));
+            Require(styleOpts.Elements(ns + "button").Any(b => (string)b.Attribute("tag") == "ResetProfileQuickStyles"));
+
             var ids = doc.Descendants().Attributes("id").Select(a => a.Value).ToList();
             Require(ids.Count == ids.Distinct(StringComparer.Ordinal).Count());
             Require(!xml.Contains("FullRightClick"));

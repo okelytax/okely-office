@@ -153,6 +153,56 @@ namespace OkelyOffice.Core
         }
 
         /// <summary>
+        /// Ensures a foreground colour meets at least <paramref name="minContrastRatio"/> (WCAG 2.1 AA:
+        /// 4.5:1 for normal text, 3.0:1 for borders/non-text UI) against <paramref name="background"/>.
+        /// Already-readable colours are returned unchanged; overly bright/low-contrast brand colours are
+        /// smoothly darkened (on light backgrounds) or lightened (on dark backgrounds) while preserving hue.
+        /// </summary>
+        public static Color EnsureReadableOnBackground(Color foreground, Color background, double minContrastRatio = 4.5)
+        {
+            if (ContrastRatio(foreground, background) >= minContrastRatio)
+            {
+                return foreground;
+            }
+
+            bool lightBackground = RelativeLuminance(background) >= 0.179;
+            Color target = lightBackground ? Color.Black : Color.White;
+            if (ContrastRatio(target, background) < minContrastRatio)
+            {
+                return ContrastRatio(Color.Black, background) >= ContrastRatio(Color.White, background)
+                    ? Color.Black
+                    : Color.White;
+            }
+
+            double lo = 0.0;
+            double hi = 1.0;
+            Color best = target;
+            for (int i = 0; i < 16; i++)
+            {
+                double mid = (lo + hi) * 0.5;
+                Color candidate = BlendColors(foreground, target, mid);
+                if (ContrastRatio(candidate, background) >= minContrastRatio)
+                {
+                    best = candidate;
+                    hi = mid;
+                }
+                else
+                {
+                    lo = mid;
+                }
+            }
+            return best;
+        }
+
+        private static Color BlendColors(Color from, Color to, double t)
+        {
+            int r = Math.Max(0, Math.Min(255, (int)Math.Round(from.R + (to.R - from.R) * t)));
+            int g = Math.Max(0, Math.Min(255, (int)Math.Round(from.G + (to.G - from.G) * t)));
+            int b = Math.Max(0, Math.Min(255, (int)Math.Round(from.B + (to.B - from.B) * t)));
+            return Color.FromArgb(r, g, b);
+        }
+
+        /// <summary>
         /// Picks contrasting foreground text colour for a chosen fill colour:
         /// luma &lt; 145 selects Colour.paper (fallback white / caller lightFallback);
         /// luma &gt;= 145 selects Colour.primary (fallback black / caller darkFallback).

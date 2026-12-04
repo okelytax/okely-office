@@ -326,16 +326,28 @@ namespace OkelyOffice.IntegrationTests
                     hasNativeIconSet && hasNativeColorScale && hasNilRule,
                     $"IconSet={hasNativeIconSet}, ColorScale={hasNativeColorScale}, NilRule={hasNilRule}");
 
-                // 7c. Excel Default Appearance uses temp workbook Normal & preserves number format; prefix persisted in CustomDocumentProperties
+                // 7c. Appearance resets clear direct fill/font/border overrides while preserving number format; prefix persisted
                 ws.Range["B2"].Select();
                 string numFmtBeforeDefault = Convert.ToString(ws.Range["B2"].NumberFormat);
+                ws.Range["B2"].Interior.Color = 65535; // Direct yellow fill
+                ws.Range["B2"].Font.Bold = true;
+                addInObj.InvokeCommand("NormalAppearance", "");
+                int patternAfterNormal = Convert.ToInt32(ws.Range["B2"].Interior.Pattern);
+                bool boldAfterNormal = Convert.ToBoolean(ws.Range["B2"].Font.Bold);
+                // Re-apply direct fill on top of Okely Workbook Normal to confirm repeated reset also clears overrides
+                ws.Range["B2"].Interior.Color = 65535;
+                ws.Range["B2"].Font.Bold = true;
                 addInObj.InvokeCommand("ExcelDefaultAppearance", "");
+                int patternAfterDefault = Convert.ToInt32(ws.Range["B2"].Interior.Pattern);
+                bool boldAfterDefault = Convert.ToBoolean(ws.Range["B2"].Font.Bold);
                 string prefixProp = Convert.ToString(wb.CustomDocumentProperties["OkelyModelStylePrefix"].Value);
-                ctx.Check("Excel", "ExcelDefaultAppearance creates Okely Excel Default style preserving number format & persists _ prefix property",
+                ctx.Check("Excel", "Normal & ExcelDefaultAppearance clear direct overrides, preserve number format, and persist _ prefix property",
                     HasStyle(wb, "Okely Excel Default") &&
+                    patternAfterNormal == -4142 && !boldAfterNormal &&
+                    patternAfterDefault == -4142 && !boldAfterDefault &&
                     Convert.ToString(ws.Range["B2"].NumberFormat) == numFmtBeforeDefault &&
                     prefixProp == "_",
-                    $"HasDefaultStyle={HasStyle(wb, "Okely Excel Default")}, NumFmt={ws.Range["B2"].NumberFormat}, PrefixProp={prefixProp}");
+                    $"HasDefaultStyle={HasStyle(wb, "Okely Excel Default")}, Pat=({patternAfterNormal},{patternAfterDefault}), Bold=({boldAfterNormal},{boldAfterDefault}), NumFmt={ws.Range["B2"].NumberFormat}, PrefixProp={prefixProp}");
 
                 // 8. Copy quoted sheet reference with embedded apostrophe
                 ws.Range["B2:C3"].Select();

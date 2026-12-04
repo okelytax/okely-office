@@ -9,7 +9,6 @@
           <button id="homeMillions" getLabel="GetMillionsLabel" keytip="OM" imageMso="NumberFormatAccounting" onAction="OnFormatAction" tag="ScaleMillions" getEnabled="GetScopeTargetEnabled" screentip="Millions" getSupertip="GetFormatSupertip" />
           <button id="homeUnscaled" label="Unscaled" imageMso="ClearFormats" onAction="OnFormatAction" tag="Unscaled" getEnabled="GetScopeTargetEnabled" screentip="Unscaled" supertip="Remove display scaling and unit suffix while preserving decimals, currency, and negative convention." />
           <button id="homeDecimals" getLabel="GetDecimalsLabel" keytip="OD" imageMso="DecimalsIncrease" onAction="OnFormatAction" tag="Decimals" getEnabled="GetScopeTargetEnabled" screentip="Decimals" getSupertip="GetFormatSupertip" />
-          <button id="homeDate" label="Date" keytip="OI" imageMso="DateAndTimeInsert" onAction="OnFormatAction" tag="DateFormat" getEnabled="GetScopeTargetEnabled" screentip="ISO Date" supertip="Apply yyyy-mm-dd date formatting to the active scope." />
           <button id="homeNegatives" getLabel="GetNegativesLabel" keytip="ON" imageMso="AccountingFormat" onAction="OnFormatAction" tag="Negatives" getEnabled="GetScopeTargetEnabled" screentip="Negative style" getSupertip="GetFormatSupertip" />
           <button id="homeCurrency" getLabel="GetCurrencyLabel" keytip="OS" imageMso="CurrencyFormat" onAction="OnFormatAction" tag="Currency" getEnabled="GetScopeTargetEnabled" screentip="Currency symbol" getSupertip="GetFormatSupertip" />
           <menu id="homeZerosMenu" getLabel="GetZerosMenuLabel" keytip="OZ" imageMso="NumberFormatZero" getEnabled="GetScopeTargetEnabled" screentip="Zero display" supertip="Choose how zero values display (0, Dash, Nil, or Blank) without altering other sections.">
@@ -55,22 +54,13 @@
             <button id="homeExpCurr2" label="Currency 2 dp" onAction="OnFormatAction" tag="Currency2Dp" getEnabled="GetScopeTargetEnabled" />
             <button id="homeExpPct0" label="Percent 0 dp" onAction="OnFormatAction" tag="Percent0Dp" getEnabled="GetScopeTargetEnabled" />
             <button id="homeExpPct2" label="Percent 2 dp" onAction="OnFormatAction" tag="Percent2Dp" getEnabled="GetScopeTargetEnabled" />
+            <button id="homeExpDate" label="ISO Date (yyyy-mm-dd)" onAction="OnFormatAction" tag="DateFormat" getEnabled="GetScopeTargetEnabled" />
             <menuSeparator id="homeSepReplace" title="Format Replacement" />
             <toggleButton id="homeTglReplaceMatching" label="Replace matching formats" getPressed="GetReplaceMatchingPressed" onAction="OnReplaceMatchingToggle" />
             <toggleButton id="homeTglReplaceAllSheets" label="All sheets" getPressed="GetReplaceAllSheetsPressed" onAction="OnReplaceAllSheetsToggle" getEnabled="GetReplaceMatchingPressed" />
           </menu>
         </group>
-        <group id="okelyHomeTools" label="Okely Tools" insertAfterMso="GroupStyles">
-          <button id="homeCfFlags" label="Flags" imageMso="ConditionalFormattingIconSetsGallery" onAction="OnConditionalAction" tag="Flags" screentip="Sign flags" supertip="Cycle native Excel 3-Flag icon sets. Values between -1 and 1 display no icon." />
-          <button id="homeCfColorScale" label="Colour Scale" imageMso="ConditionalFormattingColorScalesGallery" onAction="OnConditionalAction" tag="ColorScale" />
-          <button id="homeCfClearAll" label="Clear All" imageMso="ConditionalFormattingClearMenu" onAction="OnConditionalAction" tag="ClearAll" screentip="Clear conditional formats" supertip="Delete all conditional-formatting rules intersecting the selected areas." />
-          <button id="homeAddNames" label="Add Names" imageMso="NameDefine" onAction="OnLambdaAction" tag="AddNames" />
-          <button id="homeTaxReview" label="Tax Review" imageMso="TableInsertExcel" onAction="OnLambdaAction" tag="TaxReview" />
-          <button id="homeFinanceStyles" label="Finance" imageMso="AccountingFormat" onAction="OnStyleAction" tag="LoadFinanceStyles" screentip="Load 26 __ finance styles" supertip="Add or update the 26 __ number-format-only workbook styles and set default workbook palette slots." />
-          <button id="homePrepareSave" label="Prepare and Save" imageMso="FileSave" onAction="OnToolAction" tag="PrepareAndSave" screentip="Prepare and Save" supertip="Position every worksheet to A1 top-left across open windows and save the workbook." />
-          <button id="homeGridlines" label="Gridlines" imageMso="GridlinesExcel" onAction="OnToolAction" tag="Gridlines" />
-        </group>
-        <group id="okelyHomeColors" getLabel="GetProfileGroupLabel" getVisible="GetBrandProfileVisible">
+        <group id="okelyHomeColors" getLabel="GetProfileGroupLabel" getVisible="GetBrandProfileVisible" insertAfterMso="GroupStyles">
           <toggleButton id="homeColorText" label="Text" imageMso="FontColorPicker" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" />
           <toggleButton id="homeColorFill" label="Fill" imageMso="CellFillColorPicker" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" />
           <menu id="homeColorSwatches" label="Swatches" imageMso="ShapeFillColorPicker">
@@ -84,6 +74,16 @@
             <button id="homeSwatchNegative" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Negative" />
             <button id="homeSwatchInk" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Ink" />
           </menu>
+        </group>
+        <group id="okelyHomeTools" label="Okely Tools">
+          <button id="homeCfFlags" label="Flags" imageMso="ConditionalFormattingIconSetsGallery" onAction="OnConditionalAction" tag="Flags" screentip="Sign flags" supertip="Cycle native Excel 3-Flag icon sets. Values between -1 and 1 display no icon." />
+          <button id="homeCfColorScale" label="Colour Scale" imageMso="ConditionalFormattingColorScalesGallery" onAction="OnConditionalAction" tag="ColorScale" />
+          <button id="homeCfClearAll" label="Clear All" imageMso="ConditionalFormattingClearMenu" onAction="OnConditionalAction" tag="ClearAll" screentip="Clear conditional formats" supertip="Delete all conditional-formatting rules intersecting the selected areas." />
+          <button id="homeAddNames" label="Add Names" imageMso="NameDefine" onAction="OnLambdaAction" tag="AddNames" />
+          <button id="homeTaxReview" label="Tax Review" imageMso="TableInsertExcel" onAction="OnLambdaAction" tag="TaxReview" />
+          <button id="homeFinanceStyles" label="Finance" imageMso="AccountingFormat" onAction="OnStyleAction" tag="LoadFinanceStyles" screentip="Load 26 __ finance styles" supertip="Add or update the 26 __ number-format-only workbook styles and set default workbook palette slots." />
+          <button id="homePrepareSave" label="Prepare and Save" imageMso="FileSave" onAction="OnToolAction" tag="PrepareAndSave" screentip="Prepare and Save" supertip="Position every worksheet to A1 top-left across open windows and save the workbook." />
+          <button id="homeGridlines" label="Gridlines" imageMso="GridlinesExcel" onAction="OnToolAction" tag="Gridlines" />
         </group>
       </tab>
 
@@ -146,20 +146,20 @@
 
         <!-- Model Styles -->
         <group id="grpModelStyles" label="Model Styles">
-          <button id="btnLoadModelStyles" label="Load Model Styles" keytip="L" size="large" imageMso="CellStylesGallery" onAction="OnStyleAction" tag="LoadModelStyles" screentip="Load 25 _ model styles" supertip="Add or update the 25 compact _ workbook model styles using the workbook's Normal font and active profile colours. Preserves values, formulas, number formats, alignment, and unrelated styles." />
+          <button id="btnLoadModelStyles" label="Load Model Styles" keytip="L" size="large" imageMso="CellStylesGallery" onAction="OnStyleAction" tag="LoadModelStyles" screentip="Load 25 _ model styles" supertip="Add or update the 25 compact _ workbook model styles using the workbook's Normal font and WCAG-accessible profile colours. Preserves values, formulas, number formats, alignment, and unrelated styles." />
+          <button id="btnFinanceStyles" label="Finance" size="large" imageMso="AccountingFormat" onAction="OnStyleAction" tag="LoadFinanceStyles" screentip="Load 26 __ finance styles" supertip="Add or update the 26 __ number-format-only workbook styles and set default workbook palette slots." />
           <gallery idMso="CellStylesGallery" size="large" />
-          <menu id="mnuStyleOptions" label="Style Options" imageMso="StylesModifyStyle" screentip="Style options" supertip="Unprefixed model styles, Profile Quick Styles, Normal/Excel Default appearance, and shortcut visibility.">
-            <button id="btnLoadUnprefixed" label="Load original unprefixed styles" onAction="OnStyleAction" tag="LoadUnprefixedStyles" />
-            <toggleButton id="tglProfileQuickStyles" label="Profile Quick Styles" getPressed="GetProfileQuickStylesPressed" getEnabled="GetProfileQuickStylesEnabled" getVisible="GetBrandProfileVisible" onAction="OnProfileQuickStylesToggle" />
-            <button id="btnNormalAppearance" label="Normal appearance" onAction="OnStyleAction" tag="NormalAppearance" />
-            <button id="btnExcelDefaultAppearance" label="Excel default appearance" onAction="OnStyleAction" tag="ExcelDefaultAppearance" />
-            <menuSeparator id="sepStyleVis" />
-            <toggleButton id="tglShowSeparateShortcuts" label="Show separate style shortcuts" getPressed="GetShowStyleShortcutsPressed" onAction="OnShowStyleShortcutsToggle" />
+          <menu id="mnuStyleOptions" label="Style Options" imageMso="StylesModifyStyle" screentip="Style options" supertip="Reset selected cells' font/fill/borders while keeping number formats, or apply/restore brand colours on Excel's built-in Cell Styles.">
+            <button id="btnNormalAppearance" label="Reset Cells to Workbook Normal" onAction="OnStyleAction" tag="NormalAppearance" screentip="Reset to Workbook Normal" supertip="Clear font, fill, and border formatting on selected cells back to this workbook's Normal style while preserving number formats and alignment." />
+            <button id="btnExcelDefaultAppearance" label="Reset Cells to Blank Excel Default" onAction="OnStyleAction" tag="ExcelDefaultAppearance" screentip="Reset to Blank Excel Default" supertip="Clear font, fill, and border formatting on selected cells back to a fresh blank Excel workbook's default font while preserving number formats and alignment." />
+            <menuSeparator id="sepStyleBrand" title="Built-in Excel Cell Styles" />
+            <button id="btnApplyProfileQuickStyles" label="Apply Brand to Built-in Styles" getEnabled="GetProfileQuickStylesEnabled" getVisible="GetBrandProfileVisible" onAction="OnStyleAction" tag="ApplyProfileQuickStyles" screentip="Apply brand colours to built-in styles" supertip="Recolour Excel's 19 built-in Cell Styles (Heading 1-4, Input, Output, Good, Bad, Neutral, etc.) using your brand profile with WCAG-accessible contrast. Saves a backup so you can restore defaults anytime." />
+            <button id="btnResetProfileQuickStyles" label="Restore Built-in Excel Styles" onAction="OnStyleAction" tag="ResetProfileQuickStyles" screentip="Restore built-in Excel styles" supertip="Restore Excel's 19 built-in Cell Styles back to fresh default Excel colours and borders." />
           </menu>
         </group>
 
-        <!-- Optional Headings group -->
-        <group id="grpHeadings" label="Headings" getVisible="GetShowStyleShortcutsVisible">
+        <!-- Headings group (visible by default) -->
+        <group id="grpHeadings" label="Headings">
           <button id="btnRoleTitle" label="Title" imageMso="StylesPaneTitle" onAction="OnModelRoleAction" tag="Title" />
           <button id="btnRoleH1" label="Heading 1" imageMso="OutlineShowDetail" onAction="OnModelRoleAction" tag="H1" />
           <button id="btnRoleH2" label="Heading 2" imageMso="OutlineShowDetail" onAction="OnModelRoleAction" tag="H2" />
@@ -168,8 +168,8 @@
           <button id="btnRoleTable" label="Table" imageMso="TableStyleGallery" onAction="OnModelRoleAction" tag="Table" />
         </group>
 
-        <!-- Optional Model Roles group (compact primary buttons + Other roles menu) -->
-        <group id="grpModelRoles" label="Model Roles" getVisible="GetShowStyleShortcutsVisible">
+        <!-- Model Roles group (visible by default) -->
+        <group id="grpModelRoles" label="Model Roles">
           <button id="btnRoleInput" label="Input" imageMso="CellStylesGallery" onAction="OnModelRoleAction" tag="Input" />
           <button id="btnRoleImport" label="Import" imageMso="CellStylesGallery" onAction="OnModelRoleAction" tag="Import" />
           <button id="btnRoleCalculation" label="Calculation" imageMso="CellStylesGallery" onAction="OnModelRoleAction" tag="Calculation" />
@@ -241,7 +241,6 @@
 
         <!-- Tools & Advanced -->
         <group id="grpTools" label="Tools">
-          <button id="btnFinanceStyles" label="Finance" size="large" imageMso="AccountingFormat" onAction="OnStyleAction" tag="LoadFinanceStyles" screentip="Load 26 __ finance styles" supertip="Add or update the 26 __ number-format-only workbook styles and set default workbook palette slots." />
           <button id="btnInspect" label="Inspect" imageMso="Info" onAction="OnToolAction" tag="Inspect" screentip="Inspect selection" supertip="Show number format, style, alignment, wrapping, font, and active profile details for the selection." />
           <button id="btnPrepareSave" label="Prepare and Save" imageMso="FileSave" onAction="OnToolAction" tag="PrepareAndSave" screentip="Prepare and Save" supertip="Position every worksheet to A1 top-left across open windows (preserving hidden sheet visibility) and save the workbook." />
           <button id="btnFirstSheet" label="First Sheet" imageMso="GoToFirstRecord" onAction="OnToolAction" tag="FirstSheet" screentip="First visible sheet" supertip="Activate the first visible worksheet in tab order, select A1, and scroll to the top-left without saving." />
@@ -257,7 +256,6 @@
             <button id="btnCopySheetRef" label="Copy sheet and cell reference" imageMso="Copy" onAction="OnToolAction" tag="CopySheetRef" />
             <button id="btnCopyFormulaRef" label="Copy formula reference" imageMso="FormulaMoreFunctionsMenu" onAction="OnToolAction" tag="CopyFormulaRef" />
           </menu>
-          <button id="btnBuildIndicator" getLabel="GetBuildIndicatorLabel" enabled="false" />
           <button id="btnBuildInfo" label="Build info" imageMso="Info" onAction="OnToolAction" tag="BuildInfo" />
         </group>
       </tab>

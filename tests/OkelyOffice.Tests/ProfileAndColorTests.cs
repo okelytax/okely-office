@@ -152,7 +152,7 @@ ApprovalGreeting=Hello team
             Assert.IsFalse(defaults.ExcelZuluUtc);
             Assert.IsFalse(defaults.ExcelReplaceMatchingFormats);
             Assert.IsFalse(defaults.ExcelReplaceAllSheets);
-            Assert.IsFalse(defaults.ExcelShowSeparateStyleShortcuts);
+            Assert.IsTrue(defaults.ExcelShowSeparateStyleShortcuts);
             Assert.IsFalse(defaults.OutlookZuluUtc);
         }
 
@@ -225,6 +225,60 @@ ApprovalGreeting=Hello team
             Assert.IsFalse(badModel.HasBrandProfile);
             Assert.IsTrue(badModel.ValidationErrors.Count >= 1);
             Assert.AreEqual("#EFF6FF", badModel.InputFillHex);
+        }
+
+        [Test]
+        public static void BrightBrandColoursAreDarkenedToMeetWcagAccessibilityOnAllModelStyles()
+        {
+            var brightProfile = ProfileConfig.ParseJson(@"{
+                ""label"": ""Bright Green Brand"",
+                ""palette"": {
+                    ""primary"": ""#0F2942"",
+                    ""accent"": ""#00FF41"",
+                    ""highlight"": ""#FFFF66"",
+                    ""positive"": ""#39FF14"",
+                    ""negative"": ""#FF5555"",
+                    ""ink"": ""#111827"",
+                    ""paper"": ""#FFFFFF""
+                },
+                ""modelColours"": {
+                    ""importFill"": ""#F0FDFA"",
+                    ""positiveFill"": ""#DCFCE7"",
+                    ""modelLink"": ""#00EE55""
+                }
+            }");
+            Assert.IsTrue(brightProfile.HasBrandProfile);
+
+            Color paper = Color.White;
+            foreach (var def in OkelyOffice.Core.Excel.ModelStyleCatalog.All)
+            {
+                Color bg = def.ResolveFillColor(brightProfile) ?? paper;
+                Color fg = def.ResolveFontColor(brightProfile);
+                double textRatio = ColorPalette.ContrastRatio(fg, bg);
+                Assert.IsTrue(textRatio >= 4.5, $"{def.CompactName} font contrast {textRatio:F2} < 4.5");
+
+                if (def.LeftBorder != OkelyOffice.Core.Excel.BorderEdgeStyle.None ||
+                    def.TopBorder != OkelyOffice.Core.Excel.BorderEdgeStyle.None ||
+                    def.BottomBorder != OkelyOffice.Core.Excel.BorderEdgeStyle.None ||
+                    def.RightBorder != OkelyOffice.Core.Excel.BorderEdgeStyle.None)
+                {
+                    Color border = def.ResolveBorderColor(brightProfile);
+                    double borderFillRatio = ColorPalette.ContrastRatio(border, bg);
+                    double borderPaperRatio = ColorPalette.ContrastRatio(border, paper);
+                    Assert.IsTrue(borderFillRatio >= 3.0 && borderPaperRatio >= 3.0,
+                        $"{def.CompactName} border contrast ({borderFillRatio:F2}/{borderPaperRatio:F2}) < 3.0");
+                }
+            }
+
+            // _Check Cell and _Import must preserve green hue while darkening bright neon green
+            var checkCell = OkelyOffice.Core.Excel.ModelStyleCatalog.FindByRoleKey("CheckCell");
+            Color checkFg = checkCell.ResolveFontColor(brightProfile);
+            Assert.IsTrue(checkFg.G > checkFg.R && checkFg.G > checkFg.B && checkFg.G < 200);
+
+            // Already-accessible neutral default accent (#2B6CB0 on #F0FDFA) stays unchanged
+            var neutral = ProfileConfig.CreateDefault();
+            Color neutralCheckFg = checkCell.ResolveFontColor(neutral);
+            Assert.AreEqual("#2B6CB0", ColorPalette.ToHex(neutralCheckFg));
         }
     }
 }

@@ -37,7 +37,7 @@ Follow these rules strictly:
    - `swatchLabels`: Short 1-to-2-word Ribbon labels matching our brand colour names.
    - `tableHeaderHex` & `tableHeaderTextHex`: Must achieve at least WCAG AA 4.5:1 contrast (e.g., `#FFFFFF` text on a dark `primary` table header).
    - `tableGridHex`: Subtle light grey/neutral for thin 0.5 pt inner table borders.
-   - `modelColours` (Excel financial model styles): Keep `*Fill` colours very pale/soft pastels so dark text stays effortless to read on screen and in print, while `modelInput`, `modelLink`, `referenceLink`, `negativeInk`, `modelNeutral`, and `modelMuted` are crisp, dark, readable text colours.
+   - `modelColours` (Excel financial model styles): Keep `*Fill` colours very pale/soft pastels so dark text stays effortless to read on screen and in print, while `accent`, `positive`, `modelInput`, `modelLink`, `referenceLink`, `negativeInk`, `modelNeutral`, and `modelMuted` achieve WCAG AA ≥ 4.5:1 contrast on light fills/white (Okely Office also automatically darkens overly bright style text/borders to preserve accessibility).
 3. Typography, bullets, and Outlook Approval rules:
    - `preferredFontFamily`: Our primary Windows/Office-safe corporate font (if our brand uses a web-only font, pick the approved Microsoft Office fallback font such as Aptos, Calibri, Segoe UI, or Arial).
    - `preferredBodyFontSizePt`: Whole number from 6 to 72 (typically 10 or 11).

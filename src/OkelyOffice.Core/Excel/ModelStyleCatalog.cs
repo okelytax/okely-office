@@ -75,18 +75,30 @@ namespace OkelyOffice.Core.Excel
 
         public Color ResolveFontColor(ProfileConfig profile)
         {
+            ProfileConfig effective = profile ?? ProfileConfig.CreateDefault();
+            Color paper = ModelStyleCatalog.ResolveRoleColor(effective, ModelColorRole.Paper) ?? Color.White;
+            Color background = ResolveFillColor(effective) ?? paper;
+
             if (FillColorRole == ModelColorRole.Primary)
             {
-                ProfileConfig effective = profile ?? ProfileConfig.CreateDefault();
                 Color fill = ModelStyleCatalog.ResolveRoleColor(effective, ModelColorRole.Primary) ?? Color.FromArgb(30, 58, 95);
-                return effective.Palette.ChooseContrastingTextColor(fill);
+                Color chosen = effective.Palette.ChooseContrastingTextColor(fill);
+                return ColorPalette.EnsureReadableOnBackground(chosen, fill, 4.5);
             }
-            return ModelStyleCatalog.ResolveRoleColor(profile, FontColorRole) ?? Color.FromArgb(17, 24, 39);
+
+            Color raw = ModelStyleCatalog.ResolveRoleColor(effective, FontColorRole) ?? Color.FromArgb(17, 24, 39);
+            return ColorPalette.EnsureReadableOnBackground(raw, background, 4.5);
         }
 
         public Color ResolveBorderColor(ProfileConfig profile)
         {
-            return ModelStyleCatalog.ResolveRoleColor(profile, BorderColorRole) ?? Color.FromArgb(30, 58, 95);
+            ProfileConfig effective = profile ?? ProfileConfig.CreateDefault();
+            Color paper = ModelStyleCatalog.ResolveRoleColor(effective, ModelColorRole.Paper) ?? Color.White;
+            Color background = ResolveFillColor(effective) ?? paper;
+            Color raw = ModelStyleCatalog.ResolveRoleColor(effective, BorderColorRole) ?? Color.FromArgb(30, 58, 95);
+            // Enforce WCAG 2.1 non-text contrast (>= 3.0:1) against both cell fill and page background.
+            Color readableOnFill = ColorPalette.EnsureReadableOnBackground(raw, background, 3.0);
+            return ColorPalette.EnsureReadableOnBackground(readableOnFill, paper, 3.0);
         }
     }
 
