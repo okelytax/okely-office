@@ -93,13 +93,18 @@ namespace OkelyOffice.Outlook
             bool completed = false;
             try
             {
-                if (OutlookController.IsSubmittedOrInOutbox((object)source))
+                MailGuardResult guard = OutlookController.EvaluateMailGuard((object)source, context);
+                if (!guard.IsAllowed)
                 {
-                    UiPrompts.ShowWarning("Okely Office - Approval", "Approval drafts cannot be prepared from submitted or Outbox messages.");
+                    UiPrompts.ShowWarning("Okely Office - Approval", OutlookController.FormatGuardBlockReason("Approval drafts", guard));
                     return;
                 }
 
-                bool isSentMail = OutlookController.IsItemSent((object)source);
+                if (!OutlookController.TryReadItemSent((object)source, out bool isSentMail))
+                {
+                    UiPrompts.ShowWarning("Okely Office - Approval", "Approval drafts cannot be prepared because message sent state could not be verified.");
+                    return;
+                }
                 string currentText = string.Empty;
                 if (!isSentMail)
                 {
@@ -126,6 +131,16 @@ namespace OkelyOffice.Outlook
                 }
 
                 int expectedAttachments = SafeGetInt(() => Convert.ToInt32(source.Attachments.Count));
+
+                // Re-verify guard immediately before creating the detached copy or forwarding.
+                MailGuardResult preCopyGuard = OutlookController.EvaluateMailGuard((object)source, context);
+                if (!preCopyGuard.IsAllowed ||
+                    !OutlookController.TryReadItemSent((object)source, out bool currentSent) ||
+                    currentSent != isSentMail)
+                {
+                    UiPrompts.ShowWarning("Okely Office - Approval", OutlookController.FormatGuardBlockReason("Approval drafts", preCopyGuard));
+                    return;
+                }
 
                 // Create detached copy (Forward for sent mail; OFT snapshot for unsent draft so original draft is never modified)
                 target = isSentMail
@@ -309,13 +324,18 @@ namespace OkelyOffice.Outlook
                 return;
             }
 
-            if (OutlookController.IsSubmittedOrInOutbox((object)srcMail))
+            MailGuardResult guard = OutlookController.EvaluateMailGuard((object)srcMail, context);
+            if (!guard.IsAllowed)
             {
-                UiPrompts.ShowWarning("Okely Office - Prompt Export", "Prompt export is blocked for submitted or Outbox messages.");
+                UiPrompts.ShowWarning("Okely Office - Prompt Export", OutlookController.FormatGuardBlockReason("Prompt export", guard));
                 return;
             }
 
-            bool isSent = OutlookController.IsItemSent((object)srcMail);
+            if (!OutlookController.TryReadItemSent((object)srcMail, out bool isSent))
+            {
+                UiPrompts.ShowWarning("Okely Office - Prompt Export", "Prompt export is blocked because message sent state could not be verified.");
+                return;
+            }
             if (requiresDraft && isSent)
             {
                 UiPrompts.ShowWarning("Okely Office - Prompt Export", $"{PromptTemplates.GetPrefixTag(kind)} requires an unsent draft.");
@@ -338,7 +358,7 @@ namespace OkelyOffice.Outlook
 
             try
             {
-                int attachCount = ExportPromptViaDetachedMsg(srcMail, srcWordDoc, promptText, stamp, isUnsentExport, destPath);
+                int attachCount = ExportPromptViaDetachedMsg(srcMail, srcWordDoc, context, requiresDraft, promptText, stamp, isUnsentExport, destPath);
                 if (!File.Exists(destPath) || new FileInfo(destPath).Length == 0)
                 {
                     throw new IOException("Exported MSG file is missing or empty.");
@@ -356,6 +376,8 @@ namespace OkelyOffice.Outlook
         private int ExportPromptViaDetachedMsg(
             dynamic srcMail,
             dynamic srcWordDoc,
+            object invokingContext,
+            bool requiresDraft,
             string promptText,
             DateTimeOffset timestamp,
             bool isUnsent,
@@ -371,6 +393,18 @@ namespace OkelyOffice.Outlook
             try
             {
                 int expectedAttachments = SafeGetInt(() => Convert.ToInt32(srcMail.Attachments.Count));
+
+                // Re-verify guard immediately before serialising the source email.
+                MailGuardResult preExportGuard = OutlookController.EvaluateMailGuard((object)srcMail, invokingContext);
+                if (!preExportGuard.IsAllowed)
+                {
+                    throw new InvalidOperationException(OutlookController.FormatGuardBlockReason("Prompt export", preExportGuard));
+                }
+                if (requiresDraft && OutlookController.IsItemSent((object)srcMail))
+                {
+                    throw new InvalidOperationException("Source draft is no longer unsent; export stopped.");
+                }
+
                 // SaveAs serializes the mailbox item to a local detached MSG without modifying or saving the mailbox item
                 srcMail.SaveAs(snapshotPath, OlMsgUnicode);
                 copy = _ctrl.App.Session.OpenSharedItem(snapshotPath);
@@ -453,8 +487,9 @@ namespace OkelyOffice.Outlook
 
         private string LoadExternalOrDefaultPrompt(PromptExportKind kind)
         {
-            string dllDir = Path.GetDirectoryName(typeof(OutlookExportAndApprovalCommands).Assembly.Location) ?? string.Empty;
-            string promptsSubDir = Path.Combine(dllDir, "Prompts");
+            string loc = typeof(OutlookExportAndApprovalCommands).Assembly.Location;
+            string dllDir = string.IsNullOrEmpty(loc) ? string.Empty : (Path.GetDirectoryName(loc) ?? string.Empty);
+            string promptsSubDir = string.IsNullOrEmpty(dllDir) ? string.Empty : Path.Combine(dllDir, "Prompts");
             string userPromptsDir = Path.Combine(SettingsStore.GetDefaultDataDirectory(), "Prompts");
             return PromptTemplates.LoadPromptText(kind, userPromptsDir, dllDir, promptsSubDir);
         }
@@ -498,6 +533,13 @@ namespace OkelyOffice.Outlook
                 string origSubject = SafeGetString(() => Convert.ToString(mail.Subject));
                 string exportSubject = origSubject;
 
+                MailGuardResult initialGuard = OutlookController.EvaluateMailGuard((object)mail, context);
+                if (!initialGuard.IsAllowed)
+                {
+                    skipped.Add($"{origSubject}: {OutlookController.FormatGuardBlockReason("Save Email", initialGuard)}");
+                    continue;
+                }
+
                 if (promptSubject)
                 {
                     string custom = UiPrompts.PromptTextInput(
@@ -514,44 +556,69 @@ namespace OkelyOffice.Outlook
 
                 try
                 {
-                    if (OutlookController.IsSubmittedOrInOutbox((object)mail))
+                    MailGuardResult postPromptGuard = OutlookController.EvaluateMailGuard((object)mail, context);
+                    if (!postPromptGuard.IsAllowed)
                     {
-                        skipped.Add($"{origSubject}: Blocked because message is submitted or in Outbox.");
+                        skipped.Add($"{origSubject}: {OutlookController.FormatGuardBlockReason("Save Email", postPromptGuard)}");
                         continue;
                     }
 
+                    if (!OutlookController.TryReadItemSent((object)mail, out bool isSent))
+                    {
+                        skipped.Add($"{origSubject}: Blocked because message sent state could not be verified.");
+                        continue;
+                    }
+
+                    object effectiveContext = context;
                     dynamic exportItem = mail;
                     string expectedDraftText = null;
                     int expectedDraftAttachments = -1;
-                    if (!OutlookController.IsItemSent((object)mail))
+                    if (!isSent)
                     {
                         dynamic editor = null;
                         if (OutlookController.IsExplorer(context))
                         {
+                            if (!OutlookController.TryValidateExplorerFolderBeforeItemAccess(
+                                context,
+                                allowArchiveReadOnlyFallback: false,
+                                allowNonMailFolderFallback: false,
+                                out _,
+                                out string folderErr))
+                            {
+                                throw new InvalidOperationException(folderErr);
+                            }
+
                             dynamic inline = ((dynamic)context).ActiveInlineResponse;
-                            if (inline != null && SameMailIdentity((object)inline, (object)mail))
+                            if (inline != null && OutlookController.SameComIdentity((object)inline, (object)mail))
                             {
                                 editor = ((dynamic)context).ActiveInlineResponseWordEditor;
                                 if (editor == null) throw new InvalidOperationException("The inline editor is unavailable. Pop out the draft and retry.");
                                 expectedDraftText = Convert.ToString(editor.Content.Text);
                                 mail.Display(false);
                                 dynamic inspector = mail.GetInspector;
-                                if (inspector == null || !SameMailIdentity((object)inspector.CurrentItem, (object)mail))
+                                if (inspector == null || !OutlookController.SameComIdentity((object)inspector.CurrentItem, (object)mail))
                                     throw new InvalidOperationException("The popped-out draft identity could not be verified.");
                                 editor = inspector.WordEditor;
                                 if (editor == null || NormaliseLineEndings(Convert.ToString(editor.Content.Text)) != NormaliseLineEndings(expectedDraftText))
                                     throw new InvalidOperationException("The popped-out draft does not match the latest inline text. No MSG was exported.");
+                                effectiveContext = (object)inspector;
                             }
                         }
                         if (editor == null)
                         {
-                            dynamic inspector = mail.GetInspector;
+                            dynamic inspector = OutlookController.IsInspector(effectiveContext)
+                                ? (dynamic)effectiveContext
+                                : mail.GetInspector;
+                            if (inspector == null || !OutlookController.SameComIdentity((object)inspector.CurrentItem, (object)mail))
+                                throw new InvalidOperationException("The draft Inspector identity could not be verified.");
                             editor = inspector.WordEditor;
                         }
                         if (editor == null) throw new InvalidOperationException("The draft editor is unavailable. Open the draft and retry.");
                         expectedDraftText = Convert.ToString(editor.Content.Text);
                         expectedDraftAttachments = Convert.ToInt32(mail.Attachments.Count);
-                        if (OutlookController.IsSubmittedOrInOutbox((object)mail)) throw new InvalidOperationException("The draft is now submitted or in Outbox.");
+                        MailGuardResult preSaveGuard = OutlookController.EvaluateMailGuard((object)mail, effectiveContext);
+                        if (!preSaveGuard.IsAllowed)
+                            throw new InvalidOperationException(OutlookController.FormatGuardBlockReason("Save Email", preSaveGuard));
                         exportItem.Save();
                         if (NormaliseLineEndings(Convert.ToString(exportItem.Body)) != NormaliseLineEndings(expectedDraftText))
                             throw new InvalidOperationException("Saved draft text does not match the editor. No MSG was exported.");
@@ -564,6 +631,12 @@ namespace OkelyOffice.Outlook
                         _ctrl.ZuluUtc,
                         isUnsentDraftExport: isUnsentExport);
                     string destPath = ExportNamingService.ResolveUniquePath(folder, fileName);
+
+                    MailGuardResult preSaveAsGuard = OutlookController.EvaluateMailGuard((object)exportItem, effectiveContext);
+                    if (!preSaveAsGuard.IsAllowed)
+                    {
+                        throw new InvalidOperationException(OutlookController.FormatGuardBlockReason("Save Email", preSaveAsGuard));
+                    }
 
                     exportItem.SaveAs(destPath, OlMsgUnicode);
                     if (!File.Exists(destPath) || new FileInfo(destPath).Length == 0)
@@ -618,24 +691,6 @@ namespace OkelyOffice.Outlook
             finally
             {
                 if (detached != null) { try { detached.Close(1); } catch { } ComHelper.SafeRelease((object)detached); }
-            }
-        }
-
-        private static bool SameMailIdentity(object left, object right)
-        {
-            if (ReferenceEquals(left, right)) return true;
-            if (left == null || right == null || !System.Runtime.InteropServices.Marshal.IsComObject(left) || !System.Runtime.InteropServices.Marshal.IsComObject(right)) return false;
-            IntPtr first = IntPtr.Zero, second = IntPtr.Zero;
-            try
-            {
-                first = System.Runtime.InteropServices.Marshal.GetIUnknownForObject(left);
-                second = System.Runtime.InteropServices.Marshal.GetIUnknownForObject(right);
-                return first == second;
-            }
-            finally
-            {
-                if (first != IntPtr.Zero) System.Runtime.InteropServices.Marshal.Release(first);
-                if (second != IntPtr.Zero) System.Runtime.InteropServices.Marshal.Release(second);
             }
         }
 
@@ -694,7 +749,7 @@ namespace OkelyOffice.Outlook
                     if (OutlookController.IsMailItem((object)item))
                     {
                         mail = item;
-                        if (!OutlookController.IsItemSent((object)item))
+                        if (OutlookController.TryReadItemSent((object)item, out bool isSent) && !isSent)
                         {
                             try { wordEditor = insp.WordEditor; } catch { }
                         }
@@ -708,6 +763,20 @@ namespace OkelyOffice.Outlook
 
             if (OutlookController.IsExplorer(context))
             {
+                // Inspect Explorer folder identity BEFORE touching ActiveInlineResponse or Selection.
+                if (!OutlookController.TryValidateExplorerFolderBeforeItemAccess(
+                    context,
+                    allowArchiveReadOnlyFallback: true,
+                    allowNonMailFolderFallback: false,
+                    out FolderOutboxStatus folderStatus,
+                    out string folderErr))
+                {
+                    err = folderStatus == FolderOutboxStatus.Outbox
+                        ? "This operation is blocked for submitted or Outbox messages."
+                        : folderErr;
+                    return false;
+                }
+
                 dynamic exp = context;
                 if (preferInlineDraft)
                 {
@@ -773,6 +842,20 @@ namespace OkelyOffice.Outlook
 
             if (OutlookController.IsExplorer(context))
             {
+                // Inspect Explorer folder identity BEFORE touching ActiveInlineResponse or Selection.
+                if (!OutlookController.TryValidateExplorerFolderBeforeItemAccess(
+                    context,
+                    allowArchiveReadOnlyFallback: true,
+                    allowNonMailFolderFallback: false,
+                    out FolderOutboxStatus folderStatus,
+                    out string folderErr))
+                {
+                    err = folderStatus == FolderOutboxStatus.Outbox
+                        ? "Save Email is blocked for submitted or Outbox messages."
+                        : folderErr;
+                    return list;
+                }
+
                 dynamic exp = context;
                 try
                 {

@@ -36,6 +36,12 @@ namespace OkelyOffice.Outlook
             CopyDetailResult result;
             if (OutlookController.IsMailItem((object)item))
             {
+                MailGuardResult guard = OutlookController.EvaluateMailGuard((object)item, context);
+                if (!guard.IsAllowed)
+                {
+                    UiPrompts.ShowWarning("Okely Office - Copy Details", OutlookController.FormatGuardBlockReason("Copy Details", guard));
+                    return;
+                }
                 MailTimingInput input = BuildMailInput(item);
                 if (tag == "ItemTime") result = ItemTimeFormatter.FormatEmailTime(input);
                 else if (tag == "PersonDay") result = ItemTimeFormatter.FormatSenderAndDay(input, _ctrl.ZuluUtc);
@@ -86,6 +92,20 @@ namespace OkelyOffice.Outlook
 
             if (OutlookController.IsExplorer(context))
             {
+                // Inspect Explorer folder identity BEFORE touching ActiveInlineResponse or Selection.
+                if (!OutlookController.TryValidateExplorerFolderBeforeItemAccess(
+                    context,
+                    allowArchiveReadOnlyFallback: true,
+                    allowNonMailFolderFallback: true,
+                    out FolderOutboxStatus folderStatus,
+                    out string folderErr))
+                {
+                    err = folderStatus == FolderOutboxStatus.Outbox
+                        ? "Copy Details is blocked for submitted or Outbox messages."
+                        : folderErr;
+                    return false;
+                }
+
                 dynamic exp = context;
                 try
                 {

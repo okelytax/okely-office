@@ -46,24 +46,36 @@ namespace OkelyOffice.Outlook
             switch (tag)
             {
                 case "Spacing0":
+                    if (!EnsureStillEditable(ctx, "Okely Office - Outlook")) return;
                     RunWithUndo((object)doc, "Okely Spacing 0", () => ApplySpacingOrIndent(sel, clearIndents: false));
                     break;
                 case "Indent0":
+                    if (!EnsureStillEditable(ctx, "Okely Office - Outlook")) return;
                     RunWithUndo((object)doc, "Okely Indent 0", () => ApplySpacingOrIndent(sel, clearIndents: true));
                     break;
                 case "CleanTable":
-                    RunCleanTable(doc, sel);
+                    RunCleanTable(ctx, doc, sel);
                     break;
                 case "CopyTable":
                     RunCopyTable(sel);
                     break;
                 case "PasteTable":
-                    RunPasteTable(doc, sel);
+                    RunPasteTable(ctx, doc, sel);
                     break;
                 case "Inspect":
                     RunInspect(doc, sel);
                     break;
             }
+        }
+
+        private bool EnsureStillEditable(EditableDraftContext ctx, string title)
+        {
+            if (!_ctrl.TryRevalidateEditableDraftForMutation(ctx, out string reason))
+            {
+                UiPrompts.ShowWarning(title, reason);
+                return false;
+            }
+            return true;
         }
 
         public void ExecuteMarginAction(string tag, object context)
@@ -84,6 +96,7 @@ namespace OkelyOffice.Outlook
                     UiPrompts.ShowWarning("Okely Office - Fixed Layout", "Place the caret in or select cells of a table first.");
                     return;
                 }
+                if (!EnsureStillEditable(ctx, "Okely Office - Fixed Layout")) return;
                 RunWithUndo((object)doc, "Okely Fixed Layout", () =>
                 {
                     foreach (dynamic tbl in tables)
@@ -101,6 +114,7 @@ namespace OkelyOffice.Outlook
                     UiPrompts.ShowWarning("Okely Office - Cell Indents 0", "Select table cells or place the caret inside a table cell.");
                     return;
                 }
+                if (!EnsureStillEditable(ctx, "Okely Office - Cell Indents 0")) return;
                 RunWithUndo((object)doc, "Okely Cell Indents 0", () =>
                 {
                     foreach (dynamic cell in targetCells)
@@ -143,6 +157,8 @@ namespace OkelyOffice.Outlook
                 }
                 uniformCm = parsed;
             }
+
+            if (!EnsureStillEditable(ctx, "Okely Office - Margins")) return;
 
             float deltaPt = (float)GeometryHelpers.CmToPoints(0.01);
             RunWithUndo((object)doc, "Okely Margins", () =>
@@ -203,6 +219,8 @@ namespace OkelyOffice.Outlook
 
             dynamic doc = ctx.WordDocument;
             dynamic sel = doc.Application.Selection;
+
+            if (!EnsureStillEditable(ctx, "Okely Office - Bullets")) return;
 
             RunWithUndo((object)doc, "Okely Bullets", () =>
             {
@@ -284,6 +302,8 @@ namespace OkelyOffice.Outlook
             dynamic doc = ctx.WordDocument;
             dynamic sel = doc.Application.Selection;
 
+            if (!EnsureStillEditable(ctx, "Okely Office - Positioning")) return;
+
             RunWithUndo((object)doc, "Okely Position", () =>
             {
                 if (TryGetSelectedShapes(sel, out List<dynamic> shapes))
@@ -330,6 +350,8 @@ namespace OkelyOffice.Outlook
 
             dynamic doc = ctx.WordDocument;
             dynamic sel = doc.Application.Selection;
+
+            if (!EnsureStillEditable(ctx, "Okely Office - Profile Colours")) return;
 
             RunWithUndo((object)doc, "Okely Profile Colour", () =>
             {
@@ -378,13 +400,15 @@ namespace OkelyOffice.Outlook
             });
         }
 
-        private void RunCleanTable(dynamic doc, dynamic sel)
+        private void RunCleanTable(EditableDraftContext ctx, dynamic doc, dynamic sel)
         {
             if (!TryResolveTargetCells(sel, out List<dynamic> cells))
             {
                 UiPrompts.ShowWarning("Okely Office - Clean Table", "Select table cells or a whole table first.");
                 return;
             }
+
+            if (!EnsureStillEditable(ctx, "Okely Office - Clean Table")) return;
 
             RunWithUndo((object)doc, "Okely Clean Table", () =>
             {
@@ -443,7 +467,7 @@ namespace OkelyOffice.Outlook
             };
         }
 
-        private void RunPasteTable(dynamic doc, dynamic sel)
+        private void RunPasteTable(EditableDraftContext ctx, dynamic doc, dynamic sel)
         {
             if (_tableSnapshot == null)
             {
@@ -455,6 +479,8 @@ namespace OkelyOffice.Outlook
                 UiPrompts.ShowWarning("Okely Office - Paste Table", "Place the caret in or select a target table first.");
                 return;
             }
+
+            if (!EnsureStillEditable(ctx, "Okely Office - Paste Table")) return;
 
             RunWithUndo((object)doc, "Okely Paste Table", () =>
             {

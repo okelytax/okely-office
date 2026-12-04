@@ -101,6 +101,12 @@ namespace OkelyOffice.Outlook
             }
             float bodySizePt = _ctrl.Profile.GetOutlookMailFontSizePt();
 
+            if (!_ctrl.TryRevalidateEditableDraftForMutation(ctx, out string recheckReason))
+            {
+                UiPrompts.ShowWarning("Okely Office - Paste & Format", recheckReason);
+                return;
+            }
+
             RunWithUndo((object)doc, "Okely Paste & Format", () =>
             {
                 int beforeLen = Convert.ToInt32(doc.Content.End);
@@ -178,6 +184,12 @@ namespace OkelyOffice.Outlook
                 try { inTable = Convert.ToBoolean(sel.Information[12]); } catch { } // wdWithInTable = 12
                 if (inTable && Convert.ToInt32(sel.Tables.Count) >= 1)
                 {
+                    if (!_ctrl.TryRevalidateEditableDraftForMutation(ctx, out string tableRecheckReason))
+                    {
+                        UiPrompts.ShowWarning("Okely Office - Format Selection", tableRecheckReason);
+                        return;
+                    }
+
                     dynamic tbl = sel.Tables[1];
                     RunWithUndo((object)doc, "Okely Format Table", () =>
                     {
@@ -188,6 +200,12 @@ namespace OkelyOffice.Outlook
 
                 UiPrompts.ShowInfo("Okely Office - Format Selection",
                     "Select draft body text to format, or place the caret inside a table to format that table. Existing draft content was left unchanged.");
+                return;
+            }
+
+            if (!_ctrl.TryRevalidateEditableDraftForMutation(ctx, out string recheckReason))
+            {
+                UiPrompts.ShowWarning("Okely Office - Format Selection", recheckReason);
                 return;
             }
 

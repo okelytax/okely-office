@@ -62,6 +62,14 @@ namespace OkelyOffice.IntegrationTests
                 Check(ctx, "Outlook", "D11 configured guard reaches Outlook controller", ApprovalGuard);
                 Check(ctx, "Outlook", "D12 failed inline pop-out aborts before Save or SaveAs", InlineFailure);
                 Check(ctx, "Outlook", "D12 detached MSG verification checks text and attachments, then closes", DetachedDraftVerification);
+                Check(ctx, "Outlook", "Case A unsaved compose with apparent Outbox parent works across formatting, Approval, and exports without Save/Move/Send", CaseA_UnsavedComposeWorksWithoutSaveMoveSend);
+                Check(ctx, "Outlook", "Case B same item after saving to Drafts and existing saved drafts continue to work", CaseB_SavedToDraftsAndExistingDraftsWork);
+                Check(ctx, "Outlook", "Case C persisted Outbox items (default, shared store, localised name, open Inspector) remain blocked", CaseC_PersistedOutboxItemsRemainBlocked);
+                Check(ctx, "Outlook", "Case D Submitted=True remains blocked for both empty and populated EntryID", CaseD_SubmittedTrueRemainsBlocked);
+                Check(ctx, "Outlook", "Case E unreadable or conflicting submission, identity, folder, or editor state never gains exception", CaseE_UnreadableOrConflictingStateFailsClosed);
+                Check(ctx, "Outlook", "Case F wrong window, non-mail, sent/plain-text editing restrictions, and read-only exports preserved", CaseF_WrongWindowNonMailRestrictionsAndReadOnlyExports);
+                Check(ctx, "Outlook", "Case G Explorer Outbox folder guard blocks without accessing Selection or ActiveInlineResponse", CaseG_ExplorerOutboxNeverTouchesSelectionOrInline);
+                Check(ctx, "Outlook", "Case H state change between initial validation and mutation/export stops safely", CaseH_StateChangeBeforeMutationOrExportStopsSafely);
                 if (directOffice)
                 {
                     if (hosts == "all" || hosts.Contains("excel")) ExcelIntegrationTests.Run(ctx);
@@ -287,11 +295,14 @@ namespace OkelyOffice.IntegrationTests
         private static void InlineFailure()
         {
             int saved = 0;
-            var mail = new FakeCom().Value("Class", 43).Value("Subject", "Synthetic draft").Value("Sent", false).Value("Submitted", false)
-                .Value("Parent", new FakeCom().Value("Name", "Drafts").Value("EntryID", "drafts").Value("Store", new FakeCom().Method("GetDefaultFolder", args => new FakeCom().Value("EntryID", "outbox"))))
+            var store = MakeStore("outbox");
+            var drafts = MakeFolder("Drafts", "drafts", store);
+            var inbox = MakeFolder("Inbox", "inbox", store);
+            var mail = new FakeCom().Value("Class", 43).Value("EntryID", "draft-inline-1").Value("Subject", "Synthetic draft").Value("Sent", false).Value("Submitted", false)
+                .Value("Parent", drafts)
                 .Method("Display", args => { throw new IOException("Injected pop-out failure"); })
                 .Method("Save", args => { saved++; return null; }).Method("SaveAs", args => { saved++; return null; });
-            var context = new FakeCom().Value("Class", 34).Value("ActiveInlineResponse", mail)
+            var context = new FakeCom().Value("Class", 34).Value("CurrentFolder", inbox).Value("ActiveInlineResponse", mail)
                 .Value("ActiveInlineResponseWordEditor", new FakeCom().Value("Content", new FakeCom().Value("Text", "Latest draft")));
             object controller = Create("Outlook", "OutlookController", new FakeCom());
             controller.GetType().GetProperty("SessionExportFolder").SetValue(controller, _payload);
@@ -320,6 +331,693 @@ namespace OkelyOffice.IntegrationTests
             }
             Require(closed == 3);
         }
+
+        private static FakeCom MakeStore(string outboxEntryId)
+        {
+            return new FakeCom().Method("GetDefaultFolder", args =>
+            {
+                int folderType = Convert.ToInt32(args[0]);
+                if (folderType == 4) return new FakeCom().Value("EntryID", outboxEntryId).Value("Name", "Outbox");
+                if (folderType == 5) return new FakeCom().Value("EntryID", outboxEntryId + "-sent").Value("Name", "Sent Items");
+                return new FakeCom().Value("EntryID", outboxEntryId + "-" + folderType).Value("Name", "Folder" + folderType);
+            });
+        }
+
+        private static FakeCom MakeFolder(string name, string entryId, FakeCom store, int defaultItemType = 0)
+        {
+            return new FakeCom().Value("Name", name).Value("EntryID", entryId).Value("Store", store).Value("DefaultItemType", defaultItemType);
+        }
+
+        private sealed class FakeWordHarness
+        {
+            public FakeCom Document;
+            public FakeCom Selection;
+            public FakeCom ParagraphFormat;
+            public FakeCom Font;
+            public FakeCom Cell;
+            public int UndoStarts;
+            public int FormatWrites;
+            public int PaddingWrites;
+        }
+
+        private static FakeWordHarness MakeWordHarness(string text)
+        {
+            var h = new FakeWordHarness();
+            h.ParagraphFormat = new FakeCom()
+                .Value("SpaceBefore", 12f).Value("SpaceAfter", 12f).Value("SpaceBeforeAuto", 0).Value("SpaceAfterAuto", 0)
+                .Value("LineSpacingRule", 1).Value("LeftIndent", 0f).Value("RightIndent", 0f).Value("FirstLineIndent", 0f);
+            h.ParagraphFormat.OnSet = (k, v) => h.FormatWrites++;
+            h.Font = new FakeCom().Value("Name", "Calibri").Value("Size", 11f);
+            h.Font.OnSet = (k, v) => h.FormatWrites++;
+
+            var listFormat = new FakeCom().Value("ListType", 0).Value("ListLevelNumber", 1);
+            var paraRange = new FakeCom().Value("Start", 0).Value("End", text.Length).Value("Text", text + "\r")
+                .Value("Font", h.Font).Value("ListFormat", listFormat).Value("ParagraphFormat", h.ParagraphFormat);
+            var para = new FakeCom().Value("Range", paraRange).Value("Format", h.ParagraphFormat);
+            var paras = new FakeList(para);
+
+            h.Cell = new FakeCom().Value("TopPadding", 1f).Value("BottomPadding", 1f).Value("LeftPadding", 1f).Value("RightPadding", 1f)
+                .Value("Range", new FakeCom().Value("Paragraphs", paras).Value("ParagraphFormat", h.ParagraphFormat).Value("Font", h.Font));
+            h.Cell.OnSet = (k, v) => { if (k.EndsWith("Padding")) h.PaddingWrites++; };
+            var tbl = new FakeCom().Value("Range", new FakeCom().Value("Start", 0).Value("End", text.Length).Value("Cells", new FakeList(h.Cell)));
+
+            var targetRange = new FakeCom().Value("Start", 0).Value("End", text.Length).Value("Tables", new FakeList())
+                .Value("Paragraphs", paras).Value("Font", h.Font).Value("ParagraphFormat", h.ParagraphFormat)
+                .Method("InsertBefore", args => null).Method("InsertAfter", args => null).Method("Select", args => null);
+
+            var undoRecord = new FakeCom()
+                .Method("StartCustomRecord", args => { h.UndoStarts++; return null; })
+                .Method("EndCustomRecord", args => null);
+
+            h.Selection = new FakeCom()
+                .Value("StoryType", 1).Value("Type", 1).Value("Start", 0).Value("End", text.Length)
+                .Value("Paragraphs", paras).Value("Font", h.Font).Value("ParagraphFormat", h.ParagraphFormat)
+                .Value("Information", new FakeCom { OnIndex = args => true })
+                .Value("Tables", new FakeList(tbl)).Value("Cells", new FakeList(h.Cell))
+                .Value("Range", targetRange);
+
+            var wordApp = new FakeCom().Value("Selection", h.Selection).Value("UndoRecord", undoRecord);
+            h.Document = new FakeCom()
+                .Value("Application", wordApp)
+                .Value("Content", new FakeCom().Value("Text", text).Value("End", text.Length + 1))
+                .Method("Range", args => targetRange);
+            return h;
+        }
+
+        private sealed class FakeMailHarness
+        {
+            public FakeCom Mail;
+            public FakeCom Inspector;
+            public FakeWordHarness Word;
+            public int SaveCalls;
+            public int SaveAsCalls;
+            public int MoveCalls;
+            public int SendCalls;
+            public int ForwardCalls;
+            public int DisplayCalls;
+            public string BodyText;
+        }
+
+        private static FakeMailHarness MakeMailHarness(FakeCom parentFolder, string entryId, bool sent, bool submitted, int bodyFormat = 2, string bodyText = "Synthetic draft body")
+        {
+            var m = new FakeMailHarness { BodyText = bodyText, Word = MakeWordHarness(bodyText) };
+            var recipients = new FakeCom().Value("Count", 0);
+            var attachments = new FakeCom().Value("Count", 0);
+            var userProps = new FakeCom().Method("Find", args => null);
+
+            m.Mail = new FakeCom()
+                .Value("Class", 43)
+                .Value("EntryID", entryId)
+                .Value("Sent", sent)
+                .Value("Submitted", submitted)
+                .Value("BodyFormat", bodyFormat)
+                .Value("Parent", parentFolder)
+                .Value("Subject", "Synthetic Subject")
+                .Value("Body", bodyText)
+                .Value("HTMLBody", "<html><body><p>" + bodyText + "</p></body></html>")
+                .Value("To", "")
+                .Value("CC", "")
+                .Value("SenderName", "Alex Rivera")
+                .Value("SenderEmailAddress", "alex@example.invalid")
+                .Value("SentOn", new DateTime(2026, 3, 1, 10, 0, 0, DateTimeKind.Utc))
+                .Value("ReceivedTime", new DateTime(2026, 3, 1, 10, 1, 0, DateTimeKind.Utc))
+                .Value("Recipients", recipients)
+                .Value("Attachments", attachments)
+                .Value("UserProperties", userProps)
+                .Method("Save", args => { m.SaveCalls++; return null; })
+                .Method("SaveAs", args =>
+                {
+                    m.SaveAsCalls++;
+                    string path = Convert.ToString(args[0]);
+                    if (!string.IsNullOrWhiteSpace(path)) File.WriteAllText(path, "Synthetic Outlook export");
+                    return null;
+                })
+                .Method("Move", args => { m.MoveCalls++; return m.Mail; })
+                .Method("Send", args => { m.SendCalls++; return null; })
+                .Method("Display", args => { m.DisplayCalls++; return null; });
+
+            m.Inspector = new FakeCom()
+                .Value("Class", 35)
+                .Value("CurrentItem", m.Mail)
+                .Value("EditorType", 4)
+                .Value("WordEditor", m.Word.Document);
+            m.Mail.Value("GetInspector", m.Inspector);
+            return m;
+        }
+
+        private sealed class FakeOutlookAppHarness
+        {
+            public FakeCom App;
+            public int CreateItemFromTemplateCalls;
+            public int ApprovalTargetSaves;
+            public int ApprovalTargetSends;
+            public readonly List<string> ApprovalBccAdded = new List<string>();
+            public int OpenSharedItemCalls;
+        }
+
+        private static FakeOutlookAppHarness MakeOutlookAppHarness(string expectedBodyText, int expectedAttachments = 0)
+        {
+            var a = new FakeOutlookAppHarness();
+            FakeCom MakeDetachedTarget(bool isApprovalTarget)
+            {
+                var targetWord = MakeWordHarness(expectedBodyText);
+                var recips = new FakeCom().Value("Count", 0)
+                    .Method("Add", args =>
+                    {
+                        string addr = Convert.ToString(args[0]);
+                        var r = new FakeCom().Value("Address", addr).Value("Type", 1);
+                        r.OnSet = (k, v) =>
+                        {
+                            if (isApprovalTarget && k == "Type" && Convert.ToInt32(v) == 3) a.ApprovalBccAdded.Add(addr);
+                        };
+                        return r;
+                    })
+                    .Method("Remove", args => null);
+                var marker = new FakeCom().Value("Value", false);
+                var props = new FakeCom().Method("Add", args => marker);
+                var target = new FakeCom()
+                    .Value("Class", 43)
+                    .Value("BodyFormat", 2)
+                    .Value("Subject", "")
+                    .Value("Body", expectedBodyText)
+                    .Value("HTMLBody", "<html><body><p>" + expectedBodyText + "</p></body></html>")
+                    .Value("Recipients", recips)
+                    .Value("Attachments", new FakeCom().Value("Count", expectedAttachments))
+                    .Value("UserProperties", props)
+                    .Method("Display", args => null)
+                    .Method("Save", args => { if (isApprovalTarget) a.ApprovalTargetSaves++; return null; })
+                    .Method("Send", args => { if (isApprovalTarget) a.ApprovalTargetSends++; return null; })
+                    .Method("SaveAs", args =>
+                    {
+                        string path = Convert.ToString(args[0]);
+                        if (!string.IsNullOrWhiteSpace(path)) File.WriteAllText(path, "Synthetic detached MSG");
+                        return null;
+                    })
+                    .Method("Close", args => null);
+                var targetInsp = new FakeCom().Value("Class", 35).Value("CurrentItem", target).Value("EditorType", 4).Value("WordEditor", targetWord.Document);
+                target.Value("GetInspector", targetInsp);
+                return target;
+            }
+
+            var session = new FakeCom()
+                .Method("GetDefaultFolder", args => new FakeCom().Value("EntryID", "drafts-default").Value("Name", "Drafts"))
+                .Method("OpenSharedItem", args => { a.OpenSharedItemCalls++; return MakeDetachedTarget(isApprovalTarget: false); });
+
+            a.App = new FakeCom()
+                .Value("Session", session)
+                .Method("CreateItemFromTemplate", args =>
+                {
+                    a.CreateItemFromTemplateCalls++;
+                    return MakeDetachedTarget(isApprovalTarget: true);
+                });
+            return a;
+        }
+
+        private static string CreateTempExportDir()
+        {
+            string dir = Path.Combine(Path.GetDirectoryName(_payload), "exp_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            return dir;
+        }
+
+        private static void CaseA_UnsavedComposeWorksWithoutSaveMoveSend()
+        {
+            var store = MakeStore("outbox-1");
+            var outbox = MakeFolder("Outbox", "outbox-1", store);
+            var drafts = MakeFolder("Drafts", "drafts-1", store);
+            var inbox = MakeFolder("Inbox", "inbox-1", store);
+            var draft = MakeMailHarness(outbox, entryId: "", sent: false, submitted: false, bodyFormat: 2, bodyText: "New unsaved draft text");
+            var appHarness = MakeOutlookAppHarness("New unsaved draft text");
+            object controller = Create("Outlook", "OutlookController", appHarness.App);
+            string exportDir = CreateTempExportDir();
+            controller.GetType().GetProperty("SessionExportFolder").SetValue(controller, exportDir);
+
+            // 1. Compose Inspector formatting + WordEditor actions succeed without Save, Move, or Send
+            Require((bool)Call(controller, "IsEditableDraftAvailable", draft.Inspector));
+            Call(controller, "ExecuteDraftAction", "FormatSelection", draft.Inspector);
+            Require(draft.Word.UndoStarts == 1 && draft.Word.FormatWrites > 0);
+            Call(controller, "ExecuteEditorAction", "Spacing0", draft.Inspector);
+            Require(draft.Word.UndoStarts == 2);
+            Call(controller, "ExecuteMarginAction", "All0", draft.Inspector);
+            Require(draft.Word.PaddingWrites == 4);
+            Require(draft.SaveCalls == 0 && draft.MoveCalls == 0 && draft.SendCalls == 0 && draft.SaveAsCalls == 0);
+
+            // 2. Approval works via detached OFT with configured Bcc guard and never saves/moves/sends source
+            Call(controller, "ExecuteExportOrApprovalAction", "Approval", draft.Inspector);
+            Require(appHarness.CreateItemFromTemplateCalls == 1 && appHarness.ApprovalTargetSaves == 1 && appHarness.ApprovalTargetSends == 0);
+            Require(appHarness.ApprovalBccAdded.Contains("do-not-send-test"));
+            Require(draft.SaveCalls == 0 && draft.MoveCalls == 0 && draft.SendCalls == 0 && draft.SaveAsCalls == 1);
+
+            // 3. Prompt export (ReviewDraft) works via detached MSG without calling Save/Move/Send on source
+            Call(controller, "ExecuteExportOrApprovalAction", "ReviewDraft", draft.Inspector);
+            Require(Directory.GetFiles(exportDir, "*_review-draft.msg").Length == 1);
+            Require(draft.SaveCalls == 0 && draft.MoveCalls == 0 && draft.SendCalls == 0);
+
+            // 4. Explicit Save Email works on unsaved compose draft (saves to Drafts then writes verified MSG)
+            draft.Mail.Method("Save", args =>
+            {
+                draft.SaveCalls++;
+                draft.Mail.Values["EntryID"] = "saved-by-export-1";
+                draft.Mail.Values["Parent"] = drafts;
+                return null;
+            });
+            Call(controller, "ExecuteExportOrApprovalAction", "SaveEmail", draft.Inspector);
+            Require(draft.SaveCalls == 1 && draft.SendCalls == 0 && draft.MoveCalls == 0);
+            Require(Directory.GetFiles(exportDir, "*.msg").Length >= 2);
+
+            // 5. Unsaved inline compose response in a verified non-Outbox Explorer also works across editing, Approval, and exports without Save/Move/Send
+            var inlineDraft = MakeMailHarness(outbox, entryId: "", sent: false, submitted: false, bodyFormat: 2, bodyText: "Unsaved inline reply");
+            var inlineApp = MakeOutlookAppHarness("Unsaved inline reply");
+            object inlineCtrl = Create("Outlook", "OutlookController", inlineApp.App);
+            string inlineDir = CreateTempExportDir();
+            inlineCtrl.GetType().GetProperty("SessionExportFolder").SetValue(inlineCtrl, inlineDir);
+            var explorer = new FakeCom().Value("Class", 34).Value("CurrentFolder", inbox)
+                .Value("ActiveInlineResponse", inlineDraft.Mail)
+                .Value("ActiveInlineResponseWordEditor", inlineDraft.Word.Document);
+            Require((bool)Call(inlineCtrl, "IsInlineDraftAvailable", explorer));
+            Call(inlineCtrl, "ExecuteEditorAction", "Spacing0", explorer);
+            Call(inlineCtrl, "ExecuteExportOrApprovalAction", "Approval", explorer);
+            Call(inlineCtrl, "ExecuteExportOrApprovalAction", "ReviewDraft", explorer);
+            Call(inlineCtrl, "ExecuteExportOrApprovalAction", "ChangeDraft", explorer);
+            Require(inlineDraft.Word.UndoStarts == 1 && inlineApp.ApprovalTargetSaves == 1 && inlineApp.ApprovalTargetSends == 0);
+            Require(Directory.GetFiles(inlineDir, "*_review-draft.msg").Length == 1);
+            Require(Directory.GetFiles(inlineDir, "*_change-draft.msg").Length == 1);
+            Require(inlineDraft.SaveCalls == 0 && inlineDraft.MoveCalls == 0 && inlineDraft.SendCalls == 0);
+        }
+
+        private static void CaseB_SavedToDraftsAndExistingDraftsWork()
+        {
+            var store = MakeStore("outbox-1");
+            var outbox = MakeFolder("Outbox", "outbox-1", store);
+            var drafts = MakeFolder("Drafts", "drafts-1", store);
+            var draft = MakeMailHarness(outbox, entryId: "", sent: false, submitted: false, bodyFormat: 2, bodyText: "Draft lifecycle text");
+            var appHarness = MakeOutlookAppHarness("Draft lifecycle text");
+            object controller = Create("Outlook", "OutlookController", appHarness.App);
+            string exportDir = CreateTempExportDir();
+            controller.GetType().GetProperty("SessionExportFolder").SetValue(controller, exportDir);
+
+            // Before save: works via transient unsaved compose exception
+            Require((bool)Call(controller, "IsEditableDraftAvailable", draft.Inspector));
+
+            // Transition the SAME item to saved Drafts state (EntryID populated, Parent = Drafts)
+            draft.Mail.Values["EntryID"] = "draft-saved-eid-1";
+            draft.Mail.Values["Parent"] = drafts;
+            Require((bool)Call(controller, "IsEditableDraftAvailable", draft.Inspector));
+            Call(controller, "ExecuteDraftAction", "FormatSelection", draft.Inspector);
+            Require(draft.Word.UndoStarts == 1);
+            Call(controller, "ExecuteExportOrApprovalAction", "Approval", draft.Inspector);
+            Require(appHarness.ApprovalTargetSaves == 1 && appHarness.ApprovalBccAdded.Contains("do-not-send-test"));
+            Call(controller, "ExecuteExportOrApprovalAction", "ReviewDraft", draft.Inspector);
+            Require(Directory.GetFiles(exportDir, "*_review-draft.msg").Length == 1);
+            Call(controller, "ExecuteExportOrApprovalAction", "SaveEmail", draft.Inspector);
+            Require(draft.SaveCalls == 1 && Directory.GetFiles(exportDir, "*.msg").Length >= 2);
+
+            // Existing saved draft selected in Drafts Explorer also supports Approval and SaveEmail
+            var draftsExplorer = new FakeCom().Value("Class", 34).Value("CurrentFolder", drafts)
+                .Value("ActiveInlineResponse", null)
+                .Value("Selection", new FakeList(draft.Mail));
+            Call(controller, "ExecuteExportOrApprovalAction", "Approval", draftsExplorer);
+            Call(controller, "ExecuteExportOrApprovalAction", "SaveEmail", draftsExplorer);
+            Require(appHarness.ApprovalTargetSaves == 2 && draft.SaveCalls == 2 && Directory.GetFiles(exportDir, "*.msg").Length >= 3);
+        }
+
+        private static void CaseC_PersistedOutboxItemsRemainBlocked()
+        {
+            var primaryStore = MakeStore("primary-outbox-1");
+            var sharedStore = MakeStore("shared-outbox-2");
+            var deStore = MakeStore("de-outbox-3");
+
+            var outboxFolders = new[]
+            {
+                MakeFolder("Outbox", "primary-outbox-1", primaryStore),
+                MakeFolder("Outbox", "shared-outbox-2", sharedStore),
+                MakeFolder("Postausgang", "de-outbox-3", deStore)
+            };
+
+            foreach (FakeCom folder in outboxFolders)
+            {
+                var queued = MakeMailHarness(folder, entryId: "persisted-outbox-eid", sent: false, submitted: false, bodyFormat: 2, bodyText: "Persisted queued mail");
+                var appHarness = MakeOutlookAppHarness("Persisted queued mail");
+                object controller = Create("Outlook", "OutlookController", appHarness.App);
+                string exportDir = CreateTempExportDir();
+                controller.GetType().GetProperty("SessionExportFolder").SetValue(controller, exportDir);
+
+                Require(!(bool)Call(controller, "IsEditableDraftAvailable", queued.Inspector));
+                Call(controller, "ExecuteDraftAction", "FormatSelection", queued.Inspector);
+                Require((UiPrompts.LastNotification ?? "").Contains("Outbox"));
+                Call(controller, "ExecuteEditorAction", "Spacing0", queued.Inspector);
+                Call(controller, "ExecuteExportOrApprovalAction", "Approval", queued.Inspector);
+                Call(controller, "ExecuteExportOrApprovalAction", "ReviewDraft", queued.Inspector);
+                Call(controller, "ExecuteExportOrApprovalAction", "Respond", queued.Inspector);
+                Call(controller, "ExecuteExportOrApprovalAction", "SaveEmail", queued.Inspector);
+
+                Require(queued.Word.UndoStarts == 0 && queued.Word.FormatWrites == 0);
+                Require(queued.SaveCalls == 0 && queued.SaveAsCalls == 0 && queued.MoveCalls == 0 && queued.SendCalls == 0);
+                Require(appHarness.CreateItemFromTemplateCalls == 0 && Directory.GetFiles(exportDir, "*.msg").Length == 0);
+            }
+        }
+
+        private static void CaseD_SubmittedTrueRemainsBlocked()
+        {
+            var store = MakeStore("outbox-1");
+            var outbox = MakeFolder("Outbox", "outbox-1", store);
+            var drafts = MakeFolder("Drafts", "drafts-1", store);
+
+            var combinations = new[]
+            {
+                Tuple.Create(outbox, ""),
+                Tuple.Create(outbox, "populated-eid-1"),
+                Tuple.Create(drafts, ""),
+                Tuple.Create(drafts, "populated-eid-2")
+            };
+
+            foreach (var combo in combinations)
+            {
+                var item = MakeMailHarness(combo.Item1, entryId: combo.Item2, sent: false, submitted: true, bodyFormat: 2, bodyText: "Submitted mail");
+                var appHarness = MakeOutlookAppHarness("Submitted mail");
+                object controller = Create("Outlook", "OutlookController", appHarness.App);
+                string exportDir = CreateTempExportDir();
+                controller.GetType().GetProperty("SessionExportFolder").SetValue(controller, exportDir);
+
+                Require(!(bool)Call(controller, "IsEditableDraftAvailable", item.Inspector));
+                Call(controller, "ExecuteDraftAction", "FormatSelection", item.Inspector);
+                Call(controller, "ExecuteEditorAction", "Spacing0", item.Inspector);
+                Call(controller, "ExecuteExportOrApprovalAction", "Approval", item.Inspector);
+                Call(controller, "ExecuteExportOrApprovalAction", "ReviewDraft", item.Inspector);
+                Call(controller, "ExecuteExportOrApprovalAction", "Respond", item.Inspector);
+                Call(controller, "ExecuteExportOrApprovalAction", "SaveEmail", item.Inspector);
+
+                Require(item.Word.UndoStarts == 0 && item.SaveCalls == 0 && item.SaveAsCalls == 0 && item.SendCalls == 0);
+                Require(appHarness.CreateItemFromTemplateCalls == 0 && Directory.GetFiles(exportDir, "*.msg").Length == 0);
+            }
+        }
+
+        private static void CaseE_UnreadableOrConflictingStateFailsClosed()
+        {
+            var store = MakeStore("outbox-1");
+            var outbox = MakeFolder("Outbox", "outbox-1", store);
+            var inbox = MakeFolder("Inbox", "inbox-1", store);
+            Type ctrlType = TypeFor("Outlook", "OutlookController");
+
+            // Empty EntryID with NO invoking window context must NOT bypass Outbox guard
+            var noContextMail = MakeMailHarness(outbox, entryId: "", sent: false, submitted: false);
+            MethodInfo singleArgGuard = ctrlType.GetMethod("IsSubmittedOrInOutbox", new[] { typeof(object) });
+            MethodInfo twoArgGuard = ctrlType.GetMethod("IsSubmittedOrInOutbox", new[] { typeof(object), typeof(object) });
+            Require((bool)singleArgGuard.Invoke(null, new object[] { noContextMail.Mail }));
+            Require((bool)twoArgGuard.Invoke(null, new object[] { noContextMail.Mail, null }));
+            Require(!(bool)twoArgGuard.Invoke(null, new object[] { noContextMail.Mail, noContextMail.Inspector }));
+
+            var mutators = new Action<FakeMailHarness>[]
+            {
+                m => { m.Mail.Values.Remove("Submitted"); m.Mail.OnGet = k => { if (k == "Submitted") throw new IOException("Unreadable Submitted"); return null; }; },
+                m => { m.Mail.Values["Submitted"] = null; },
+                m => { m.Mail.Values.Remove("Sent"); m.Mail.OnGet = k => { if (k == "Sent") throw new IOException("Unreadable Sent"); return null; }; },
+                m => { m.Mail.Values["Sent"] = null; },
+                m => { m.Mail.Values.Remove("EntryID"); m.Mail.OnGet = k => { if (k == "EntryID") throw new IOException("Unreadable EntryID"); return null; }; },
+                m => { m.Mail.Values["EntryID"] = 12345; },
+                m => { m.Mail.Values["Parent"] = null; },
+                m => { m.Mail.Values.Remove("Parent"); m.Mail.OnGet = k => { if (k == "Parent") throw new IOException("Unreadable Parent"); return null; }; },
+                m => { m.Mail.Values["Parent"] = new FakeCom().Value("Name", "Postausgang").Value("EntryID", "id-1").Value("Store", new FakeCom().Method("GetDefaultFolder", args => { throw new IOException("Store unavailable"); })); },
+                m => { m.Inspector.Values.Remove("EditorType"); m.Inspector.OnGet = k => { if (k == "EditorType") throw new IOException("Unreadable EditorType"); return null; }; },
+                m => { m.Inspector.Values["EditorType"] = 2; },
+                m => { m.Inspector.Values["WordEditor"] = null; },
+                m => { m.Inspector.Values.Remove("WordEditor"); m.Inspector.OnGet = k => { if (k == "WordEditor") throw new IOException("Unreadable WordEditor"); return null; }; },
+                m => { m.Mail.Values["Sent"] = true; }
+            };
+
+            foreach (var mutate in mutators)
+            {
+                var item = MakeMailHarness(outbox, entryId: "", sent: false, submitted: false);
+                mutate(item);
+                var appHarness = MakeOutlookAppHarness("Synthetic draft body");
+                object controller = Create("Outlook", "OutlookController", appHarness.App);
+                string exportDir = CreateTempExportDir();
+                controller.GetType().GetProperty("SessionExportFolder").SetValue(controller, exportDir);
+
+                Require(!(bool)Call(controller, "IsEditableDraftAvailable", item.Inspector));
+                Call(controller, "ExecuteDraftAction", "FormatSelection", item.Inspector);
+                Call(controller, "ExecuteExportOrApprovalAction", "Approval", item.Inspector);
+                Call(controller, "ExecuteExportOrApprovalAction", "ReviewDraft", item.Inspector);
+                Call(controller, "ExecuteExportOrApprovalAction", "SaveEmail", item.Inspector);
+                Require(item.Word.UndoStarts == 0 && item.SaveCalls == 0 && item.SaveAsCalls == 0 && appHarness.CreateItemFromTemplateCalls == 0);
+            }
+
+            // Empty EntryID with Outbox parent coming from Explorer Selection (NOT ActiveInlineResponse) must stay blocked
+            var selectedUnsaved = MakeMailHarness(outbox, entryId: "", sent: false, submitted: false);
+            var inboxExp = new FakeCom().Value("Class", 34).Value("CurrentFolder", inbox)
+                .Value("ActiveInlineResponse", null)
+                .Value("Selection", new FakeList(selectedUnsaved.Mail));
+            var app2 = MakeOutlookAppHarness("Synthetic draft body");
+            object ctrl2 = Create("Outlook", "OutlookController", app2.App);
+            string dir2 = CreateTempExportDir();
+            ctrl2.GetType().GetProperty("SessionExportFolder").SetValue(ctrl2, dir2);
+            Call(ctrl2, "ExecuteExportOrApprovalAction", "Approval", inboxExp);
+            Call(ctrl2, "ExecuteExportOrApprovalAction", "SaveEmail", inboxExp);
+            Require(selectedUnsaved.SaveCalls == 0 && selectedUnsaved.SaveAsCalls == 0 && app2.CreateItemFromTemplateCalls == 0);
+        }
+
+        private static void CaseF_WrongWindowNonMailRestrictionsAndReadOnlyExports()
+        {
+            var store = MakeStore("outbox-1");
+            var outbox = MakeFolder("Outbox", "outbox-1", store);
+            var inbox = MakeFolder("Inbox", "inbox-1", store);
+            Type ctrlType = TypeFor("Outlook", "OutlookController");
+
+            // 1. Wrong-window context: Inspector holds otherMail, not targetMail
+            var targetMail = MakeMailHarness(outbox, entryId: "", sent: false, submitted: false);
+            var otherMail = MakeMailHarness(outbox, entryId: "", sent: false, submitted: false);
+            object guardMismatch = Call(ctrlType, "EvaluateMailGuard", targetMail.Mail, otherMail.Inspector);
+            Require(!(bool)guardMismatch.GetType().GetProperty("IsAllowed").GetValue(guardMismatch));
+
+            // 2. Unsupported window context and non-mail item
+            var appHarness = MakeOutlookAppHarness("Received message body");
+            object controller = Create("Outlook", "OutlookController", appHarness.App);
+            string exportDir = CreateTempExportDir();
+            controller.GetType().GetProperty("SessionExportFolder").SetValue(controller, exportDir);
+
+            var bogusCtx = new FakeCom().Value("Class", 99);
+            Require(!(bool)Call(controller, "IsEditableDraftAvailable", bogusCtx));
+            var appt = new FakeCom().Value("Class", 26).Value("Subject", "Meeting");
+            var apptInsp = new FakeCom().Value("Class", 35).Value("CurrentItem", appt);
+            Require(!(bool)Call(controller, "IsEditableDraftAvailable", apptInsp));
+            Call(controller, "ExecuteExportOrApprovalAction", "Approval", apptInsp);
+            Call(controller, "ExecuteExportOrApprovalAction", "SaveEmail", apptInsp);
+            Require(appHarness.CreateItemFromTemplateCalls == 0 && Directory.GetFiles(exportDir, "*.msg").Length == 0);
+
+            // 3. Plain-text unsaved draft still blocked from formatting with plain-text reason (not Outbox error)
+            var plainDraft = MakeMailHarness(outbox, entryId: "", sent: false, submitted: false, bodyFormat: 1, bodyText: "Plain draft");
+            Call(controller, "ExecuteDraftAction", "FormatSelection", plainDraft.Inspector);
+            Require(plainDraft.Word.UndoStarts == 0 && (UiPrompts.LastNotification ?? "").Contains("Plain-text"));
+
+            // 4. Sent/received mail in Inbox: editing stays blocked, legitimate read-only exports & Forward Approval preserved!
+            var received = MakeMailHarness(inbox, entryId: "rx-inbox-1", sent: true, submitted: false, bodyFormat: 2, bodyText: "Received message body");
+            received.Mail.Method("Forward", args =>
+            {
+                received.ForwardCalls++;
+                return ((Func<object[], object>)appHarness.App.Methods["CreateItemFromTemplate"])(new object[] { "fwd", null });
+            });
+            var readInsp = new FakeCom().Value("Class", 35).Value("CurrentItem", received.Mail).Value("EditorType", 4);
+
+            Require(!(bool)Call(controller, "IsEditableDraftAvailable", readInsp));
+            Call(controller, "ExecuteDraftAction", "FormatSelection", readInsp);
+            Require((UiPrompts.LastNotification ?? "").Contains("sent or received"));
+            Call(controller, "ExecuteExportOrApprovalAction", "ReviewDraft", readInsp);
+            Require((UiPrompts.LastNotification ?? "").Contains("unsent draft"));
+
+            // Read-only SaveEmail, Respond, and Approval Forward all work in Reading Inspector AND Inbox Explorer Selection
+            Call(controller, "ExecuteExportOrApprovalAction", "SaveEmail", readInsp);
+            Call(controller, "ExecuteExportOrApprovalAction", "Respond", readInsp);
+            Call(controller, "ExecuteExportOrApprovalAction", "Approval", readInsp);
+            Require(received.SaveCalls == 0 && received.ForwardCalls == 1 && appHarness.ApprovalTargetSaves == 1);
+            Require(Directory.GetFiles(exportDir, "*.msg").Length == 2);
+
+            var inboxExp = new FakeCom().Value("Class", 34).Value("CurrentFolder", inbox)
+                .Value("ActiveInlineResponse", null)
+                .Value("Selection", new FakeList(received.Mail));
+            Call(controller, "ExecuteExportOrApprovalAction", "SaveEmail", inboxExp);
+            Call(controller, "ExecuteExportOrApprovalAction", "Respond", inboxExp);
+            Call(controller, "ExecuteExportOrApprovalAction", "Approval", inboxExp);
+            Require(received.SaveCalls == 0 && received.ForwardCalls == 2 && appHarness.ApprovalTargetSaves == 2);
+            Require(Directory.GetFiles(exportDir, "*.msg").Length == 4);
+        }
+
+        private static void CaseG_ExplorerOutboxNeverTouchesSelectionOrInline()
+        {
+            var store1 = MakeStore("outbox-default");
+            var store2 = MakeStore("shared-de-outbox");
+            var folders = new Func<FakeCom>[]
+            {
+                () => MakeFolder("Outbox", "outbox-default", store1),
+                () => MakeFolder("Postausgang", "shared-de-outbox", store2),
+                () => null // Unverifiable CurrentFolder
+            };
+
+            foreach (var makeFolder in folders)
+            {
+                int selectionAccess = 0, inlineAccess = 0, inlineEditorAccess = 0;
+                FakeCom folder = makeFolder();
+                var explorer = new FakeCom().Value("Class", 34);
+                if (folder != null)
+                {
+                    explorer.Value("CurrentFolder", folder);
+                }
+                explorer.OnGet = name =>
+                {
+                    if (name == "CurrentFolder") throw new IOException("Unreadable CurrentFolder");
+                    if (name == "Selection") { selectionAccess++; throw new InvalidOperationException("Selection must not be accessed in Outbox!"); }
+                    if (name == "ActiveInlineResponse") { inlineAccess++; throw new InvalidOperationException("ActiveInlineResponse must not be accessed in Outbox!"); }
+                    if (name == "ActiveInlineResponseWordEditor") { inlineEditorAccess++; throw new InvalidOperationException("ActiveInlineResponseWordEditor must not be accessed in Outbox!"); }
+                    return null;
+                };
+
+                object controller = Create("Outlook", "OutlookController", new FakeCom());
+                controller.GetType().GetProperty("SessionExportFolder").SetValue(controller, CreateTempExportDir());
+
+                Require(!(bool)Call(controller, "IsEditableDraftAvailable", explorer));
+                Require(!(bool)Call(controller, "IsInlineDraftAvailable", explorer));
+                Call(controller, "ExecuteDraftAction", "FormatSelection", explorer);
+                Call(controller, "ExecuteEditorAction", "Spacing0", explorer);
+                Call(controller, "ExecuteExportOrApprovalAction", "Approval", explorer);
+                Call(controller, "ExecuteExportOrApprovalAction", "Respond", explorer);
+                Call(controller, "ExecuteExportOrApprovalAction", "ReviewDraft", explorer);
+                Call(controller, "ExecuteExportOrApprovalAction", "SaveEmail", explorer);
+                Call(controller, "ExecuteExportOrApprovalAction", "SaveEmailSubject", explorer);
+                Call(controller, "ExecuteCopyDetailAction", "ItemTime", explorer);
+
+                Require(selectionAccess == 0 && inlineAccess == 0 && inlineEditorAccess == 0);
+            }
+        }
+
+        private static void CaseH_StateChangeBeforeMutationOrExportStopsSafely()
+        {
+            var store = MakeStore("outbox-1");
+            var outbox = MakeFolder("Outbox", "outbox-1", store);
+            var inbox = MakeFolder("Inbox", "inbox-1", store);
+
+            // H1: Margins -> Set state changes to Submitted=True during modal PromptTextInput -> zero padding writes
+            {
+                var draft = MakeMailHarness(outbox, entryId: "", sent: false, submitted: false);
+                object controller = Create("Outlook", "OutlookController", new FakeCom());
+                UiPrompts.AutomationHook = new PromptMutatingHook(() => draft.Mail.Values["Submitted"] = true, "0.05");
+                try { Call(controller, "ExecuteMarginAction", "Set", draft.Inspector); }
+                finally { UiPrompts.AutomationHook = null; }
+                Require(draft.Word.PaddingWrites == 0 && draft.Word.UndoStarts == 0);
+            }
+
+            // H2: FormatSelection transitions to persisted Outbox between initial check and RunWithUndo -> zero writes
+            {
+                var draft = MakeMailHarness(outbox, entryId: "", sent: false, submitted: false);
+                draft.Word.Selection.Values.Remove("StoryType");
+                draft.Word.Selection.OnGet = name =>
+                {
+                    if (name == "StoryType")
+                    {
+                        draft.Mail.Values["EntryID"] = "persisted-outbox-midflight";
+                        return 1;
+                    }
+                    return null;
+                };
+                object controller = Create("Outlook", "OutlookController", new FakeCom());
+                Call(controller, "ExecuteDraftAction", "FormatSelection", draft.Inspector);
+                Require(draft.Word.UndoStarts == 0 && draft.Word.FormatWrites == 0);
+            }
+
+            // H3: SaveEmailSubject state changes to Submitted=True during custom subject dialog -> zero Save / SaveAs
+            {
+                var draft = MakeMailHarness(outbox, entryId: "", sent: false, submitted: false);
+                var appHarness = MakeOutlookAppHarness("Synthetic draft body");
+                object controller = Create("Outlook", "OutlookController", appHarness.App);
+                string exportDir = CreateTempExportDir();
+                controller.GetType().GetProperty("SessionExportFolder").SetValue(controller, exportDir);
+                UiPrompts.AutomationHook = new PromptMutatingHook(() => draft.Mail.Values["Submitted"] = true, "Custom Subject");
+                try { Call(controller, "ExecuteExportOrApprovalAction", "SaveEmailSubject", draft.Inspector); }
+                finally { UiPrompts.AutomationHook = null; }
+                Require(draft.SaveCalls == 0 && draft.SaveAsCalls == 0 && Directory.GetFiles(exportDir, "*.msg").Length == 0);
+            }
+
+            // H4: Inline SaveEmail transitions to Submitted=True during Display(false) pop-out -> zero Save / SaveAs
+            {
+                var draft = MakeMailHarness(outbox, entryId: "", sent: false, submitted: false);
+                draft.Mail.Method("Display", args => { draft.Mail.Values["Submitted"] = true; return null; });
+                var explorer = new FakeCom().Value("Class", 34).Value("CurrentFolder", inbox)
+                    .Value("ActiveInlineResponse", draft.Mail)
+                    .Value("ActiveInlineResponseWordEditor", draft.Word.Document);
+                var appHarness = MakeOutlookAppHarness("Synthetic draft body");
+                object controller = Create("Outlook", "OutlookController", appHarness.App);
+                string exportDir = CreateTempExportDir();
+                controller.GetType().GetProperty("SessionExportFolder").SetValue(controller, exportDir);
+                Call(controller, "ExecuteExportOrApprovalAction", "SaveEmail", explorer);
+                Require(draft.SaveCalls == 0 && draft.SaveAsCalls == 0 && Directory.GetFiles(exportDir, "*.msg").Length == 0);
+            }
+
+            // H5: Approval transitions to Submitted=True between initial check and OFT snapshot -> zero SaveAs / CreateItemFromTemplate
+            {
+                var draft = MakeMailHarness(outbox, entryId: "", sent: false, submitted: false);
+                var attachments = new FakeCom { OnGet = name => { if (name == "Count") { draft.Mail.Values["Submitted"] = true; return 0; } return null; } };
+                draft.Mail.Values["Attachments"] = attachments;
+                var appHarness = MakeOutlookAppHarness("Synthetic draft body");
+                object controller = Create("Outlook", "OutlookController", appHarness.App);
+                Call(controller, "ExecuteExportOrApprovalAction", "Approval", draft.Inspector);
+                Require(draft.SaveAsCalls == 0 && appHarness.CreateItemFromTemplateCalls == 0);
+            }
+
+            // H6: Prompt export (ReviewDraft) transitions to persisted Outbox right before SaveAs -> zero SaveAs / MSG output
+            {
+                var draft = MakeMailHarness(outbox, entryId: "", sent: false, submitted: false);
+                var attachments = new FakeCom { OnGet = name => { if (name == "Count") { draft.Mail.Values["EntryID"] = "persisted-ob-before-saveas"; return 0; } return null; } };
+                draft.Mail.Values["Attachments"] = attachments;
+                var appHarness = MakeOutlookAppHarness("Synthetic draft body");
+                object controller = Create("Outlook", "OutlookController", appHarness.App);
+                string exportDir = CreateTempExportDir();
+                controller.GetType().GetProperty("SessionExportFolder").SetValue(controller, exportDir);
+                Call(controller, "ExecuteExportOrApprovalAction", "ReviewDraft", draft.Inspector);
+                Require(draft.SaveAsCalls == 0 && Directory.GetFiles(exportDir, "*.msg").Length == 0);
+            }
+
+            // H7: Explorer switches CurrentFolder to Outbox during SaveEmailSubject prompt -> stops before touching ActiveInlineResponse/Save/SaveAs
+            {
+                var draft = MakeMailHarness(outbox, entryId: "", sent: false, submitted: false);
+                int postSwitchInlineReads = 0;
+                bool switched = false;
+                var explorer = new FakeCom().Value("Class", 34).Value("CurrentFolder", inbox)
+                    .Value("ActiveInlineResponseWordEditor", draft.Word.Document);
+                explorer.OnGet = name =>
+                {
+                    if (name == "ActiveInlineResponse")
+                    {
+                        if (switched) { postSwitchInlineReads++; throw new InvalidOperationException("Must not read ActiveInlineResponse after switch to Outbox!"); }
+                        return draft.Mail;
+                    }
+                    return null;
+                };
+                var appHarness = MakeOutlookAppHarness("Synthetic draft body");
+                object controller = Create("Outlook", "OutlookController", appHarness.App);
+                string exportDir = CreateTempExportDir();
+                controller.GetType().GetProperty("SessionExportFolder").SetValue(controller, exportDir);
+                UiPrompts.AutomationHook = new PromptMutatingHook(() =>
+                {
+                    switched = true;
+                    explorer.Values["CurrentFolder"] = outbox;
+                }, "Custom Subject");
+                try { Call(controller, "ExecuteExportOrApprovalAction", "SaveEmailSubject", explorer); }
+                finally { UiPrompts.AutomationHook = null; }
+                Require(postSwitchInlineReads == 0 && draft.SaveCalls == 0 && draft.SaveAsCalls == 0 && Directory.GetFiles(exportDir, "*.msg").Length == 0);
+            }
+        }
+    }
+
+    internal sealed class PromptMutatingHook : IUiAutomationHook
+    {
+        private readonly Action _onPrompt;
+        private readonly string _returnValue;
+        public PromptMutatingHook(Action onPrompt, string returnValue) { _onPrompt = onPrompt; _returnValue = returnValue; }
+        public bool? Confirm(string title, string message) => true;
+        public string PromptText(string title, string prompt, string initial) { _onPrompt?.Invoke(); return _returnValue; }
+        public ConvertAmountsOptions PromptConvertAmounts(bool showPlainGeneralOptIn) => null;
+        public BasisPointsChoice PromptBasisPoints() => BasisPointsChoice.Cancel;
+        public List<string> PromptNamePicker(IReadOnlyList<DefinedNameSpec> names) => null;
+        public SaveFolderChoice PromptSaveFolder(string currentFolder, string defaultDownloads) => null;
+        public void Notify(string level, string title, string message) { }
     }
 
     public sealed class FakeCom : DynamicObject

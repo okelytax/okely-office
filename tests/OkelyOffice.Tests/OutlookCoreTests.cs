@@ -188,5 +188,204 @@ namespace OkelyOffice.Tests
                 try { System.IO.Directory.Delete(tempDir, true); } catch { }
             }
         }
+
+        [Test]
+        public static void MailOutboxGuardDistinguishesTransientUnsavedComposeFromPersistedAndSubmittedItems()
+        {
+            // Store-aware folder classification (default, shared, localised, unverifiable)
+            Assert.AreEqual(FolderOutboxStatus.Outbox, MailOutboxGuard.ClassifyFolder(new FolderOutboxEvidence
+            {
+                FolderReadable = true,
+                FolderEntryIdReadable = true,
+                FolderEntryId = "DE-OUTBOX-1",
+                FolderNameReadable = true,
+                FolderName = "Postausgang",
+                StoreOutboxChecked = true,
+                StoreOutboxEntryIdReadable = true,
+                StoreOutboxEntryId = "de-outbox-1"
+            }));
+            Assert.AreEqual(FolderOutboxStatus.NotOutbox, MailOutboxGuard.ClassifyFolder(new FolderOutboxEvidence
+            {
+                FolderReadable = true,
+                FolderEntryIdReadable = true,
+                FolderEntryId = "DRAFTS-1",
+                FolderNameReadable = true,
+                FolderName = "Drafts",
+                StoreOutboxChecked = true,
+                StoreOutboxEntryIdReadable = true,
+                StoreOutboxEntryId = "OUTBOX-1"
+            }));
+            Assert.AreEqual(FolderOutboxStatus.Unverifiable, MailOutboxGuard.ClassifyFolder(new FolderOutboxEvidence
+            {
+                FolderReadable = true,
+                FolderEntryIdReadable = true,
+                FolderEntryId = "UNKNOWN-1",
+                FolderNameReadable = true,
+                FolderName = "Postausgang",
+                StoreOutboxChecked = false
+            }));
+
+            // Case A: Genuine transient unsaved compose draft in Inspector -> allowed via narrow exception
+            var transientInspector = new MailGuardEvidence
+            {
+                MailItemPresent = true,
+                IsMailClass = true,
+                SubmittedReadable = true,
+                Submitted = false,
+                SentReadable = true,
+                Sent = false,
+                EntryIdReadable = true,
+                EntryId = string.Empty,
+                ParentFolderStatus = FolderOutboxStatus.Outbox,
+                WindowKind = InvokingWindowKind.Inspector,
+                WindowItemMatchesTarget = true,
+                InspectorEditorTypeReadable = true,
+                InspectorEditorType = MailOutboxGuard.OlEditorWord,
+                InspectorWordEditorReadable = true,
+                InspectorHasWordEditor = true
+            };
+            MailGuardResult rA = MailOutboxGuard.Evaluate(transientInspector);
+            Assert.IsTrue(rA.IsAllowed);
+            Assert.IsTrue(rA.UsedTransientUnsavedComposeException);
+
+            // Case A (inline): Unsaved inline compose in non-Outbox Explorer -> allowed via narrow exception
+            var transientInline = new MailGuardEvidence
+            {
+                MailItemPresent = true,
+                IsMailClass = true,
+                SubmittedReadable = true,
+                Submitted = false,
+                SentReadable = true,
+                Sent = false,
+                EntryIdReadable = true,
+                EntryId = string.Empty,
+                ParentFolderStatus = FolderOutboxStatus.Outbox,
+                WindowKind = InvokingWindowKind.Explorer,
+                WindowItemMatchesTarget = true,
+                ExplorerFolderStatus = FolderOutboxStatus.NotOutbox,
+                ExplorerMatchesActiveInlineResponse = true,
+                ExplorerInlineWordEditorReadable = true,
+                ExplorerHasInlineWordEditor = true
+            };
+            MailGuardResult rInline = MailOutboxGuard.Evaluate(transientInline);
+            Assert.IsTrue(rInline.IsAllowed);
+            Assert.IsTrue(rInline.UsedTransientUnsavedComposeException);
+
+            // Case B: Saved draft in Drafts -> allowed normally (not via exception)
+            var savedDraft = new MailGuardEvidence
+            {
+                MailItemPresent = true,
+                IsMailClass = true,
+                SubmittedReadable = true,
+                Submitted = false,
+                SentReadable = true,
+                Sent = false,
+                EntryIdReadable = true,
+                EntryId = "DRAFT-EID-1",
+                ParentFolderStatus = FolderOutboxStatus.NotOutbox,
+                WindowKind = InvokingWindowKind.Inspector,
+                WindowItemMatchesTarget = true
+            };
+            MailGuardResult rB = MailOutboxGuard.Evaluate(savedDraft);
+            Assert.IsTrue(rB.IsAllowed);
+            Assert.IsFalse(rB.UsedTransientUnsavedComposeException);
+
+            // Case C: Persisted Outbox item (EntryID populated) even with Submitted=false & open compose Inspector -> BLOCKED
+            transientInspector.EntryId = "OUTBOX-ITEM-99";
+            MailGuardResult rC = MailOutboxGuard.Evaluate(transientInspector);
+            Assert.IsFalse(rC.IsAllowed);
+            Assert.AreEqual(MailGuardDecision.BlockPersistedOutbox, rC.Decision);
+
+            // Case D: Submitted=true blocked for both empty and populated EntryID, and even in Drafts
+            transientInspector.EntryId = string.Empty;
+            transientInspector.Submitted = true;
+            Assert.AreEqual(MailGuardDecision.BlockSubmitted, MailOutboxGuard.Evaluate(transientInspector).Decision);
+            transientInspector.EntryId = "OUTBOX-ITEM-99";
+            Assert.AreEqual(MailGuardDecision.BlockSubmitted, MailOutboxGuard.Evaluate(transientInspector).Decision);
+            savedDraft.Submitted = true;
+            Assert.AreEqual(MailGuardDecision.BlockSubmitted, MailOutboxGuard.Evaluate(savedDraft).Decision);
+
+            // Case E: Unreadable or conflicting state never gains the unsaved-compose exception
+            var baseUnsaved = new Func<MailGuardEvidence>(() => new MailGuardEvidence
+            {
+                MailItemPresent = true,
+                IsMailClass = true,
+                SubmittedReadable = true,
+                Submitted = false,
+                SentReadable = true,
+                Sent = false,
+                EntryIdReadable = true,
+                EntryId = string.Empty,
+                ParentFolderStatus = FolderOutboxStatus.Outbox,
+                WindowKind = InvokingWindowKind.Inspector,
+                WindowItemMatchesTarget = true,
+                InspectorEditorTypeReadable = true,
+                InspectorEditorType = MailOutboxGuard.OlEditorWord,
+                InspectorWordEditorReadable = true,
+                InspectorHasWordEditor = true
+            });
+
+            var noSubmitted = baseUnsaved(); noSubmitted.SubmittedReadable = false;
+            Assert.IsFalse(MailOutboxGuard.Evaluate(noSubmitted).IsAllowed);
+
+            var noSent = baseUnsaved(); noSent.SentReadable = false;
+            Assert.IsFalse(MailOutboxGuard.Evaluate(noSent).IsAllowed);
+
+            var noEntryId = baseUnsaved(); noEntryId.EntryIdReadable = false;
+            Assert.IsFalse(MailOutboxGuard.Evaluate(noEntryId).IsAllowed);
+
+            var unverifiableParent = baseUnsaved(); unverifiableParent.ParentFolderStatus = FolderOutboxStatus.Unverifiable;
+            Assert.IsFalse(MailOutboxGuard.Evaluate(unverifiableParent).IsAllowed);
+
+            var noWindow = baseUnsaved(); noWindow.WindowKind = InvokingWindowKind.None;
+            Assert.IsFalse(MailOutboxGuard.Evaluate(noWindow).IsAllowed);
+
+            var wrongInspector = baseUnsaved(); wrongInspector.WindowItemMatchesTarget = false;
+            Assert.IsFalse(MailOutboxGuard.Evaluate(wrongInspector).IsAllowed);
+
+            var badEditorType = baseUnsaved(); badEditorType.InspectorEditorType = 2;
+            Assert.IsFalse(MailOutboxGuard.Evaluate(badEditorType).IsAllowed);
+
+            var noWordEditor = baseUnsaved(); noWordEditor.InspectorHasWordEditor = false;
+            Assert.IsFalse(MailOutboxGuard.Evaluate(noWordEditor).IsAllowed);
+
+            var sentInOutbox = baseUnsaved(); sentInOutbox.Sent = true;
+            Assert.IsFalse(MailOutboxGuard.Evaluate(sentInOutbox).IsAllowed);
+
+            // Case G: Explorer Outbox pre-check blocks Outbox and unverifiable mail folders
+            Assert.IsFalse(MailOutboxGuard.CanInspectExplorerItems(new FolderOutboxEvidence
+            {
+                FolderReadable = true,
+                FolderEntryIdReadable = true,
+                FolderEntryId = "SHARED-OUTBOX",
+                FolderNameReadable = true,
+                FolderName = "Boîte d'envoi",
+                StoreOutboxChecked = true,
+                StoreOutboxEntryIdReadable = true,
+                StoreOutboxEntryId = "SHARED-OUTBOX"
+            }, allowArchiveReadOnlyFallback: true, allowNonMailFolderFallback: true, out FolderOutboxStatus st, out _));
+            Assert.AreEqual(FolderOutboxStatus.Outbox, st);
+
+            Assert.IsFalse(MailOutboxGuard.CanInspectExplorerItems(new FolderOutboxEvidence { FolderReadable = false },
+                allowArchiveReadOnlyFallback: true, allowNonMailFolderFallback: true, out st, out _));
+            Assert.AreEqual(FolderOutboxStatus.Unverifiable, st);
+
+            // Legitimate read-only export on sent email in Inbox Explorer -> allowed
+            var rxInInbox = new MailGuardEvidence
+            {
+                MailItemPresent = true,
+                IsMailClass = true,
+                SubmittedReadable = true,
+                Submitted = false,
+                SentReadable = true,
+                Sent = true,
+                EntryIdReadable = true,
+                EntryId = "RX-100",
+                ParentFolderStatus = FolderOutboxStatus.NotOutbox,
+                WindowKind = InvokingWindowKind.Explorer,
+                ExplorerFolderStatus = FolderOutboxStatus.NotOutbox
+            };
+            Assert.AreEqual(MailGuardDecision.Allow, MailOutboxGuard.Evaluate(rxInInbox).Decision);
+        }
     }
 }
