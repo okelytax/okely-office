@@ -9,7 +9,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
-using System.Xml.Linq;
 using Microsoft.Win32;
 
 namespace OkelyOffice.Setup
@@ -75,7 +74,7 @@ namespace OkelyOffice.Setup
 
         /// <summary>
         /// Validation-only mode: inspects embedded manifest, payload archive SHA-256 hashes,
-        /// embedded Ribbon XML validity, binary path hygiene, .NET 4.8 runtime, and Office host availability
+        /// binary path hygiene, .NET 4.8 runtime, and Office host availability
         /// WITHOUT writing any file or modifying any registry key!
         /// </summary>
         public static SetupReport ValidateOnly(string targetInstallDir = null)
@@ -189,7 +188,7 @@ namespace OkelyOffice.Setup
             // 3. Detect desktop Office installation & read-only security policy status
             InspectOfficeEnvironment(report);
 
-            // 4. Verify target install directory is outside synced OneDrive/SharePoint if specified
+            // 4. Report effective per-user install directory
             string effectiveDir = string.IsNullOrWhiteSpace(targetInstallDir) ? DefaultInstallDir : targetInstallDir;
             report.Log($"[INFO] Target per-user install directory: {effectiveDir}");
 
@@ -341,7 +340,7 @@ namespace OkelyOffice.Setup
 
                 if (purgeSettings)
                 {
-                    string dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OkelyOffice");
+                    string dataDir = DefaultDataDir;
                     string settingsPath = Path.Combine(dataDir, "settings.json");
                     if (File.Exists(settingsPath))
                     {
@@ -373,13 +372,30 @@ namespace OkelyOffice.Setup
                 report.Log($"  {entry.HostKey,-12} Registered={reg,-5} BinaryPresent={dll,-5} ProgId={entry.ProgId}");
             }
 
+            bool customDataEnv = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OKELY_OFFICE_DATA_DIR"));
+            string envProfile = Environment.GetEnvironmentVariable("OKELY_OFFICE_PROFILE_PATH");
             string dataDir = DefaultDataDir;
+            string settingsJson = Path.Combine(dataDir, "settings.json");
+            string configuredProfile = null;
+            if (File.Exists(settingsJson))
+            {
+                try
+                {
+                    var dict = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(settingsJson));
+                    if (dict != null && dict.TryGetValue("ProfilePath", out object pp) && pp != null)
+                        configuredProfile = pp.ToString().Trim();
+                }
+                catch { }
+            }
+
             string jsonProfile = Path.Combine(dataDir, "profile.json");
             string localIni = Path.Combine(dataDir, "OfficeProfile.ini");
             string roamingIni = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Okely", "OfficeFormaters", "OfficeProfile.ini");
-            if (File.Exists(jsonProfile)) report.Log($"  BrandProfile Active (JSON): {jsonProfile}");
+            if (!string.IsNullOrWhiteSpace(envProfile) && File.Exists(envProfile)) report.Log($"  BrandProfile Active (ENV):  {envProfile}");
+            else if (!string.IsNullOrWhiteSpace(configuredProfile) && File.Exists(configuredProfile)) report.Log($"  BrandProfile Active (CFG):  {configuredProfile}");
+            else if (File.Exists(jsonProfile)) report.Log($"  BrandProfile Active (JSON): {jsonProfile}");
             else if (File.Exists(localIni)) report.Log($"  BrandProfile Active (INI):  {localIni}");
-            else if (File.Exists(roamingIni)) report.Log($"  BrandProfile Active (INI):  {roamingIni}");
+            else if (!customDataEnv && File.Exists(roamingIni)) report.Log($"  BrandProfile Active (INI):  {roamingIni}");
             else report.Log("  BrandProfile Neutral Default (no custom profile.json or OfficeProfile.ini installed)");
 
             report.Success = true;
@@ -435,7 +451,7 @@ namespace OkelyOffice.Setup
                         {
                             hasSchema1 = true;
                         }
-                        else if (string.Equals(k, "ProfileLabel", StringComparison.OrdinalIgnoreCase) && v.Length > 0)
+                        else if ((string.Equals(k, "ProfileLabel", StringComparison.OrdinalIgnoreCase) || string.Equals(k, "Label", StringComparison.OrdinalIgnoreCase)) && v.Length > 0)
                         {
                             detectedLabel = v;
                         }
@@ -493,6 +509,7 @@ namespace OkelyOffice.Setup
             {
                 string destDir = string.IsNullOrWhiteSpace(targetDataDir) ? DefaultDataDir : Path.GetFullPath(targetDataDir);
                 string jsonPath = Path.Combine(destDir, "profile.json");
+                string iniPath = Path.Combine(destDir, "OfficeProfile.ini");
                 bool removedAny = false;
                 if (File.Exists(jsonPath))
                 {
@@ -500,14 +517,20 @@ namespace OkelyOffice.Setup
                     report.Log($"[OK] Removed {jsonPath}");
                     removedAny = true;
                 }
+                if (File.Exists(iniPath))
+                {
+                    File.Delete(iniPath);
+                    report.Log($"[OK] Removed {iniPath}");
+                    removedAny = true;
+                }
                 report.Log(removedAny
-                    ? "[PASS] Custom profile.json removed. Restart Office to return to Neutral Default (unless a roaming OfficeProfile.ini is present)."
-                    : "[INFO] No local profile.json was found in " + destDir);
+                    ? "[PASS] Custom local brand profile removed. Restart Office to return to Neutral Default (unless a roaming OfficeProfile.ini is present)."
+                    : "[INFO] No local profile.json or OfficeProfile.ini was found in " + destDir);
                 report.Success = true;
             }
             catch (Exception ex)
             {
-                report.Fail("Could not remove profile.json: " + ex.Message);
+                report.Fail("Could not remove local brand profile: " + ex.Message);
             }
             return report;
         }
@@ -543,10 +566,13 @@ namespace OkelyOffice.Setup
                 errors.Add("defaultCurrencySymbol must be 1 to 5 characters.");
             }
 
-            double? bodyPt = ReadJsonDouble(raw, "preferredBodyFontSizePt") ?? ReadJsonDouble(raw, "mailFontSize");
-            if (bodyPt.HasValue && (bodyPt.Value < 6.0 || bodyPt.Value > 72.0))
+            if (HasNonNullJsonKey(raw, "preferredBodyFontSizePt") || HasNonNullJsonKey(raw, "mailFontSize"))
             {
-                errors.Add("preferredBodyFontSizePt must be between 6 and 72.");
+                double? bodyPt = ReadJsonDouble(raw, "preferredBodyFontSizePt") ?? ReadJsonDouble(raw, "mailFontSize");
+                if (!bodyPt.HasValue || bodyPt.Value < 6.0 || bodyPt.Value > 72.0 || Math.Abs(bodyPt.Value - Math.Round(bodyPt.Value)) >= 1e-6)
+                {
+                    errors.Add("preferredBodyFontSizePt must be a whole number between 6 and 72.");
+                }
             }
 
             ValidateHexDict(raw, "palette", new[] { "primary", "accent", "highlight", "accentDark", "darkAccent", "accentLight", "lightAccent", "bright", "brightAccent", "positive", "negative", "ink", "paper" }, hexRegex, errors);
@@ -567,17 +593,17 @@ namespace OkelyOffice.Setup
                 var bp = new Dictionary<string, object>(bpRaw, StringComparer.OrdinalIgnoreCase);
                 double? m = ReadJsonDouble(bp, "marginToBulletCm");
                 double? g = ReadJsonDouble(bp, "bulletToTextCm");
-                if (!m.HasValue || !g.HasValue || m.Value < 0 || g.Value < 0 || m.Value > 15 || g.Value > 15)
+                if (!m.HasValue || !g.HasValue || m.Value < 0 || g.Value < 0 || m.Value > 5.0 || g.Value > 5.0)
                 {
-                    errors.Add("bulletPreset requires non-negative marginToBulletCm and bulletToTextCm (<= 15 cm).");
+                    errors.Add("bulletPreset requires marginToBulletCm and bulletToTextCm between 0 and 5 cm.");
                 }
             }
-            else
+            else if (HasNonNullJsonKey(raw, "bulletIndentCm"))
             {
                 double? indent = ReadJsonDouble(raw, "bulletIndentCm");
-                if (indent.HasValue && (indent.Value < 0 || indent.Value > 15))
+                if (!indent.HasValue || indent.Value < 0 || indent.Value > 5.0)
                 {
-                    errors.Add("bulletIndentCm must be between 0 and 15 cm.");
+                    errors.Add("bulletIndentCm must be between 0 and 5 cm.");
                 }
             }
         }
@@ -594,6 +620,11 @@ namespace OkelyOffice.Setup
                     errors.Add($"Invalid hex colour for '{dictKey}.{k}': '{val}'. Expected #RRGGBB.");
                 }
             }
+        }
+
+        private static bool HasNonNullJsonKey(Dictionary<string, object> dict, string key)
+        {
+            return dict != null && dict.TryGetValue(key, out object val) && val != null;
         }
 
         private static string ReadJsonString(Dictionary<string, object> dict, string key)

@@ -125,6 +125,5 @@ namespace OkelyOffice.Word
         public void OnSwatchAction(IRibbonControl control) => Controller.ApplySwatch(control.Tag);
 
         public void OnToolAction(IRibbonControl control) => Controller.ExecuteToolAction(control.Tag);
-        public string GetBuildIndicatorLabel(IRibbonControl control) => Controller.GetBuildIndicatorLabel();
     }
 }

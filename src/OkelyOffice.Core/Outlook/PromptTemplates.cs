@@ -9,8 +9,7 @@ namespace OkelyOffice.Core.Outlook
     {
         Respond,
         ReviewDraft,
-        ChangeDraft,
-        Approval
+        ChangeDraft
     }
 
     /// <summary>
@@ -39,7 +38,6 @@ namespace OkelyOffice.Core.Outlook
                 case PromptExportKind.Respond: return "Prompt_Email.txt";
                 case PromptExportKind.ReviewDraft: return "Prompt_Review_Draft.txt";
                 case PromptExportKind.ChangeDraft: return "Prompt_Change_Draft.txt";
-                case PromptExportKind.Approval: return "Prompt_Approval.txt";
                 default: throw new ArgumentOutOfRangeException(nameof(kind));
             }
         }
@@ -51,7 +49,6 @@ namespace OkelyOffice.Core.Outlook
                 case PromptExportKind.Respond: return "Respond";
                 case PromptExportKind.ReviewDraft: return "Review Draft";
                 case PromptExportKind.ChangeDraft: return "Change Draft";
-                case PromptExportKind.Approval: return "Approval";
                 default: throw new ArgumentOutOfRangeException(nameof(kind));
             }
         }
@@ -112,12 +109,6 @@ namespace OkelyOffice.Core.Outlook
                         "- Improve clarity, flow, and conciseness while preserving all factual details, figures, dates, and hyperlinks.\r\n" +
                         "- Keep a calm, direct professional tone suitable for business correspondence.\r\n" +
                         "- Briefly note any assumptions or items needing author sign-off before sending.";
-                case PromptExportKind.Approval:
-                    return
-                        "TASK: Prepare this proposed reply for internal review and sign-off prior to sending.\r\n" +
-                        "- Keep proposed To and Cc listed inside the draft body while leaving live recipient headers safe.\r\n" +
-                        "- Never expose Bcc recipients in the review body.\r\n" +
-                        "- Sending remains strictly under user control.";
                 default:
                     throw new ArgumentOutOfRangeException(nameof(kind));
             }

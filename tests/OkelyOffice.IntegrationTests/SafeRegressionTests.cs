@@ -168,6 +168,14 @@ namespace OkelyOffice.IntegrationTests
             var ids = doc.Descendants().Attributes("id").Select(a => a.Value).ToList();
             Require(ids.Count == ids.Distinct(StringComparer.Ordinal).Count());
             Require(!xml.Contains("FullRightClick"));
+
+            // Verify disabled Build indicators are absent across Word, PowerPoint, and Outlook ribbons too
+            string wordXml = (string)Call(Create("Word", "WordAddIn"), "GetRibbonXml");
+            string pptXml = (string)Call(Create("PowerPoint", "PowerPointAddIn"), "GetRibbonXml");
+            string olCmpXml = (string)Call(Create("Outlook", "OutlookAddIn"), "GetCustomUI", "Microsoft.Outlook.Mail.Compose");
+            Require(!wordXml.Contains("GetBuildIndicatorLabel") && wordXml.Contains("tag=\"BuildInfo\""));
+            Require(!pptXml.Contains("GetBuildIndicatorLabel") && pptXml.Contains("tag=\"BuildInfo\""));
+            Require(!olCmpXml.Contains("GetBuildIndicatorLabel") && olCmpXml.Contains("tag=\"BuildInfo\""));
         }
 
         private static void SetupProfileImport(Assembly setupAssembly)

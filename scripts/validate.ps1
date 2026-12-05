@@ -47,7 +47,17 @@ if ($currentUserName -and $currentUserName.Length -ge 3) {
 
 # Private audit inputs remain outside the repository and are never packaged or logged verbatim.
 $privateTerms = New-Object System.Collections.Generic.List[string]
-foreach ($privatePath in @($DenyListPath, $PrivateProfilePath)) {
+$profilePathsToCheck = @()
+if ($PSBoundParameters.ContainsKey('PrivateProfilePath')) {
+    if ($PrivateProfilePath) { $profilePathsToCheck += $PrivateProfilePath }
+} else {
+    $profilePathsToCheck += @(
+        (Join-Path $env:LOCALAPPDATA 'OkelyOffice\profile.json'),
+        (Join-Path $env:LOCALAPPDATA 'OkelyOffice\OfficeProfile.ini'),
+        $PrivateProfilePath
+    )
+}
+foreach ($privatePath in (@($DenyListPath) + $profilePathsToCheck)) {
     if ($privatePath -and [IO.Path]::GetFullPath($privatePath).StartsWith($RepoRoot.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
         throw 'Private audit inputs must be outside the repository.'
     }
@@ -58,24 +68,60 @@ if ($DenyListPath) {
         if ([string]$term -and ([string]$term).Length -ge 3) { $privateTerms.Add([string]$term) }
     }
 }
-if ($PrivateProfilePath -and (Test-Path -LiteralPath $PrivateProfilePath)) {
-    $genericLabels = @('primary','accent','highlight','dark accent','light accent','bright accent','positive','negative','ink','paper','brand colours','profile colours','blue','green','red','white','black','yellow','cyan','magenta','grey','gray','orange','purple')
-    foreach ($line in [IO.File]::ReadAllLines($PrivateProfilePath)) {
-        if ($line -notmatch '^\s*([^;#=]+?)\s*=\s*(.*?)\s*$') { continue }
-        $key = $Matches[1]; $value = $Matches[2]
-        if ($key -match '^(Colour\.|TableHeader|TableGrid|ApprovalColour)' -and $value -match '^#?([0-9a-fA-F]{6})$') {
-            $hex = $Matches[1]
-            if ($hex -notin @('000000','FFFFFF','ffffff')) {
-                $textPatterns += @{ Name='PrivateProfileColour'; Regex=('(?i)(?<![0-9a-f])#?' + [Regex]::Escape($hex) + '(?![0-9a-f])') }
-                $rgb = 0,2,4 | ForEach-Object { [Convert]::ToInt32($hex.Substring($_,2),16) }
-                $textPatterns += @{ Name='PrivateProfileRgb'; Regex=('(?i)(?:FromArgb|RGB)\s*\(\s*' + $rgb[0] + '\s*,\s*' + $rgb[1] + '\s*,\s*' + $rgb[2] + '\s*\)') }
+
+$neutralSampleHexes = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+foreach ($nh in @('000000','FFFFFF','1E3A5F','2B6CB0','FEF3C7','1A202C','EDF2F7','0D9488','166534','991B1B','111827','CBD5E1','64748B','EFF6FF','DCFCE7','F0FDFA','CCFBF1','F8FAFC','FEF9C3','FEE2E2','854D0E','15803D','1D4ED8')) {
+    [void]$neutralSampleHexes.Add($nh)
+}
+$genericLabels = @('primary','accent','highlight','dark accent','light accent','bright accent','positive','negative','ink','paper','brand colours','profile colours','sample brand colours','navy','charcoal','mist','teal','dark','light','bright','blue','green','red','white','black','yellow','cyan','magenta','grey','gray','orange','purple','okelyprofilequickstylesbackup')
+
+function Add-PrivateHexCheck([string]$RawHex) {
+    if ($RawHex -notmatch '^#?([0-9a-fA-F]{6})$') { return }
+    $hex = $Matches[1]
+    if ($neutralSampleHexes.Contains($hex)) { return }
+    $script:textPatterns += @{ Name='PrivateProfileColour'; Regex=('(?i)(?<![0-9a-f])#?' + [Regex]::Escape($hex) + '(?![0-9a-f])') }
+    $rgb = 0,2,4 | ForEach-Object { [Convert]::ToInt32($hex.Substring($_,2),16) }
+    $script:textPatterns += @{ Name='PrivateProfileRgb'; Regex=('(?i)(?:FromArgb|RGB)\s*\(\s*' + $rgb[0] + '\s*,\s*' + $rgb[1] + '\s*,\s*' + $rgb[2] + '\s*\)') }
+}
+
+foreach ($profPath in ($profilePathsToCheck | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique)) {
+    if ([IO.Path]::GetExtension($profPath) -ieq '.json') {
+        try {
+            $profJson = Get-Content -LiteralPath $profPath -Raw | ConvertFrom-Json
+            foreach ($lblCandidate in @($profJson.label, $profJson.profileLabel, $profJson.modelBackupMarker)) {
+                $s = [string]$lblCandidate
+                if ($s -and $s.Length -ge 3 -and $s.ToLowerInvariant() -notin $genericLabels) { $privateTerms.Add($s) }
             }
-        } elseif ($key -match '^(ProfileLabel|Label\.|ModelBackupMarker)' -and $value.Length -ge 3 -and $value.ToLowerInvariant() -notin $genericLabels) {
-            $privateTerms.Add($value)
+            if ($profJson.swatchLabels) {
+                foreach ($prop in $profJson.swatchLabels.PSObject.Properties) {
+                    $s = [string]$prop.Value
+                    if ($s -and $s.Length -ge 3 -and $s.ToLowerInvariant() -notin $genericLabels) { $privateTerms.Add($s) }
+                }
+            }
+            foreach ($topHex in @($profJson.tableHeaderHex, $profJson.tableHeaderTextHex, $profJson.tableGridHex, $profJson.approvalColourHex, $profJson.approvalColorHex)) {
+                if ($topHex) { Add-PrivateHexCheck ([string]$topHex) }
+            }
+            foreach ($childObj in @($profJson.palette, $profJson.modelColours, $profJson.modelColors)) {
+                if ($childObj) {
+                    foreach ($prop in $childObj.PSObject.Properties) {
+                        if ($prop.Value) { Add-PrivateHexCheck ([string]$prop.Value) }
+                    }
+                }
+            }
+        } catch {}
+    } else {
+        foreach ($line in [IO.File]::ReadAllLines($profPath)) {
+            if ($line -notmatch '^\s*([^;#=]+?)\s*=\s*(.*?)\s*$') { continue }
+            $key = $Matches[1]; $value = $Matches[2]
+            if ($key -match '^(Colour\.|TableHeader|TableGrid|ApprovalColour)') {
+                Add-PrivateHexCheck $value
+            } elseif ($key -match '^(ProfileLabel|Label|Label\.|ModelBackupMarker)' -and $value.Length -ge 3 -and $value.ToLowerInvariant() -notin $genericLabels) {
+                $privateTerms.Add($value)
+            }
         }
     }
 }
-foreach ($term in $privateTerms) { $textPatterns += @{ Name='PrivateIdentifier'; Regex=('(?i)' + [Regex]::Escape($term)) } }
+foreach ($term in ($privateTerms | Select-Object -Unique)) { $textPatterns += @{ Name='PrivateIdentifier'; Regex=('(?i)' + [Regex]::Escape($term)) } }
 
 # 2. Audit tracked/workspace text source files (exclude .git, bin, obj, dist)
 $textExts = @('.cs', '.csproj', '.sln', '.props', '.xml', '.json', '.ps1', '.md', '.txt', '.config', '.yml', '.yaml', '.ini')

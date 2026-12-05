@@ -61,7 +61,6 @@ namespace OkelyOffice.PowerPoint
             ComHelper.SafeRelease(_ribbon);
             _ribbon = null;
         }
-        public string GetBuildIndicatorLabel() => BuildMetadata.FormatIndicatorLabel("Build");
 
         public void SetColorTextMode(bool pressed) { _colorText = pressed; InvalidateRibbon(); }
         public void SetColorFillMode(bool pressed) { _colorFill = pressed; InvalidateRibbon(); }

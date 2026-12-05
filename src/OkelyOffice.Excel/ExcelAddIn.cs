@@ -147,9 +147,6 @@ namespace OkelyOffice.Excel
         public bool GetBrandProfileVisible(IRibbonControl control) => Controller.HasBrandProfile;
         public string GetProfileGroupLabel(IRibbonControl control) => Controller.GetProfileGroupLabel();
         public string GetSwatchLabel(IRibbonControl control) => Controller.GetSwatchLabel(control.Tag);
-        public bool GetShowStyleShortcutsPressed(IRibbonControl control) => Controller.ShowSeparateStyleShortcuts;
-        public bool GetShowStyleShortcutsVisible(IRibbonControl control) => Controller.ShowSeparateStyleShortcuts;
-        public void OnShowStyleShortcutsToggle(IRibbonControl control, bool pressed) => Controller.SetShowSeparateStyleShortcuts(pressed);
 
         public bool GetWrapTextPressed(IRibbonControl control) => Controller.WrapText;
         public void OnWrapTextToggle(IRibbonControl control, bool pressed) => Controller.SetWrapText(pressed);
@@ -169,7 +166,6 @@ namespace OkelyOffice.Excel
         public string GetCopyTimeLabel(IRibbonControl control) => Controller.ZuluUtc ? "Time (UTC)" : "Time (Perth)";
         public string GetCopyTimeSupertip(IRibbonControl control) => Controller.GetCopyTimeSupertip();
         public bool GetCopyLinkRangeEnabled(IRibbonControl control) => Controller.IsCopyLinkToRangeEnabled();
-        public string GetBuildIndicatorLabel(IRibbonControl control) => Controller.GetBuildIndicatorLabel();
         public void OnToolAction(IRibbonControl control) => Controller.ExecuteToolAction(control.Tag);
     }
 }

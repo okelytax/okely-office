@@ -72,9 +72,6 @@ namespace OkelyOffice.Excel
                 case "LoadModelStyles":
                     LoadModelStyles(useUnprefixed: false);
                     break;
-                case "LoadUnprefixedStyles":
-                    LoadModelStyles(useUnprefixed: true);
-                    break;
                 case "LoadFinanceStyles":
                     LoadFinanceStyles();
                     break;
@@ -506,8 +503,8 @@ namespace OkelyOffice.Excel
             }
             catch (Exception ex)
             {
-                UiPrompts.ShowError("Okely Office - Reset Profile Quick Styles",
-                    "Could not reset built-in Quick Styles to fresh Excel defaults while " + phase + ". Recovery XML was retained: " + ex.Message);
+                UiPrompts.ShowError("Okely Office - Restore Built-in Excel Styles",
+                    "Could not restore built-in Excel Cell Styles to fresh defaults while " + phase + ". Recovery XML was retained: " + ex.Message);
                 return false;
             }
             finally
@@ -853,8 +850,8 @@ namespace OkelyOffice.Excel
             }
             catch (Exception ex)
             {
-                UiPrompts.ShowError("Okely Office - Excel Default Appearance",
-                    "Could not restore fresh Excel default appearance: " + ex.Message);
+                UiPrompts.ShowError("Okely Office - Reset Cells to Blank Excel Default",
+                    "Could not reset selected cells to blank Excel default appearance: " + ex.Message);
             }
             finally
             {

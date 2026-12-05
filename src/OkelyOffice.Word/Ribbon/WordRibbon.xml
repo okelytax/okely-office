@@ -33,7 +33,7 @@
         <!-- Alignment -->
         <group id="grpWordAlignment" label="Alignment">
           <button id="btnWordTopLeft" label="Top Left" keytip="AL" imageMso="AlignLeft" onAction="OnAlignAction" tag="TopLeft" screentip="Top Left (cycles vertical)" supertip="Left-align selected text and cycle cell/text-box vertical alignment starting at Top." />
-          <button id="btnWordCentre" label="Centre" keytip="AC" imageMso="AlignCenter" onAction="OnAlignAction" tag="Centre" screentip="Centre (cycles vertical)" supertip="Centre-align selected text and cycle cell/text-box vertical alignment starting at Middle." />
+          <button id="btnWordCentre" label="Centre" keytip="AC" imageMso="AlignCenter" onAction="OnAlignAction" tag="Centre" screentip="Centre (cycles vertical)" supertip="Centre-align selected text and cycle cell/text-box vertical alignment starting at Top." />
           <button id="btnWordTopRight" label="Top Right" keytip="AR" imageMso="AlignRight" onAction="OnAlignAction" tag="TopRight" screentip="Top Right (cycles vertical)" supertip="Right-align selected text and cycle cell/text-box vertical alignment starting at Top." />
         </group>
 
@@ -64,7 +64,6 @@
           <button id="btnWordPasteTable" label="Paste Table" imageMso="PasteSpecial" onAction="OnToolAction" tag="PasteTable" screentip="Paste Table style" supertip="Apply the copied table style and padding to the target table (supporting cross-document transfer)." />
           <button id="btnWordPane" label="Pane" imageMso="StylesPane" onAction="OnToolAction" tag="Pane" supertip="Open the Word Formatting / Reveal Formatting pane." />
           <button id="btnWordInspect" label="Inspect" imageMso="Info" onAction="OnToolAction" tag="Inspect" supertip="Inspect current selection formatting details." />
-          <button id="btnWordBuildIndicator" getLabel="GetBuildIndicatorLabel" enabled="false" />
           <button id="btnWordBuildInfo" label="Build info" imageMso="Info" onAction="OnToolAction" tag="BuildInfo" />
         </group>
       </tab>

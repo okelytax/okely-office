@@ -15,17 +15,6 @@ namespace OkelyOffice.Core
         public string BulletFont { get; set; }
     }
 
-    public sealed class ProfileQuickStyleSpec
-    {
-        public string Name { get; set; }
-        public string FontName { get; set; }
-        public double? FontSize { get; set; }
-        public bool? Bold { get; set; }
-        public bool? Italic { get; set; }
-        public string FontColorHex { get; set; }
-        public string FillColorHex { get; set; }
-    }
-
     /// <summary>
     /// Optional external profile definition supporting roaming OfficeProfile.ini (Schema=1, per-key fallback)
     /// and local profile.json. Absent or invalid profiles never impair the core application; Brand/Profile
@@ -45,7 +34,6 @@ namespace OkelyOffice.Core
         public BulletProfilePreset BulletPreset { get; set; }
         public string BulletFont { get; set; }
         public double? BulletIndentCm { get; set; }
-        public List<ProfileQuickStyleSpec> ExcelQuickStyles { get; set; } = new List<ProfileQuickStyleSpec>();
 
         // Optional Excel model style & link colours (neutral defaults when absent)
         public string ModelMutedHex { get; set; } = "#64748B";
@@ -117,7 +105,7 @@ namespace OkelyOffice.Core
         }
 
         /// <summary>
-        /// Outlook bullet gap accepts 0..5 cm, otherwise defaults to 0 cm.
+        /// Bullet geometry preset accepts 0..5 cm (out-of-range values fall back to 0 cm when clamped).
         /// </summary>
         public BulletProfilePreset GetEffectiveBulletPreset(bool clampOutlookRange = false)
         {
@@ -133,16 +121,24 @@ namespace OkelyOffice.Core
                 gap = Math.Max(0.0, BulletIndentCm.Value);
             }
 
-            if (clampOutlookRange && (gap < 0.0 || gap > 5.0))
+            if (marker > 5.0)
             {
-                gap = 0.0;
+                marker = clampOutlookRange ? 0.0 : 5.0;
             }
+            if (gap > 5.0)
+            {
+                gap = clampOutlookRange ? 0.0 : 5.0;
+            }
+
+            string effectiveFont = (BulletPreset != null && !string.IsNullOrWhiteSpace(BulletPreset.BulletFont))
+                ? BulletPreset.BulletFont
+                : BulletFont;
 
             return new BulletProfilePreset
             {
                 MarginToBulletCm = marker,
                 BulletToTextCm = gap,
-                BulletFont = BulletFont
+                BulletFont = effectiveFont
             };
         }
 
@@ -290,14 +286,14 @@ namespace OkelyOffice.Core
                 return fallback;
             }
 
+            string rawIniCurr = GetIni(values, "DefaultCurrencySymbol");
             var candidate = new ProfileConfig
             {
                 Label = GetIni(values, "ProfileLabel") ?? GetIni(values, "Label") ?? "Profile Colours",
-                DefaultCurrencySymbol = "$", // Excel currency symbol is fixed at $
+                DefaultCurrencySymbol = (!string.IsNullOrEmpty(rawIniCurr) && rawIniCurr.Length <= 5) ? rawIniCurr : "$",
                 PreferredFontFamily = GetIni(values, "MailFont") ?? GetIni(values, "PreferredFontFamily"),
                 Palette = ColorPalette.CreateNeutralDefault(),
                 SwatchLabels = CreateDefaultSwatchLabels(),
-                ExcelQuickStyles = new List<ProfileQuickStyleSpec>(),
                 ModelBackupMarker = GetIni(values, "ModelBackupMarker") ?? DefaultModelBackupMarker,
                 BulletFont = GetIni(values, "BulletFont"),
                 ApprovalBccPlaceholder = GetIni(values, "ApprovalBccPlaceholder") ?? PromptTemplates.DefaultBccGuardValue
@@ -421,7 +417,6 @@ namespace OkelyOffice.Core
                     PreferredBodyFontSizePt = GetNullableDouble(raw, "preferredBodyFontSizePt") ?? GetNullableDouble(raw, "mailFontSize"),
                     Palette = ColorPalette.CreateNeutralDefault(),
                     SwatchLabels = CreateDefaultSwatchLabels(),
-                    ExcelQuickStyles = new List<ProfileQuickStyleSpec>(),
                     BulletFont = GetNonEmptyString(raw, "bulletFont"),
                     ModelBackupMarker = GetNonEmptyString(raw, "modelBackupMarker") ?? DefaultModelBackupMarker,
                     ApprovalBccPlaceholder = string.IsNullOrWhiteSpace(rawBcc)
@@ -435,10 +430,15 @@ namespace OkelyOffice.Core
                     errors.Add("defaultCurrencySymbol must be 1 to 5 characters.");
                 }
 
-                if (candidate.PreferredBodyFontSizePt.HasValue &&
-                    (candidate.PreferredBodyFontSizePt.Value < 6.0 || candidate.PreferredBodyFontSizePt.Value > 72.0))
+                if (HasNonNullKey(raw, "preferredBodyFontSizePt") || HasNonNullKey(raw, "mailFontSize"))
                 {
-                    errors.Add("preferredBodyFontSizePt must be between 6 and 72.");
+                    if (!candidate.PreferredBodyFontSizePt.HasValue ||
+                        candidate.PreferredBodyFontSizePt.Value < 6.0 ||
+                        candidate.PreferredBodyFontSizePt.Value > 72.0 ||
+                        Math.Abs(candidate.PreferredBodyFontSizePt.Value - Math.Round(candidate.PreferredBodyFontSizePt.Value)) >= 1e-6)
+                    {
+                        errors.Add("preferredBodyFontSizePt must be a whole number between 6 and 72.");
+                    }
                 }
 
                 if (TryGetChildObject(raw, "palette", out Dictionary<string, object> palDict))
@@ -518,9 +518,9 @@ namespace OkelyOffice.Core
                 {
                     double? m = GetNullableDouble(bpDict, "marginToBulletCm");
                     double? g = GetNullableDouble(bpDict, "bulletToTextCm");
-                    if (!m.HasValue || !g.HasValue || m.Value < 0 || g.Value < 0 || m.Value > 15 || g.Value > 15)
+                    if (!m.HasValue || !g.HasValue || m.Value < 0 || g.Value < 0 || m.Value > 5.0 || g.Value > 5.0)
                     {
-                        errors.Add("bulletPreset requires non-negative marginToBulletCm and bulletToTextCm (<= 15 cm).");
+                        errors.Add("bulletPreset requires marginToBulletCm and bulletToTextCm between 0 and 5 cm.");
                     }
                     else
                     {
@@ -533,63 +533,22 @@ namespace OkelyOffice.Core
                         };
                     }
                 }
-                else
+                else if (HasNonNullKey(raw, "bulletIndentCm"))
                 {
                     double? indentCm = GetNullableDouble(raw, "bulletIndentCm");
-                    if (indentCm.HasValue)
+                    if (!indentCm.HasValue || indentCm.Value < 0 || indentCm.Value > 5.0)
                     {
-                        if (indentCm.Value < 0 || indentCm.Value > 15)
-                        {
-                            errors.Add("bulletIndentCm must be between 0 and 15 cm.");
-                        }
-                        else
-                        {
-                            candidate.BulletIndentCm = indentCm.Value;
-                            candidate.BulletPreset = new BulletProfilePreset
-                            {
-                                MarginToBulletCm = 0.0,
-                                BulletToTextCm = indentCm.Value,
-                                BulletFont = candidate.BulletFont
-                            };
-                        }
+                        errors.Add("bulletIndentCm must be between 0 and 5 cm.");
                     }
-                }
-
-                if (raw.TryGetValue("excelQuickStyles", out object qsObj) && qsObj is object[] qsArr)
-                {
-                    foreach (object item in qsArr)
+                    else
                     {
-                        if (!(item is Dictionary<string, object> rawSpecDict))
+                        candidate.BulletIndentCm = indentCm.Value;
+                        candidate.BulletPreset = new BulletProfilePreset
                         {
-                            errors.Add("Each excelQuickStyles entry must be an object.");
-                            continue;
-                        }
-                        var specDict = ToCaseInsensitive(rawSpecDict);
-                        string name = GetNonEmptyString(specDict, "name");
-                        if (string.IsNullOrWhiteSpace(name))
-                        {
-                            errors.Add("excelQuickStyles entry missing name.");
-                            continue;
-                        }
-                        var spec = new ProfileQuickStyleSpec
-                        {
-                            Name = name.Trim(),
-                            FontName = GetNonEmptyString(specDict, "fontName"),
-                            FontSize = GetNullableDouble(specDict, "fontSize"),
-                            Bold = GetNullableBool(specDict, "bold"),
-                            Italic = GetNullableBool(specDict, "italic"),
-                            FontColorHex = GetNonEmptyString(specDict, "fontColorHex"),
-                            FillColorHex = GetNonEmptyString(specDict, "fillColorHex")
+                            MarginToBulletCm = 0.0,
+                            BulletToTextCm = indentCm.Value,
+                            BulletFont = candidate.BulletFont
                         };
-                        if (!string.IsNullOrEmpty(spec.FontColorHex) && !ColorPalette.TryParseHex(spec.FontColorHex, out _))
-                        {
-                            errors.Add($"Invalid fontColorHex on quick style '{spec.Name}'.");
-                        }
-                        if (!string.IsNullOrEmpty(spec.FillColorHex) && !ColorPalette.TryParseHex(spec.FillColorHex, out _))
-                        {
-                            errors.Add($"Invalid fillColorHex on quick style '{spec.Name}'.");
-                        }
-                        candidate.ExcelQuickStyles.Add(spec);
                     }
                 }
 
@@ -742,6 +701,11 @@ namespace OkelyOffice.Core
                 return d;
             }
             return null;
+        }
+
+        private static bool HasNonNullKey(Dictionary<string, object> dict, string key)
+        {
+            return dict != null && dict.TryGetValue(key, out object value) && value != null;
         }
 
         private static double? GetNullableDouble(Dictionary<string, object> dict, string key)

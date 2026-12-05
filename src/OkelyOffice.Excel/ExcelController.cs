@@ -64,7 +64,6 @@ namespace OkelyOffice.Excel
         public ExcelFormatScope Scope => _scope;
         public bool WrapText => _settings.ExcelWrapText;
         public bool ZuluUtc => _settings.ExcelZuluUtc;
-        public bool ShowSeparateStyleShortcuts => _settings.ExcelShowSeparateStyleShortcuts;
         public bool ColorTextMode => _colorText;
         public bool ColorFillMode => _colorFill;
         public bool ReplaceMatchingFormats => _settings.ExcelReplaceMatchingFormats;
@@ -280,7 +279,6 @@ namespace OkelyOffice.Excel
         public string GetCopyTimeSupertip() => ZuluUtc
             ? "Copy current UTC timestamp (YYYY-MM-DDTHH:mm:ssZ) to the clipboard."
             : "Copy current Perth timestamp (YYYY-MM-DDTHH:mm:ss+08:00) to the clipboard.";
-        public string GetBuildIndicatorLabel() => BuildMetadata.FormatIndicatorLabel("Build");
 
         // ---- Persistent Toggles ----
 
@@ -294,13 +292,6 @@ namespace OkelyOffice.Excel
         public void SetZuluUtc(bool pressed)
         {
             _settings.ExcelZuluUtc = pressed;
-            _settingsStore.Save(_settings);
-            InvalidateRibbon();
-        }
-
-        public void SetShowSeparateStyleShortcuts(bool pressed)
-        {
-            _settings.ExcelShowSeparateStyleShortcuts = pressed;
             _settingsStore.Save(_settings);
             InvalidateRibbon();
         }
@@ -355,12 +346,6 @@ namespace OkelyOffice.Excel
         public void ApplyModelRole(string roleKey)
         {
             _styleCommands.ApplyModelRole(roleKey);
-            InvalidateRibbon();
-        }
-
-        public void ToggleProfileQuickStyles(bool pressed)
-        {
-            _styleCommands.ToggleProfileQuickStyles(pressed);
             InvalidateRibbon();
         }
 
@@ -1293,7 +1278,6 @@ namespace OkelyOffice.Excel
                 {
                     case "LoadModelStyles": _styleCommands.Execute("LoadModelStyles"); return "OK";
                     case "LoadFinanceStyles": _styleCommands.Execute("LoadFinanceStyles"); return "OK";
-                    case "LoadUnprefixedStyles": _styleCommands.Execute("LoadUnprefixedStyles"); return "OK";
                     case "ApplyModelRole": _styleCommands.ApplyModelRole(arg); return "OK";
                     case "NormalAppearance": _styleCommands.Execute("NormalAppearance"); return "OK";
                     case "ExcelDefaultAppearance": _styleCommands.Execute("ExcelDefaultAppearance"); return "OK";

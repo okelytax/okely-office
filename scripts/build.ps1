@@ -2,8 +2,8 @@
 param(
     [ValidateSet('Release', 'Debug')]
     [string]$Configuration = 'Release',
-    [string]$Version = '1.0.0',
-    [string]$BuildDate = '2026-12-03',
+    [string]$Version = '2026-12-05',
+    [string]$BuildDate = ([TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTimeOffset]::UtcNow, 'W. Australia Standard Time').ToString('yyyy-MM-dd')),
     [string]$DotNetPath = ''
 )
 
@@ -79,8 +79,7 @@ $payloadSources = @(
     "src\OkelyOffice.Outlook\bin\$Configuration\OkelyOffice.Outlook.dll",
     "src\OkelyOffice.Outlook\Prompts\Prompt_Email.txt",
     "src\OkelyOffice.Outlook\Prompts\Prompt_Review_Draft.txt",
-    "src\OkelyOffice.Outlook\Prompts\Prompt_Change_Draft.txt",
-    "src\OkelyOffice.Outlook\Prompts\Prompt_Approval.txt"
+    "src\OkelyOffice.Outlook\Prompts\Prompt_Change_Draft.txt"
 )
 
 $fileEntries = @()
@@ -165,8 +164,8 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $payloadZip = Join-Path $setupPayloadDir 'Payload.zip'
 [System.IO.Compression.ZipFile]::CreateFromDirectory($stageDir, $payloadZip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
 
+Get-ChildItem -LiteralPath $distDir -Filter 'OkelyOffice-*-portable.zip' -File -ErrorAction SilentlyContinue | Remove-Item -Force
 $portableZip = Join-Path $distDir "OkelyOffice-$Version-portable.zip"
-if (Test-Path $portableZip) { Remove-Item $portableZip -Force }
 Copy-Item (Join-Path $distDir 'manifest.json') (Join-Path $stageDir 'manifest.json') -Force
 [System.IO.Compression.ZipFile]::CreateFromDirectory($stageDir, $portableZip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
 

@@ -44,10 +44,10 @@ namespace OkelyOffice.IntegrationTests
                     File.Exists(Path.Combine(ctx.DisposableInstallDir, "Prompt_Email.txt")) &&
                     File.Exists(Path.Combine(ctx.DisposableInstallDir, "Prompt_Review_Draft.txt")) &&
                     File.Exists(Path.Combine(ctx.DisposableInstallDir, "Prompt_Change_Draft.txt")) &&
-                    File.Exists(Path.Combine(ctx.DisposableInstallDir, "Prompt_Approval.txt"));
-                ctx.Check("Outlook", "All 4 editable Prompt_*.txt templates installed alongside Outlook add-in",
+                    !File.Exists(Path.Combine(ctx.DisposableInstallDir, "Prompt_Approval.txt"));
+                ctx.Check("Outlook", "All 3 active editable Prompt_*.txt templates installed alongside Outlook add-in",
                     hasPrompts,
-                    "One or more Prompt_*.txt files missing from install directory.");
+                    "One or more Prompt_*.txt files missing or unexpected in install directory.");
 
                 // 1b. Exercise real OutlookDraftFormatter COM code against Desktop Word's WordEditor engine
                 RunWordEditorDraftFormatterVerification(ctx, addInType, instance);

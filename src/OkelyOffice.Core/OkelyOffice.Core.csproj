@@ -47,4 +47,19 @@
     <Compile Include="Outlook\MailOutboxGuard.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+  <Target Name="GenerateOkelyBuildConstants" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <_OkelyBuildLines Include="namespace OkelyOffice.Core {" />
+      <_OkelyBuildLines Include="    internal static class GeneratedBuildConstants {" />
+      <_OkelyBuildLines Include="        public const string Version = &quot;$(OkelyVersion)&quot;%3B" />
+      <_OkelyBuildLines Include="        public const string BuildDate = &quot;$(OkelyBuildDate)&quot;%3B" />
+      <_OkelyBuildLines Include="    }" />
+      <_OkelyBuildLines Include="}" />
+    </ItemGroup>
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <WriteLinesToFile File="$(IntermediateOutputPath)OkelyBuildConstants.g.cs" Lines="@(_OkelyBuildLines)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(IntermediateOutputPath)OkelyBuildConstants.g.cs" />
+    </ItemGroup>
+  </Target>
 </Project>

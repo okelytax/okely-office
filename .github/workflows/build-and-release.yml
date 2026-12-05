@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Package version (defaults to 1.0.0 or tag version)'
+        description: 'Package version (defaults to 2026-12-05 or tag version)'
         required: false
-        default: '1.0.0'
+        default: '2026-12-05'
 
 permissions:
   contents: write
@@ -28,13 +28,13 @@ jobs:
         id: meta
         shell: pwsh
         run: |
-          $ver = '1.0.0'
+          $ver = '2026-12-05'
           if ($env:GITHUB_REF -like 'refs/tags/v*') {
             $ver = $env:GITHUB_REF.Substring('refs/tags/v'.Length)
           } elseif (-not [string]::IsNullOrWhiteSpace('${{ github.event.inputs.version }}')) {
             $ver = '${{ github.event.inputs.version }}'
           }
-          $date = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')
+          $date = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTimeOffset]::UtcNow, 'W. Australia Standard Time').ToString('yyyy-MM-dd')
           "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "build_date=$date" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host "Building Okely Office $ver ($date)"
@@ -76,7 +76,7 @@ jobs:
           name: OkelyOffice-${{ steps.meta.outputs.version }}
           path: |
             dist/OkelyOfficeSetup.exe
-            dist/OkelyOffice-*-portable.zip
+            dist/OkelyOffice-${{ steps.meta.outputs.version }}-portable.zip
             dist/manifest.json
             dist/SHA256SUMS.txt
           if-no-files-found: error

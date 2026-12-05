@@ -157,7 +157,6 @@ namespace OkelyOffice.Outlook
         public bool GetZuluPressed(IRibbonControl control) => Controller.ZuluUtc;
         public void OnZuluToggle(IRibbonControl control, bool pressed) => Controller.SetZuluUtc(pressed);
         public string GetTimeButtonLabel(IRibbonControl control) => Controller.ZuluUtc ? "Time (UTC)" : "Time (Perth)";
-        public string GetBuildIndicatorLabel(IRibbonControl control) => Controller.GetBuildIndicatorLabel();
         public void OnTimeAction(IRibbonControl control) => Controller.ExecuteTimeOrAboutAction(control.Tag);
     }
 }

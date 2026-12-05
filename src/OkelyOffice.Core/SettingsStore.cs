@@ -8,7 +8,6 @@ namespace OkelyOffice.Core
     {
         public bool ExcelZuluUtc { get; set; } = false;
         public bool ExcelWrapText { get; set; } = true;
-        public bool ExcelShowSeparateStyleShortcuts { get; set; } = true;
         public bool ExcelReplaceMatchingFormats { get; set; } = false;
         public bool ExcelReplaceAllSheets { get; set; } = false;
         public bool OutlookZuluUtc { get; set; } = false;

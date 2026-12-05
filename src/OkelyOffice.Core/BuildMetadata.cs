@@ -8,9 +8,9 @@ namespace OkelyOffice.Core
     public static class BuildMetadata
     {
         public const string ProductName = "Okely Office";
-        public const string Version = "1.0.0";
-        public const string BuildDate = "2026-12-03";
-        public const string BuildTimestamp = "2026-12-03 (Australia/Perth; time not recorded)";
+        public const string Version = GeneratedBuildConstants.Version;
+        public const string BuildDate = GeneratedBuildConstants.BuildDate;
+        public const string BuildTimestamp = GeneratedBuildConstants.BuildDate + " (Australia/Perth; time not recorded)";
 
         public static string FormatIndicatorLabel(string prefix = "Build")
         {

@@ -112,7 +112,6 @@ namespace OkelyOffice.Word
             }
             catch { }
         }
-        public string GetBuildIndicatorLabel() => BuildMetadata.FormatIndicatorLabel("Build");
 
         public void SetColorTextMode(bool pressed) { _colorText = pressed; InvalidateRibbon(); }
         public void SetColorFillMode(bool pressed) { _colorFill = pressed; InvalidateRibbon(); }

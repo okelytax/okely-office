@@ -39,9 +39,9 @@ Follow these rules strictly:
    - `tableGridHex`: Subtle light grey/neutral for thin 0.5 pt inner table borders.
    - `modelColours` (Excel financial model styles): Keep `*Fill` colours very pale/soft pastels so dark text stays effortless to read on screen and in print, while `accent`, `positive`, `modelInput`, `modelLink`, `referenceLink`, `negativeInk`, `modelNeutral`, and `modelMuted` achieve WCAG AA ≥ 4.5:1 contrast on light fills/white (Okely Office also automatically darkens overly bright style text/borders to preserve accessibility).
 3. Typography, bullets, and Outlook Approval rules:
-   - `preferredFontFamily`: Our primary Windows/Office-safe corporate font (if our brand uses a web-only font, pick the approved Microsoft Office fallback font such as Aptos, Calibri, Segoe UI, or Arial).
-   - `preferredBodyFontSizePt`: Whole number from 6 to 72 (typically 10 or 11).
-   - `bulletPreset`: `marginToBulletCm` (typically `0.0`) and `bulletToTextCm` (between `0.15` and `0.65` cm, e.g. `0.35` or `0.50`).
+   - `preferredFontFamily`: Our primary Windows/Office-safe corporate font for Classic Outlook draft formatting (if our brand uses a web-only font, pick the approved Microsoft Office fallback font such as Aptos, Calibri, Segoe UI, or Arial; Excel styles follow each workbook's own `Normal` font and size).
+   - `preferredBodyFontSizePt`: Whole number from 6 to 72 for Classic Outlook draft body text (typically 10 or 11).
+   - `bulletPreset`: `marginToBulletCm` and `bulletToTextCm` (each between `0` and `5` cm, e.g. `0.0` and `0.35` or `0.50`).
    - `approvalGreeting`: Short greeting matching our house style (e.g. `"Hi"` or `"Hello"`).
    - `approvalColourHex`: Brand colour for the Outlook Approval header text.
    - `approvalBccPlaceholder`: MUST remain `"donotsend"` (safety guard that prevents accidental sending of review drafts).
@@ -106,11 +106,10 @@ Exact `profile.json` schema to output:
 ```
 
 OPTIONAL — Writing Guide Prompt Templates:
-If I attached a writing or tone-of-voice guide, also output four short plain-text files I can optionally save locally for Classic Outlook's Prompt Export commands (keeping each to 4–6 concise bullet points, matching our house spelling, tone, and clarity rules, with no confidential facts):
+If I attached a writing or tone-of-voice guide, also output three short plain-text files I can optionally save locally for Classic Outlook's Prompt Export commands (keeping each to 4–6 concise bullet points, matching our house spelling, tone, and clarity rules, with no confidential facts):
 - `Prompt_Email.txt` (drafting a reply to an incoming email)
 - `Prompt_Review_Draft.txt` (light-touch review suggestions without rewriting in full)
 - `Prompt_Change_Draft.txt` (revising a working draft into a polished replacement)
-- `Prompt_Approval.txt` (preparing a proposed reply for internal sign-off without sending)
 ````
 
 ---
@@ -133,11 +132,11 @@ If I attached a writing or tone-of-voice guide, also output four short plain-tex
    - If the AI made a typo in a colour code, the installer tells you the exact field name without overwriting your existing profile.
 3. Close and reopen **Excel**, **Word**, **PowerPoint**, or **Classic Outlook**.
 
-Your custom **Brand Colours**, **Profile Quick Styles** (Excel), **Profile default** bullets (Word & Outlook), and **Outlook table/approval styling** will now appear automatically.
+Your custom **Brand Colours**, **Apply Brand to Built-in Styles** option (Excel **Style Options**), **Profile default** bullets (Word & Classic Outlook), and **Outlook table/approval styling** will now use your profile.
 
 ### Optional: Installing Custom Outlook Writing Prompts
 
-If your AI also created customised `Prompt_Email.txt`, `Prompt_Review_Draft.txt`, `Prompt_Change_Draft.txt`, or `Prompt_Approval.txt` files:
+If your AI also created customised `Prompt_Email.txt`, `Prompt_Review_Draft.txt`, or `Prompt_Change_Draft.txt` files:
 
 1. Press **Win + R**, paste `%LOCALAPPDATA%\OkelyOffice\Prompts`, and press **Enter** (create the `Prompts` folder if it does not exist yet).
 2. Save those `.txt` files inside that folder. Okely Office will pick them up automatically on the next prompt export.

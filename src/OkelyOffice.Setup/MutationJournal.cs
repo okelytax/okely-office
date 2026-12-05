@@ -67,7 +67,7 @@ namespace OkelyOffice.Setup
 
             string runId = DateTime.UtcNow.ToString("yyyyMMdd_HHmmss_") + Guid.NewGuid().ToString("N").Substring(0, 8);
             string baseDir = string.IsNullOrWhiteSpace(journalBaseDir)
-                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OkelyOffice", "Journals")
+                ? Path.Combine(InstallerEngine.DefaultDataDir, "Journals")
                 : journalBaseDir;
             string folder = Path.Combine(baseDir, runId);
             Directory.CreateDirectory(folder);

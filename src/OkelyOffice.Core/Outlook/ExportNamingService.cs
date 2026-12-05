@@ -109,7 +109,6 @@ namespace OkelyOffice.Core.Outlook
                 case PromptExportKind.Respond: mode = "respond"; break;
                 case PromptExportKind.ReviewDraft: mode = "review-draft"; break;
                 case PromptExportKind.ChangeDraft: mode = "change-draft"; break;
-                case PromptExportKind.Approval: mode = "approval"; break;
                 default: mode = "prompt"; break;
             }
             string ext = extension.StartsWith(".", StringComparison.Ordinal) ? extension : "." + extension;

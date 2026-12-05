@@ -1,4 +1,0 @@
-TASK: Prepare this proposed reply for internal review and sign-off prior to sending.
-- Keep proposed To and Cc listed inside the draft body while leaving live recipient headers safe.
-- Never expose Bcc recipients in the review body.
-- Sending remains strictly under user control.

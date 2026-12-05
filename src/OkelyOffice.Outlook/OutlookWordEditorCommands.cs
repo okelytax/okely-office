@@ -126,6 +126,7 @@ namespace OkelyOffice.Outlook
                             if (listType == 0) // Plain text only; preserve list indents!
                             {
                                 para.Format.LeftIndent = 0f;
+                                para.Format.RightIndent = 0f;
                                 para.Format.FirstLineIndent = 0f;
                             }
                         }
@@ -257,7 +258,7 @@ namespace OkelyOffice.Outlook
                 if (tag == "ProfileDefault")
                 {
                     BulletProfilePreset bp = _ctrl.Profile.GetEffectiveBulletPreset(clampOutlookRange: true);
-                    ApplyBulletGeometry(doc.Application, targetRange, new BulletGeometry(0.0, bp.BulletToTextCm), ensureBulletApplied: true, bulletFont: _ctrl.Profile.BulletFont);
+                    ApplyBulletGeometry(doc.Application, targetRange, new BulletGeometry(bp.MarginToBulletCm, bp.BulletToTextCm), ensureBulletApplied: true, bulletFont: bp.BulletFont);
                     return;
                 }
 
@@ -440,6 +441,7 @@ namespace OkelyOffice.Outlook
                         if (listType == 0)
                         {
                             pf.LeftIndent = 0f;
+                            pf.RightIndent = 0f;
                             pf.FirstLineIndent = 0f;
                         }
                     }

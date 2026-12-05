@@ -8,9 +8,9 @@ It runs **100% locally on your Windows PC**, needs **no administrator rights**, 
 
 ## What It Does
 
-- **Excel** — One-click accounting/finance number formats (scaled `k`/`m`/`b`, currency, parentheses, DR/CR, movement arrows, basis points), 26 number-only finance styles (`__*`) followed by 25 financial-model cell styles (`_*`), reversible Profile Quick Styles, native conditional formats, a 29-entry `LAMBDA` formula library, and an editable 63-row Australian Tax Review helper table.
+- **Excel** — One-click accounting/finance number formats (scaled `k`/`m`/`b`, currency, parentheses, DR/CR, movement arrows, basis points), 26 number-only finance styles (`__*`) followed by 25 financial-model cell styles (`_*`), reversible **Apply/Restore Brand on Built-in Styles**, native conditional formats, a 29-entry `LAMBDA` formula library, and an editable 63-row Australian Tax Review helper table.
 - **Word** — Clean bullet spacing (`0/0.1 cm` reset, fine margin/gap nudges, profile preset), table and text-box cell margins, table cleanup (preserving lists), field-safe currency amount conversion (e.g. `$1,250,000` → `$1.3m`), alignment controls, and cross-document table style copy/paste.
-- **PowerPoint** — Shape and table cell margins, bullet ruler positioning, alignment cycling, table cleanup, and shape/table formatting copy/paste across selected shapes, tables, or slides.
+- **PowerPoint** — Shape and table cell margins, bullet ruler positioning, alignment cycling, table cleanup, and shape/table formatting copy/paste across selected shapes or tables (plus confirmed slide-thumbnail bulk formatting for margins, bullets, alignment, colours, and table cleanup).
 - **Classic Outlook** — Draft formatting (`Paste & Format` and `Format Selection` with executive table styling and single-step Undo), safe **Approval** draft preparation (always creates a separate unsent draft with a `donotsend` Bcc guard), detached `.msg` **Prompt Exports** with untrusted-source boundaries and attachment verification, **Save Email** with ISO timestamps, and UTC/local **Copy Details**.
 
 ---

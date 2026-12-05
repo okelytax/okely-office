@@ -122,7 +122,6 @@
           <button id="btnOlCopyTable" label="Copy Table" imageMso="FormatPainter" onAction="OnEditorAction" tag="CopyTable" />
           <button id="btnOlPasteTable" label="Paste Table" imageMso="PasteSpecial" onAction="OnEditorAction" tag="PasteTable" />
           <button id="btnOlInspect" label="Inspect" imageMso="Info" onAction="OnEditorAction" tag="Inspect" />
-          <button id="btnOlComposeBuildInd" getLabel="GetBuildIndicatorLabel" enabled="false" />
         </group>
 
         <!-- Prompts, Approval, Save -->

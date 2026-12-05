@@ -315,7 +315,7 @@ namespace OkelyOffice.Word
                     if (tag == "ProfileDefault")
                     {
                         BulletProfilePreset bp = _ctrl.Profile.GetEffectiveBulletPreset(clampOutlookRange: false);
-                        ApplyBulletGeometry(targetRange, new BulletGeometry(0.0, bp.BulletToTextCm), ensureBulletApplied: true);
+                        ApplyBulletGeometry(targetRange, new BulletGeometry(bp.MarginToBulletCm, bp.BulletToTextCm), ensureBulletApplied: true, bulletFontOverride: bp.BulletFont);
                         continue;
                     }
 
@@ -337,11 +337,11 @@ namespace OkelyOffice.Word
             });
         }
 
-        private void ApplyBulletGeometry(dynamic range, BulletGeometry geom, bool ensureBulletApplied)
+        private void ApplyBulletGeometry(dynamic range, BulletGeometry geom, bool ensureBulletApplied, string bulletFontOverride = null)
         {
             // Word trailing character rule: < 0.15 cm uses trailing space (wdTrailingSpace=1); >= 0.15 cm uses trailing tab (wdTrailingTab=0)
             int trailingChar = geom.UsesTrailingSpace ? 1 : 0;
-            string bulletFont = _ctrl.Profile.BulletFont;
+            string bulletFont = !string.IsNullOrWhiteSpace(bulletFontOverride) ? bulletFontOverride : _ctrl.Profile.BulletFont;
 
             if (ensureBulletApplied)
             {

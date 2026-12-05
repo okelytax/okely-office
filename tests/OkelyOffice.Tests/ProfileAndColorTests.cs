@@ -152,7 +152,6 @@ ApprovalGreeting=Hello team
             Assert.IsFalse(defaults.ExcelZuluUtc);
             Assert.IsFalse(defaults.ExcelReplaceMatchingFormats);
             Assert.IsFalse(defaults.ExcelReplaceAllSheets);
-            Assert.IsTrue(defaults.ExcelShowSeparateStyleShortcuts);
             Assert.IsFalse(defaults.OutlookZuluUtc);
         }
 
@@ -225,6 +224,18 @@ ApprovalGreeting=Hello team
             Assert.IsFalse(badModel.HasBrandProfile);
             Assert.IsTrue(badModel.ValidationErrors.Count >= 1);
             Assert.AreEqual("#EFF6FF", badModel.InputFillHex);
+
+            // Whole-number font size (6..72), 0..5 cm bullet geometry, and nested bulletPreset.marginToBulletCm + bulletFont
+            var badFont = ProfileConfig.ParseJson(@"{ ""preferredBodyFontSizePt"": 10.5 }");
+            Assert.IsFalse(badFont.HasBrandProfile);
+            var badBullet = ProfileConfig.ParseJson(@"{ ""bulletPreset"": { ""marginToBulletCm"": 0.0, ""bulletToTextCm"": 6.5 } }");
+            Assert.IsFalse(badBullet.HasBrandProfile);
+            var nestedBullet = ProfileConfig.ParseJson(@"{ ""bulletFont"": ""Calibri"", ""bulletPreset"": { ""marginToBulletCm"": 0.25, ""bulletToTextCm"": 0.40, ""bulletFont"": ""Wingdings"" } }");
+            Assert.IsTrue(nestedBullet.HasBrandProfile);
+            var effPreset = nestedBullet.GetEffectiveBulletPreset(clampOutlookRange: true);
+            Assert.AreNear(0.25, effPreset.MarginToBulletCm);
+            Assert.AreNear(0.40, effPreset.BulletToTextCm);
+            Assert.AreEqual("Wingdings", effPreset.BulletFont);
         }
 
         [Test]

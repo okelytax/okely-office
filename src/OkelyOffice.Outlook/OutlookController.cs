@@ -139,7 +139,6 @@ namespace OkelyOffice.Outlook
 
         public void SetColorTextMode(bool pressed) { _colorText = pressed; InvalidateAllRibbons(); }
         public void SetColorFillMode(bool pressed) { _colorFill = pressed; InvalidateAllRibbons(); }
-        public string GetBuildIndicatorLabel() => BuildMetadata.FormatIndicatorLabel("Build");
 
         // ---- Strict Window/Context Resolution (NEVER crosses windows!) ----
 

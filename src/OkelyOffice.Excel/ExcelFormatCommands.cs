@@ -199,11 +199,12 @@ namespace OkelyOffice.Excel
         {
             var formats = SampleActiveFormats();
             if (formats.Count == 0) return "Currency";
+            string sym = string.IsNullOrWhiteSpace(_ctrl.Profile.DefaultCurrencySymbol) ? "$" : _ctrl.Profile.DefaultCurrencySymbol;
             CurrencyStyle next = NumberFormatEngine.GetNextCurrencyStyle(formats);
             switch (next)
             {
-                case CurrencyStyle.Adjacent: return "Currency ($)";
-                case CurrencyStyle.LeftAligned: return "Currency ($ *)";
+                case CurrencyStyle.Adjacent: return $"Currency ({sym})";
+                case CurrencyStyle.LeftAligned: return $"Currency ({sym} *)";
                 default: return "Currency (off)";
             }
         }
@@ -211,6 +212,7 @@ namespace OkelyOffice.Excel
         public string GetFormatSupertip(string tag)
         {
             string scopeDesc = _ctrl.GetScopeMenuLabel();
+            string sym = string.IsNullOrWhiteSpace(_ctrl.Profile.DefaultCurrencySymbol) ? "$" : _ctrl.Profile.DefaultCurrencySymbol;
             switch (tag)
             {
                 case "ScaleThousands": return $"Cycle thousands scaling (k suffix, hidden suffix, unscaled). {scopeDesc}.";
@@ -219,7 +221,7 @@ namespace OkelyOffice.Excel
                 case "ScaleTrillions": return $"Cycle trillions scaling (t suffix, hidden suffix, unscaled). {scopeDesc}.";
                 case "Decimals": return $"Cycle 0, 1, and 2 decimal places while preserving currency, scaling, and colours. {scopeDesc}.";
                 case "Negatives": return $"Cycle parentheses, adjacent minus, and left-aligned minus. {scopeDesc}.";
-                case "Currency": return $"Cycle adjacent '$', left-aligned '$ *', and no currency symbol. {scopeDesc}.";
+                case "Currency": return $"Cycle adjacent '{sym}', left-aligned '{sym} *', and no currency symbol. {scopeDesc}.";
                 default: return scopeDesc;
             }
         }

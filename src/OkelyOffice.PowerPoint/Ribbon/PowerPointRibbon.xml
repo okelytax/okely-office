@@ -73,11 +73,10 @@
           <button id="btnPptDate" label="Date" imageMso="DateAndTimeInsert" onAction="OnToolAction" tag="Date" supertip="Copy today's Perth date (YYYY-MM-DD) to the clipboard." />
           <button id="btnPptTime" label="Time" imageMso="TimeInsert" onAction="OnToolAction" tag="Time" supertip="Copy current Perth timestamp (+08:00) to the clipboard." />
           <button id="btnPptCleanTable" label="Clean Table" keytip="CT" imageMso="TableDeleteRowsAndColumnsMenu" onAction="OnToolAction" tag="CleanTable" screentip="Clean Table" supertip="Clean every cell of a selected table (including the final cell) or only selected cells; leaves neighbouring tables untouched." />
-          <button id="btnPptCopyTable" label="Copy Table" imageMso="FormatPainter" onAction="OnToolAction" tag="CopyTable" screentip="Copy Table style" supertip="Capture the current table's styling and padding." />
-          <button id="btnPptPasteTable" label="Paste Table" imageMso="PasteSpecial" onAction="OnToolAction" tag="PasteTable" screentip="Paste Table style" supertip="Apply the copied table styling and padding to target tables." />
+          <button id="btnPptCopyTable" label="Copy Table" imageMso="FormatPainter" onAction="OnToolAction" tag="CopyTable" screentip="Copy shape or table style" supertip="Capture the current shape or table styling and padding." />
+          <button id="btnPptPasteTable" label="Paste Table" imageMso="PasteSpecial" onAction="OnToolAction" tag="PasteTable" screentip="Paste shape or table style" supertip="Apply the copied shape or table styling and padding to selected shapes or tables." />
           <button id="btnPptPane" label="Pane" imageMso="FormatObjectTaskPane" onAction="OnToolAction" tag="Pane" supertip="Open the PowerPoint Format Shape pane." />
           <button id="btnPptInspect" label="Inspect" imageMso="Info" onAction="OnToolAction" tag="Inspect" supertip="Inspect current selection formatting details." />
-          <button id="btnPptBuildIndicator" getLabel="GetBuildIndicatorLabel" enabled="false" />
           <button id="btnPptBuildInfo" label="Build info" imageMso="Info" onAction="OnToolAction" tag="BuildInfo" />
         </group>
       </tab>

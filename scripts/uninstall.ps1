@@ -7,11 +7,15 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
-$setupExe = Join-Path $RepoRoot 'dist\OkelyOfficeSetup.exe'
-if (-not (Test-Path $setupExe)) {
-    $installedSetup = Join-Path $env:LOCALAPPDATA 'OkelyOffice\bin\OkelyOfficeSetup.exe'
-    if (Test-Path $installedSetup) { $setupExe = $installedSetup }
-    else { throw "Installer not found at $setupExe or $installedSetup." }
+$candidates = @()
+if (-not [string]::IsNullOrWhiteSpace($InstallDir)) {
+    $candidates += (Join-Path $InstallDir 'OkelyOfficeSetup.exe')
+}
+$candidates += (Join-Path $RepoRoot 'dist\OkelyOfficeSetup.exe')
+$candidates += (Join-Path $env:LOCALAPPDATA 'OkelyOffice\bin\OkelyOfficeSetup.exe')
+$setupExe = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if (-not $setupExe) {
+    throw "Installer not found in $($candidates -join ', ')."
 }
 
 $argsList = @('--uninstall')
