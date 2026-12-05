@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using OkelyOffice.ComInterop;
 using OkelyOffice.ComInterop.Dialogs;
 using OkelyOffice.Core;
 
@@ -37,6 +38,19 @@ namespace OkelyOffice.Word
         public WordTableAndBulletCommands(WordController ctrl)
         {
             _ctrl = ctrl;
+        }
+
+        public void ClearSnapshot()
+        {
+            _tableSnapshot = null;
+        }
+
+        public void OnDocumentClosing(object doc)
+        {
+            if (_tableSnapshot != null && doc != null && ComHelper.SameComIdentity(doc, _tableSnapshot.SourceDocument))
+            {
+                _tableSnapshot = null;
+            }
         }
 
         // ---- Target resolution ----
@@ -526,16 +540,26 @@ namespace OkelyOffice.Word
                         // Stage the captured live range; never read a stale saved source document for transfer.
                         string stagedSource = Path.Combine(folder, "copied-table.docx");
                         dynamic staging = null;
+                        dynamic stagingContent = null;
                         try
                         {
                             staging = _ctrl.App.Documents.Add(Visible: false);
-                            staging.Content.InsertXML(_tableSnapshot.TableOpenXml);
+                            stagingContent = staging.Content;
+                            stagingContent.InsertXML(_tableSnapshot.TableOpenXml);
                             if (!WordStyleXml.Equivalent(_tableSnapshot.Definitions,
-                                WordStyleXml.ReadTableClosure(Convert.ToString(staging.Content.WordOpenXML), _tableSnapshot.StyleName)))
+                                WordStyleXml.ReadTableClosure(Convert.ToString(stagingContent.WordOpenXML), _tableSnapshot.StyleName)))
                                 throw new InvalidOperationException("The staged style/dependency definitions do not match the copy snapshot.");
                             staging.SaveAs2(stagedSource, 12); // wdFormatXMLDocument
                         }
-                        finally { if (staging != null) { try { staging.Close(0); } catch { } } }
+                        finally
+                        {
+                            ComHelper.SafeRelease((object)stagingContent);
+                            if (staging != null)
+                            {
+                                try { staging.Close(0); } catch { }
+                                ComHelper.SafeRelease((object)staging);
+                            }
+                        }
 
                         transferAttempted = true; // OrganizerCopy can fail after a partial style mutation.
                         foreach (string name in _tableSnapshot.Definitions.Keys)

@@ -620,8 +620,8 @@ namespace OkelyOffice.Setup
         {
             try
             {
-                using (RegistryKey c2r = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64)
-                    .OpenSubKey(@"SOFTWARE\Microsoft\Office\ClickToRun\Configuration", false))
+                using (RegistryKey hklm64 = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+                using (RegistryKey c2r = hklm64.OpenSubKey(@"SOFTWARE\Microsoft\Office\ClickToRun\Configuration", false))
                 {
                     if (c2r != null)
                     {
@@ -659,8 +659,8 @@ namespace OkelyOffice.Setup
         {
             try
             {
-                using (RegistryKey ndp = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry32)
-                    .OpenSubKey(@"SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full", false))
+                using (RegistryKey hklm32 = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry32))
+                using (RegistryKey ndp = hklm32.OpenSubKey(@"SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full", false))
                 {
                     object val = ndp?.GetValue("Release");
                     if (val != null) return Convert.ToInt32(val);

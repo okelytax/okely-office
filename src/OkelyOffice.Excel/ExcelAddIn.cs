@@ -94,8 +94,7 @@ namespace OkelyOffice.Excel
             }
             ComHelper.SafeRelease(_application);
             _application = null;
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
+            ComHelper.CollectGarbageForComShutdown();
         }
 
         public string GetCustomUI(string RibbonID)
@@ -144,12 +143,10 @@ namespace OkelyOffice.Excel
 
         public void OnStyleAction(IRibbonControl control) => Controller.ExecuteStyleAction(control.Tag);
         public void OnModelRoleAction(IRibbonControl control) => Controller.ApplyModelRole(control.Tag);
-        public bool GetProfileQuickStylesPressed(IRibbonControl control) => Controller.ProfileQuickStylesActive;
         public bool GetProfileQuickStylesEnabled(IRibbonControl control) => Controller.HasValidProfileQuickStyles;
         public bool GetBrandProfileVisible(IRibbonControl control) => Controller.HasBrandProfile;
         public string GetProfileGroupLabel(IRibbonControl control) => Controller.GetProfileGroupLabel();
         public string GetSwatchLabel(IRibbonControl control) => Controller.GetSwatchLabel(control.Tag);
-        public void OnProfileQuickStylesToggle(IRibbonControl control, bool pressed) => Controller.ToggleProfileQuickStyles(pressed);
         public bool GetShowStyleShortcutsPressed(IRibbonControl control) => Controller.ShowSeparateStyleShortcuts;
         public bool GetShowStyleShortcutsVisible(IRibbonControl control) => Controller.ShowSeparateStyleShortcuts;
         public void OnShowStyleShortcutsToggle(IRibbonControl control, bool pressed) => Controller.SetShowSeparateStyleShortcuts(pressed);

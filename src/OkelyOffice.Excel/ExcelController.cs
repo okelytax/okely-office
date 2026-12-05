@@ -69,7 +69,6 @@ namespace OkelyOffice.Excel
         public bool ColorFillMode => _colorFill;
         public bool ReplaceMatchingFormats => _settings.ExcelReplaceMatchingFormats;
         public bool ReplaceAllSheets => _settings.ExcelReplaceAllSheets;
-        public bool ProfileQuickStylesActive => _styleCommands.IsProfileQuickStylesActive();
         public bool HasValidProfileQuickStyles => _profile.HasValidExcelQuickStyles;
         public bool HasBrandProfile => _profile.HasBrandProfile;
 
@@ -127,15 +126,21 @@ namespace OkelyOffice.Excel
                 _capturedRightClickTarget = null;
                 _capturedRightClickHwnd = 0;
                 _capturedRightClickSelectionKey = null;
+                _styleCommands.ClearCaches();
                 _appEventsSubscription?.Dispose();
                 _appEventsSubscription = null;
                 _appEventsSink = null;
+                ComHelper.SafeRelease(_ribbon);
+                _ribbon = null;
             }
             catch { }
         }
 
         public void OnHostSelectionOrContextChanged()
         {
+            _capturedRightClickTarget = null;
+            _capturedRightClickHwnd = 0;
+            _capturedRightClickSelectionKey = null;
             InvalidateRibbon();
         }
 
@@ -154,8 +159,19 @@ namespace OkelyOffice.Excel
                 if (TryGetSelectedRange(out dynamic sel))
                 {
                     dynamic inter = null;
-                    try { inter = _app.Intersect(sel, target); } catch { }
-                    _capturedRightClickTarget = inter != null ? (object)sel : target;
+                    try
+                    {
+                        inter = _app.Intersect(sel, target);
+                        _capturedRightClickTarget = inter != null ? (object)sel : target;
+                    }
+                    catch
+                    {
+                        _capturedRightClickTarget = target;
+                    }
+                    finally
+                    {
+                        ComHelper.SafeRelease((object)inter);
+                    }
                 }
                 else
                 {
@@ -175,6 +191,7 @@ namespace OkelyOffice.Excel
             _capturedRightClickTarget = null;
             _capturedRightClickHwnd = 0;
             _capturedRightClickSelectionKey = null;
+            _styleCommands.EvictWorkbookCache(wb);
             InvalidateRibbon();
         }
 
@@ -753,14 +770,17 @@ namespace OkelyOffice.Excel
             int count = Convert.ToInt32(sheet.Cells.FormatConditions.Count);
             for (int i = count; i >= 1; i--)
             {
+                dynamic fc = null;
+                dynamic appliesTo = null;
+                dynamic inter = null;
                 try
                 {
-                    dynamic fc = sheet.Cells.FormatConditions[i];
+                    fc = sheet.Cells.FormatConditions[i];
                     string f1 = Convert.ToString(fc.Formula1) ?? string.Empty;
                     if (f1.IndexOf(markerPrefix, StringComparison.OrdinalIgnoreCase) >= 0)
                     {
-                        dynamic appliesTo = fc.AppliesTo;
-                        dynamic inter = _app.Intersect(appliesTo, rng);
+                        appliesTo = fc.AppliesTo;
+                        inter = _app.Intersect(appliesTo, rng);
                         if (inter != null)
                         {
                             fc.Delete();
@@ -768,6 +788,12 @@ namespace OkelyOffice.Excel
                     }
                 }
                 catch { }
+                finally
+                {
+                    ComHelper.SafeRelease((object)inter);
+                    ComHelper.SafeRelease((object)appliesTo);
+                    ComHelper.SafeRelease((object)fc);
+                }
             }
         }
 

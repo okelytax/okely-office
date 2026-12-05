@@ -150,6 +150,7 @@ namespace OkelyOffice.ComInterop.Dialogs
             }
             if (IsHeadlessAutomation) return;
 
+            using (var monoFont = new Font("Consolas", 9.5f))
             using (var form = new Form())
             {
                 form.Text = title;
@@ -163,7 +164,7 @@ namespace OkelyOffice.ComInterop.Dialogs
                     ReadOnly = true,
                     ScrollBars = ScrollBars.Both,
                     WordWrap = false,
-                    Font = new Font("Consolas", 9.5f),
+                    Font = monoFont,
                     Dock = DockStyle.Fill,
                     Text = reportText
                 };
@@ -228,6 +229,7 @@ namespace OkelyOffice.ComInterop.Dialogs
             }
             if (IsHeadlessAutomation) return true;
 
+            using (var monoFont = new Font("Consolas", 9.0f))
             using (var form = new Form())
             {
                 form.Text = title;
@@ -248,7 +250,7 @@ namespace OkelyOffice.ComInterop.Dialogs
                     ReadOnly = true,
                     ScrollBars = ScrollBars.Both,
                     WordWrap = false,
-                    Font = new Font("Consolas", 9.0f),
+                    Font = monoFont,
                     Dock = DockStyle.Fill,
                     Text = detailText
                 };
@@ -402,6 +404,7 @@ namespace OkelyOffice.ComInterop.Dialogs
                 }
             }
 
+            using (var listFont = new Font("Segoe UI", 9.5f))
             using (var form = new Form())
             {
                 form.Text = "Okely Office - Add Workbook Defined Names (29)";
@@ -423,7 +426,7 @@ namespace OkelyOffice.ComInterop.Dialogs
                 {
                     Dock = DockStyle.Fill,
                     CheckOnClick = true,
-                    Font = new Font("Segoe UI", 9.5f)
+                    Font = listFont
                 };
                 for (int i = 0; i < names.Count; i++)
                 {

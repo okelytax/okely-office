@@ -94,8 +94,7 @@ namespace OkelyOffice.Outlook
             }
             ComHelper.SafeRelease(_application);
             _application = null;
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
+            ComHelper.CollectGarbageForComShutdown();
         }
 
         public string GetCustomUI(string RibbonID)

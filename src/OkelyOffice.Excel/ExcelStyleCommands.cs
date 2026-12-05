@@ -46,18 +46,23 @@ namespace OkelyOffice.Excel
             throw new InvalidOperationException("The target workbook could not be activated. Recovery metadata was retained.");
         }
 
-        public bool IsProfileQuickStylesActive()
+        public void ClearCaches()
         {
+            _workbookPrefixCache.Clear();
+        }
+
+        public void EvictWorkbookCache(object wbObj)
+        {
+            if (wbObj == null) return;
             try
             {
-                dynamic wb = _ctrl.App.ActiveWorkbook;
-                if (wb == null) return false;
-                return FindQuickStyleBackupXmlPart(wb, _ctrl.Profile.ModelBackupMarker) != null;
+                dynamic wb = wbObj;
+                string fullName = Convert.ToString(wb.FullName) ?? string.Empty;
+                if (!string.IsNullOrEmpty(fullName)) _workbookPrefixCache.Remove(fullName);
+                string shortName = Convert.ToString(wb.Name) ?? string.Empty;
+                if (!string.IsNullOrEmpty(shortName)) _workbookPrefixCache.Remove(shortName);
             }
-            catch
-            {
-                return false;
-            }
+            catch { }
         }
 
         public void Execute(string tag)
@@ -274,22 +279,30 @@ namespace OkelyOffice.Excel
             if (!enable)
             {
                 bool showedModifiedWarning = false;
-                dynamic existingPart = FindQuickStyleBackupXmlPart(wb, marker);
-                if (existingPart != null)
+                dynamic existingPart = null;
+                try
                 {
-                    string storedSignature = ExtractXmlAttribute(Convert.ToString(existingPart.XML), "signature");
-                    string currentSignature = ComputeQuickStylesSignature(wb);
-                    if (!string.IsNullOrEmpty(storedSignature) &&
-                        !string.Equals(storedSignature, currentSignature, StringComparison.OrdinalIgnoreCase))
+                    existingPart = FindQuickStyleBackupXmlPart(wb, marker);
+                    if (existingPart != null)
                     {
-                        showedModifiedWarning = true;
-                        if (!UiPrompts.ShowConfirm("Okely Office - Restore Built-in Excel Styles",
-                            "One or more built-in Excel styles appear to have been modified since the profile was applied.\n\n" +
-                            "Restoring built-in Excel styles will replace the 19 built-in styles with fresh Excel defaults, which may overwrite later edits. Continue?"))
+                        string storedSignature = ExtractXmlAttribute(Convert.ToString(existingPart.XML), "signature");
+                        string currentSignature = ComputeQuickStylesSignature(wb);
+                        if (!string.IsNullOrEmpty(storedSignature) &&
+                            !string.Equals(storedSignature, currentSignature, StringComparison.OrdinalIgnoreCase))
                         {
-                            return;
+                            showedModifiedWarning = true;
+                            if (!UiPrompts.ShowConfirm("Okely Office - Restore Built-in Excel Styles",
+                                "One or more built-in Excel styles appear to have been modified since the profile was applied.\n\n" +
+                                "Restoring built-in Excel styles will replace the 19 built-in styles with fresh Excel defaults, which may overwrite later edits. Continue?"))
+                            {
+                                return;
+                            }
                         }
                     }
+                }
+                finally
+                {
+                    ComHelper.SafeRelease((object)existingPart);
                 }
 
                 if (ResetBuiltInQuickStylesToFreshExcelDefaults(wb))
@@ -318,112 +331,133 @@ namespace OkelyOffice.Excel
 
             // Persist and verify recovery metadata before the first style mutation.
             // If a backup already exists, preserve its original pre-brand <Styles> snapshot so re-applying refreshes styles safely.
-            dynamic priorBackupPart = FindQuickStyleBackupXmlPart(wb, marker);
-            string preBackupStylesXml = null;
-            dynamic recoveryPart = priorBackupPart;
-            if (priorBackupPart != null)
-            {
-                preBackupStylesXml = ExtractInnerStylesXml(Convert.ToString(priorBackupPart.XML));
-            }
-            if (string.IsNullOrWhiteSpace(preBackupStylesXml))
-            {
-                preBackupStylesXml = CaptureBuiltInQuickStylesBackupXml(wb);
-            }
-
-            string backupPrefix = $"<OkelyProfileQuickStyles xmlns=\"{QuickStyleBackupXmlNamespace}\" marker=\"{SecurityEscape(marker)}\" profile=\"{SecurityEscape(_ctrl.Profile.Label)}\"";
-            if (recoveryPart == null)
-            {
-                try
-                {
-                    recoveryPart = wb.CustomXMLParts.Add(backupPrefix + " state=\"pending\">" + preBackupStylesXml + "</OkelyProfileQuickStyles>");
-                    if (recoveryPart == null || string.IsNullOrWhiteSpace(Convert.ToString(recoveryPart.XML)))
-                        throw new InvalidOperationException("Recovery XML could not be verified.");
-                }
-                catch (Exception ex)
-                {
-                    UiPrompts.ShowError("Okely Office - Apply Brand to Built-in Styles", "No styles were changed because recovery metadata could not be saved: " + ex.Message);
-                    return;
-                }
-            }
-
-            ReadWorkbookNormalFont(wb, out string baseFontName, out double baseFontSize);
-            Color paperColor = ModelStyleCatalog.ResolveRoleColor(_ctrl.Profile, ModelColorRole.Paper) ?? Color.White;
-            var failures = new List<string>();
-            int updatedCount = 0;
-
-            foreach (BuiltInQuickStyleSpec spec in ModelStyleCatalog.BuiltInQuickStyles)
-            {
-                if (!WorkbookHasStyle(wb, spec.Name)) continue; // Missing styles are skipped
-
-                dynamic style = wb.Styles[spec.Name];
-                try
-                {
-                    style.Font.Name = baseFontName;
-                    style.Font.Size = Math.Max(6.0, baseFontSize + spec.SizeOffsetPt);
-                    style.Font.Bold = spec.Bold;
-                    style.Font.Italic = spec.Italic;
-                    style.Font.Underline = spec.Underline ? 2 : -4142; // xlUnderlineStyleSingle=2, xlUnderlineStyleNone=-4142
-
-                    Color? fill = ModelStyleCatalog.ResolveRoleColor(_ctrl.Profile, spec.FillColorRole);
-                    Color background = fill ?? paperColor;
-                    Color fontColor;
-                    if (spec.FillColorRole == ModelColorRole.Primary && fill.HasValue)
-                    {
-                        Color chosen = _ctrl.Profile.Palette.ChooseContrastingTextColor(fill.Value);
-                        fontColor = ColorPalette.EnsureReadableOnBackground(chosen, fill.Value, 4.5);
-                    }
-                    else
-                    {
-                        Color rawFont = ModelStyleCatalog.ResolveRoleColor(_ctrl.Profile, spec.FontColorRole) ?? Color.Black;
-                        fontColor = ColorPalette.EnsureReadableOnBackground(rawFont, background, 4.5);
-                    }
-                    style.Font.Color = ColorPalette.ToOleColor(fontColor);
-
-                    if (fill.HasValue)
-                    {
-                        style.Interior.Pattern = 1;
-                        style.Interior.Color = ColorPalette.ToOleColor(fill.Value);
-                    }
-                    else
-                    {
-                        style.Interior.Pattern = -4142;
-                    }
-
-                    Color rawBorder = ModelStyleCatalog.ResolveRoleColor(_ctrl.Profile, spec.BorderColorRole) ?? _ctrl.Profile.Palette.GetColor(SwatchKind.Primary);
-                    Color borderColor = ColorPalette.EnsureReadableOnBackground(
-                        ColorPalette.EnsureReadableOnBackground(rawBorder, background, 3.0),
-                        paperColor,
-                        3.0);
-                    ApplyFourBorders(style, spec.LeftBorder, spec.TopBorder, spec.BottomBorder, spec.RightBorder, ColorPalette.ToOleColor(borderColor));
-                    updatedCount++;
-                }
-                catch (Exception ex) { failures.Add(spec.Name + ": " + ex.Message); }
-            }
-
-            if (failures.Count > 0)
-            {
-                UiPrompts.ShowError("Okely Office - Apply Brand to Built-in Styles", "Some styles could not be applied. Recovery XML was retained. " + string.Join("; ", failures));
-                return;
-            }
-
-            // Hash the profiled font, fill, and border properties and persist backup XML in workbook CustomXMLParts
-            string signature = ComputeQuickStylesSignature(wb);
-            string fullXml =
-                $"<OkelyProfileQuickStyles xmlns=\"{QuickStyleBackupXmlNamespace}\" marker=\"{SecurityEscape(marker)}\" " +
-                $"profile=\"{SecurityEscape(_ctrl.Profile.Label)}\" signature=\"{signature}\">" +
-                preBackupStylesXml +
-                "</OkelyProfileQuickStyles>";
-
+            dynamic recoveryPart = null;
+            dynamic completedPart = null;
             try
             {
-                dynamic completedPart = wb.CustomXMLParts.Add(fullXml);
-                if (!string.Equals(ExtractXmlAttribute(Convert.ToString(completedPart.XML), "signature"), signature, StringComparison.Ordinal))
-                    throw new InvalidOperationException("Completed profile signature could not be verified.");
-                recoveryPart.Delete();
-                UiPrompts.ShowInfo("Okely Office - Apply Brand to Built-in Styles",
-                    $"Applied '{_ctrl.Profile.Label}' colours to {updatedCount} built-in Excel style(s) with WCAG-readable contrast. Use 'Restore Built-in Excel Styles' anytime to revert.");
+                recoveryPart = FindQuickStyleBackupXmlPart(wb, marker);
+                string preBackupStylesXml = null;
+                if (recoveryPart != null)
+                {
+                    preBackupStylesXml = ExtractInnerStylesXml(Convert.ToString(recoveryPart.XML));
+                }
+                if (string.IsNullOrWhiteSpace(preBackupStylesXml))
+                {
+                    preBackupStylesXml = CaptureBuiltInQuickStylesBackupXml(wb);
+                }
+
+                string backupPrefix = $"<OkelyProfileQuickStyles xmlns=\"{QuickStyleBackupXmlNamespace}\" marker=\"{SecurityEscape(marker)}\" profile=\"{SecurityEscape(_ctrl.Profile.Label)}\"";
+                if (recoveryPart == null)
+                {
+                    dynamic parts = null;
+                    try
+                    {
+                        parts = wb.CustomXMLParts;
+                        recoveryPart = parts.Add(backupPrefix + " state=\"pending\">" + preBackupStylesXml + "</OkelyProfileQuickStyles>");
+                        if (recoveryPart == null || string.IsNullOrWhiteSpace(Convert.ToString(recoveryPart.XML)))
+                            throw new InvalidOperationException("Recovery XML could not be verified.");
+                    }
+                    catch (Exception ex)
+                    {
+                        UiPrompts.ShowError("Okely Office - Apply Brand to Built-in Styles", "No styles were changed because recovery metadata could not be saved: " + ex.Message);
+                        return;
+                    }
+                    finally
+                    {
+                        ComHelper.SafeRelease((object)parts);
+                    }
+                }
+
+                ReadWorkbookNormalFont(wb, out string baseFontName, out double baseFontSize);
+                Color paperColor = ModelStyleCatalog.ResolveRoleColor(_ctrl.Profile, ModelColorRole.Paper) ?? Color.White;
+                var failures = new List<string>();
+                int updatedCount = 0;
+
+                foreach (BuiltInQuickStyleSpec spec in ModelStyleCatalog.BuiltInQuickStyles)
+                {
+                    if (!WorkbookHasStyle(wb, spec.Name)) continue; // Missing styles are skipped
+
+                    dynamic style = wb.Styles[spec.Name];
+                    try
+                    {
+                        style.Font.Name = baseFontName;
+                        style.Font.Size = Math.Max(6.0, baseFontSize + spec.SizeOffsetPt);
+                        style.Font.Bold = spec.Bold;
+                        style.Font.Italic = spec.Italic;
+                        style.Font.Underline = spec.Underline ? 2 : -4142; // xlUnderlineStyleSingle=2, xlUnderlineStyleNone=-4142
+
+                        Color? fill = ModelStyleCatalog.ResolveRoleColor(_ctrl.Profile, spec.FillColorRole);
+                        Color background = fill ?? paperColor;
+                        Color fontColor;
+                        if (spec.FillColorRole == ModelColorRole.Primary && fill.HasValue)
+                        {
+                            Color chosen = _ctrl.Profile.Palette.ChooseContrastingTextColor(fill.Value);
+                            fontColor = ColorPalette.EnsureReadableOnBackground(chosen, fill.Value, 4.5);
+                        }
+                        else
+                        {
+                            Color rawFont = ModelStyleCatalog.ResolveRoleColor(_ctrl.Profile, spec.FontColorRole) ?? Color.Black;
+                            fontColor = ColorPalette.EnsureReadableOnBackground(rawFont, background, 4.5);
+                        }
+                        style.Font.Color = ColorPalette.ToOleColor(fontColor);
+
+                        if (fill.HasValue)
+                        {
+                            style.Interior.Pattern = 1;
+                            style.Interior.Color = ColorPalette.ToOleColor(fill.Value);
+                        }
+                        else
+                        {
+                            style.Interior.Pattern = -4142;
+                        }
+
+                        Color rawBorder = ModelStyleCatalog.ResolveRoleColor(_ctrl.Profile, spec.BorderColorRole) ?? _ctrl.Profile.Palette.GetColor(SwatchKind.Primary);
+                        Color borderColor = ColorPalette.EnsureReadableOnBackground(
+                            ColorPalette.EnsureReadableOnBackground(rawBorder, background, 3.0),
+                            paperColor,
+                            3.0);
+                        ApplyFourBorders(style, spec.LeftBorder, spec.TopBorder, spec.BottomBorder, spec.RightBorder, ColorPalette.ToOleColor(borderColor));
+                        updatedCount++;
+                    }
+                    catch (Exception ex) { failures.Add(spec.Name + ": " + ex.Message); }
+                }
+
+                if (failures.Count > 0)
+                {
+                    UiPrompts.ShowError("Okely Office - Apply Brand to Built-in Styles", "Some styles could not be applied. Recovery XML was retained. " + string.Join("; ", failures));
+                    return;
+                }
+
+                // Hash the profiled font, fill, and border properties and persist backup XML in workbook CustomXMLParts
+                string signature = ComputeQuickStylesSignature(wb);
+                string fullXml =
+                    $"<OkelyProfileQuickStyles xmlns=\"{QuickStyleBackupXmlNamespace}\" marker=\"{SecurityEscape(marker)}\" " +
+                    $"profile=\"{SecurityEscape(_ctrl.Profile.Label)}\" signature=\"{signature}\">" +
+                    preBackupStylesXml +
+                    "</OkelyProfileQuickStyles>";
+
+                dynamic addParts = null;
+                try
+                {
+                    addParts = wb.CustomXMLParts;
+                    completedPart = addParts.Add(fullXml);
+                    if (!string.Equals(ExtractXmlAttribute(Convert.ToString(completedPart.XML), "signature"), signature, StringComparison.Ordinal))
+                        throw new InvalidOperationException("Completed profile signature could not be verified.");
+                    recoveryPart.Delete();
+                    UiPrompts.ShowInfo("Okely Office - Apply Brand to Built-in Styles",
+                        $"Applied '{_ctrl.Profile.Label}' colours to {updatedCount} built-in Excel style(s) with WCAG-readable contrast. Use 'Restore Built-in Excel Styles' anytime to revert.");
+                }
+                catch (Exception ex) { UiPrompts.ShowError("Okely Office - Apply Brand to Built-in Styles", "Styles were applied, but recovery metadata needs review. The original backup was retained. " + ex.Message); }
+                finally
+                {
+                    ComHelper.SafeRelease((object)addParts);
+                }
             }
-            catch (Exception ex) { UiPrompts.ShowError("Okely Office - Apply Brand to Built-in Styles", "Styles were applied, but recovery metadata needs review. The original backup was retained. " + ex.Message); }
+            finally
+            {
+                ComHelper.SafeRelease((object)completedPart);
+                ComHelper.SafeRelease((object)recoveryPart);
+            }
         }
 
         private bool ResetBuiltInQuickStylesToFreshExcelDefaults(dynamic wb)
@@ -625,47 +659,77 @@ namespace OkelyOffice.Excel
 
         private static dynamic FindQuickStyleBackupXmlPart(dynamic wb, string marker)
         {
+            dynamic parts = null;
             try
             {
-                int count = Convert.ToInt32(wb.CustomXMLParts.Count);
+                parts = wb.CustomXMLParts;
+                int count = Convert.ToInt32(parts.Count);
                 for (int i = 1; i <= count; i++)
                 {
-                    dynamic part = wb.CustomXMLParts[i];
-                    string ns = string.Empty;
-                    try { ns = Convert.ToString(part.NamespaceURI) ?? string.Empty; } catch { }
-                    string xml = string.Empty;
-                    try { xml = Convert.ToString(part.XML) ?? string.Empty; } catch { }
-                    if (string.Equals(ns, QuickStyleBackupXmlNamespace, StringComparison.OrdinalIgnoreCase) ||
-                        (!string.IsNullOrEmpty(marker) && xml.IndexOf($"marker=\"{marker}\"", StringComparison.OrdinalIgnoreCase) >= 0))
+                    dynamic part = null;
+                    bool matched = false;
+                    try
                     {
-                        return part;
+                        part = parts[i];
+                        string ns = string.Empty;
+                        try { ns = Convert.ToString(part.NamespaceURI) ?? string.Empty; } catch { }
+                        string xml = string.Empty;
+                        try { xml = Convert.ToString(part.XML) ?? string.Empty; } catch { }
+                        if (string.Equals(ns, QuickStyleBackupXmlNamespace, StringComparison.OrdinalIgnoreCase) ||
+                            (!string.IsNullOrEmpty(marker) && xml.IndexOf($"marker=\"{marker}\"", StringComparison.OrdinalIgnoreCase) >= 0))
+                        {
+                            matched = true;
+                            return part;
+                        }
+                    }
+                    finally
+                    {
+                        if (!matched) ComHelper.SafeRelease((object)part);
                     }
                 }
             }
             catch { }
+            finally
+            {
+                ComHelper.SafeRelease((object)parts);
+            }
             return null;
         }
 
         private static void DeleteQuickStyleBackupXmlParts(dynamic wb, string marker)
         {
+            dynamic parts = null;
             try
             {
-                int count = Convert.ToInt32(wb.CustomXMLParts.Count);
+                parts = wb.CustomXMLParts;
+                int count = Convert.ToInt32(parts.Count);
                 for (int i = count; i >= 1; i--)
                 {
-                    dynamic part = wb.CustomXMLParts[i];
-                    string ns = string.Empty;
-                    try { ns = Convert.ToString(part.NamespaceURI) ?? string.Empty; } catch { }
-                    string xml = string.Empty;
-                    try { xml = Convert.ToString(part.XML) ?? string.Empty; } catch { }
-                    if (string.Equals(ns, QuickStyleBackupXmlNamespace, StringComparison.OrdinalIgnoreCase) ||
-                        (!string.IsNullOrEmpty(marker) && xml.IndexOf($"marker=\"{marker}\"", StringComparison.OrdinalIgnoreCase) >= 0))
+                    dynamic part = null;
+                    try
                     {
-                        try { part.Delete(); } catch { }
+                        part = parts[i];
+                        string ns = string.Empty;
+                        try { ns = Convert.ToString(part.NamespaceURI) ?? string.Empty; } catch { }
+                        string xml = string.Empty;
+                        try { xml = Convert.ToString(part.XML) ?? string.Empty; } catch { }
+                        if (string.Equals(ns, QuickStyleBackupXmlNamespace, StringComparison.OrdinalIgnoreCase) ||
+                            (!string.IsNullOrEmpty(marker) && xml.IndexOf($"marker=\"{marker}\"", StringComparison.OrdinalIgnoreCase) >= 0))
+                        {
+                            try { part.Delete(); } catch { }
+                        }
+                    }
+                    finally
+                    {
+                        ComHelper.SafeRelease((object)part);
                     }
                 }
             }
             catch { }
+            finally
+            {
+                ComHelper.SafeRelease((object)parts);
+            }
         }
 
         private static string ExtractXmlAttribute(string xml, string attrName)

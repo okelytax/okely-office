@@ -85,6 +85,11 @@ namespace OkelyOffice.Outlook
         public void CleanupHostHooks()
         {
             _explorerEvents.Dispose();
+            for (int i = _ribbons.Count - 1; i >= 0; i--)
+            {
+                ComHelper.SafeRelease(_ribbons[i]);
+            }
+            _ribbons.Clear();
         }
 
         public bool IsEditableDraftAvailable(object context)
@@ -115,8 +120,13 @@ namespace OkelyOffice.Outlook
         {
             for (int i = _ribbons.Count - 1; i >= 0; i--)
             {
-                try { _ribbons[i].Invalidate(); }
-                catch { _ribbons.RemoveAt(i); }
+                IRibbonUI r = _ribbons[i];
+                try { r.Invalidate(); }
+                catch
+                {
+                    _ribbons.RemoveAt(i);
+                    ComHelper.SafeRelease(r);
+                }
             }
         }
 
@@ -311,24 +321,7 @@ namespace OkelyOffice.Outlook
             return true;
         }
 
-        public static bool SameComIdentity(object left, object right)
-        {
-            if (ReferenceEquals(left, right)) return true;
-            if (left == null || right == null || !Marshal.IsComObject(left) || !Marshal.IsComObject(right)) return false;
-            IntPtr first = IntPtr.Zero;
-            IntPtr second = IntPtr.Zero;
-            try
-            {
-                first = Marshal.GetIUnknownForObject(left);
-                second = Marshal.GetIUnknownForObject(right);
-                return first == second;
-            }
-            finally
-            {
-                if (first != IntPtr.Zero) Marshal.Release(first);
-                if (second != IntPtr.Zero) Marshal.Release(second);
-            }
-        }
+        public static bool SameComIdentity(object left, object right) => ComHelper.SameComIdentity(left, right);
 
         public static bool IsMailItem(object item)
         {
@@ -417,14 +410,16 @@ namespace OkelyOffice.Outlook
             }
             catch { }
 
+            dynamic store = null;
+            dynamic outbox = null;
             try
             {
-                dynamic store = folder.Store;
+                store = folder.Store;
                 if (store != null)
                 {
                     try
                     {
-                        dynamic outbox = store.GetDefaultFolder(4); // olFolderOutbox = 4
+                        outbox = store.GetDefaultFolder(4); // olFolderOutbox = 4
                         if (outbox != null)
                         {
                             object rawOutboxId = outbox.EntryID;
@@ -445,6 +440,11 @@ namespace OkelyOffice.Outlook
                 }
             }
             catch { }
+            finally
+            {
+                ComHelper.SafeRelease((object)outbox);
+                ComHelper.SafeRelease((object)store);
+            }
 
             return ev;
         }

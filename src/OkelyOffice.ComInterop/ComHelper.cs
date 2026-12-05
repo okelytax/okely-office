@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace OkelyOffice.ComInterop
@@ -22,6 +23,34 @@ namespace OkelyOffice.ComInterop
                 {
                     // Ignore release errors during host teardown
                 }
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static void CollectGarbageForComShutdown()
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        public static bool SameComIdentity(object left, object right)
+        {
+            if (ReferenceEquals(left, right)) return true;
+            if (left == null || right == null || !Marshal.IsComObject(left) || !Marshal.IsComObject(right)) return false;
+            IntPtr first = IntPtr.Zero;
+            IntPtr second = IntPtr.Zero;
+            try
+            {
+                first = Marshal.GetIUnknownForObject(left);
+                second = Marshal.GetIUnknownForObject(right);
+                return first == second;
+            }
+            finally
+            {
+                if (first != IntPtr.Zero) Marshal.Release(first);
+                if (second != IntPtr.Zero) Marshal.Release(second);
             }
         }
 

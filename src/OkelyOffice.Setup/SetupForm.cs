@@ -10,6 +10,8 @@ namespace OkelyOffice.Setup
         private readonly TextBox _txtInstallDir;
         private readonly CheckedListBox _chkHosts;
         private readonly TextBox _txtLog;
+        private readonly Font _titleFont;
+        private readonly Font _logFont;
 
         public SetupForm()
         {
@@ -20,10 +22,13 @@ namespace OkelyOffice.Setup
             MaximizeBox = false;
             FormBorderStyle = FormBorderStyle.FixedDialog;
 
+            _titleFont = new Font("Segoe UI", 12f, FontStyle.Bold);
+            _logFont = new Font("Consolas", 9f);
+
             var lblTitle = new Label
             {
                 Text = "Okely Office — Per-User Desktop Office Installer",
-                Font = new Font("Segoe UI", 12f, FontStyle.Bold),
+                Font = _titleFont,
                 Left = 16,
                 Top = 12,
                 Width = 590,
@@ -71,7 +76,7 @@ namespace OkelyOffice.Setup
                 ReadOnly = true,
                 ScrollBars = ScrollBars.Both,
                 WordWrap = false,
-                Font = new Font("Consolas", 9f),
+                Font = _logFont,
                 Left = 16,
                 Top = 276,
                 Width = 592,
@@ -126,6 +131,16 @@ namespace OkelyOffice.Setup
             catch (Exception ex)
             {
                 _txtLog.Text = "ERROR: " + ex.Message;
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            if (disposing)
+            {
+                _titleFont?.Dispose();
+                _logFont?.Dispose();
             }
         }
     }

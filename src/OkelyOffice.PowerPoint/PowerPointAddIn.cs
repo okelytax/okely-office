@@ -71,15 +71,24 @@ namespace OkelyOffice.PowerPoint
 
         public void OnStartupComplete(ref Array custom) { }
         public void OnAddInsUpdate(ref Array custom) { }
-        public void OnBeginShutdown(ref Array custom) { }
+        public void OnBeginShutdown(ref Array custom)
+        {
+            if (_controllerObj != null)
+            {
+                ((PowerPointController)_controllerObj).CleanupHostHooks();
+            }
+        }
 
         public void OnDisconnection(ext_DisconnectMode RemoveMode, ref Array custom)
         {
-            _controllerObj = null;
+            if (_controllerObj != null)
+            {
+                ((PowerPointController)_controllerObj).CleanupHostHooks();
+                _controllerObj = null;
+            }
             ComHelper.SafeRelease(_application);
             _application = null;
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
+            ComHelper.CollectGarbageForComShutdown();
         }
 
         public string GetCustomUI(string RibbonID)

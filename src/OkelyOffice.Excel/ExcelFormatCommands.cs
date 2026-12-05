@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using OkelyOffice.ComInterop;
 using OkelyOffice.ComInterop.Dialogs;
 using OkelyOffice.Core;
 using OkelyOffice.Core.Excel;
@@ -621,14 +622,20 @@ namespace OkelyOffice.Excel
                 {
                     if (isSeedSheet)
                     {
+                        dynamic inter = null;
                         try
                         {
-                            if (_ctrl.App.Intersect(cell, seedRange) != null)
+                            inter = _ctrl.App.Intersect(cell, seedRange);
+                            if (inter != null)
                             {
                                 continue; // Skip source selection itself during matching-format pass
                             }
                         }
                         catch { }
+                        finally
+                        {
+                            ComHelper.SafeRelease((object)inter);
+                        }
                     }
 
                     string fmt = Convert.ToString(cell.NumberFormat) ?? "General";

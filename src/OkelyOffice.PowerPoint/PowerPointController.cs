@@ -56,6 +56,11 @@ namespace OkelyOffice.PowerPoint
 
         public void OnRibbonLoad(IRibbonUI ribbon) => _ribbon = ribbon;
         public void InvalidateRibbon() { try { _ribbon?.Invalidate(); } catch { } }
+        public void CleanupHostHooks()
+        {
+            ComHelper.SafeRelease(_ribbon);
+            _ribbon = null;
+        }
         public string GetBuildIndicatorLabel() => BuildMetadata.FormatIndicatorLabel("Build");
 
         public void SetColorTextMode(bool pressed) { _colorText = pressed; InvalidateRibbon(); }

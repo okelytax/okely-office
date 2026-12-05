@@ -27,54 +27,65 @@ namespace OkelyOffice.Outlook
 
         public void Execute(string tag, object context)
         {
-            if (!TryResolveSingleItemFromWindow(context, out dynamic item, out string err))
+            if (!TryResolveSingleItemFromWindow(context, out dynamic item, out bool fromSelection, out string err))
             {
                 UiPrompts.ShowWarning("Okely Office - Copy Details", err);
                 return;
             }
 
-            CopyDetailResult result;
-            if (OutlookController.IsMailItem((object)item))
+            try
             {
-                MailGuardResult guard = OutlookController.EvaluateMailGuard((object)item, context);
-                if (!guard.IsAllowed)
+                CopyDetailResult result;
+                if (OutlookController.IsMailItem((object)item))
                 {
-                    UiPrompts.ShowWarning("Okely Office - Copy Details", OutlookController.FormatGuardBlockReason("Copy Details", guard));
+                    MailGuardResult guard = OutlookController.EvaluateMailGuard((object)item, context);
+                    if (!guard.IsAllowed)
+                    {
+                        UiPrompts.ShowWarning("Okely Office - Copy Details", OutlookController.FormatGuardBlockReason("Copy Details", guard));
+                        return;
+                    }
+                    MailTimingInput input = BuildMailInput(item);
+                    if (tag == "ItemTime") result = ItemTimeFormatter.FormatEmailTime(input);
+                    else if (tag == "PersonDay") result = ItemTimeFormatter.FormatSenderAndDay(input, _ctrl.ZuluUtc);
+                    else result = ItemTimeFormatter.FormatSenderAndTime(input, _ctrl.ZuluUtc);
+                }
+                else if (OutlookController.IsAppointmentItem((object)item))
+                {
+                    AppointmentTimingInput input = BuildAppointmentInput(item);
+                    if (tag == "ItemTime") result = ItemTimeFormatter.FormatMeetingTime(input);
+                    else if (tag == "PersonDay") result = ItemTimeFormatter.FormatOrganiserAndDay(input, _ctrl.ZuluUtc);
+                    else result = ItemTimeFormatter.FormatOrganiserAndTime(input, _ctrl.ZuluUtc);
+                }
+                else
+                {
+                    UiPrompts.ShowWarning("Okely Office - Copy Details", "Selected item is neither an email nor an appointment.");
                     return;
                 }
-                MailTimingInput input = BuildMailInput(item);
-                if (tag == "ItemTime") result = ItemTimeFormatter.FormatEmailTime(input);
-                else if (tag == "PersonDay") result = ItemTimeFormatter.FormatSenderAndDay(input, _ctrl.ZuluUtc);
-                else result = ItemTimeFormatter.FormatSenderAndTime(input, _ctrl.ZuluUtc);
-            }
-            else if (OutlookController.IsAppointmentItem((object)item))
-            {
-                AppointmentTimingInput input = BuildAppointmentInput(item);
-                if (tag == "ItemTime") result = ItemTimeFormatter.FormatMeetingTime(input);
-                else if (tag == "PersonDay") result = ItemTimeFormatter.FormatOrganiserAndDay(input, _ctrl.ZuluUtc);
-                else result = ItemTimeFormatter.FormatOrganiserAndTime(input, _ctrl.ZuluUtc);
-            }
-            else
-            {
-                UiPrompts.ShowWarning("Okely Office - Copy Details", "Selected item is neither an email nor an appointment.");
-                return;
-            }
 
-            if (!result.Success)
-            {
-                UiPrompts.ShowWarning("Okely Office - Copy Details", result.ErrorMessage);
-                return;
-            }
+                if (!result.Success)
+                {
+                    UiPrompts.ShowWarning("Okely Office - Copy Details", result.ErrorMessage);
+                    return;
+                }
 
-            if (!ClipboardHelper.TrySetUnicodeText(result.ClipboardText, out string clipErr))
+                if (!ClipboardHelper.TrySetUnicodeText(result.ClipboardText, out string clipErr))
+                {
+                    UiPrompts.ShowError("Okely Office - Clipboard", clipErr);
+                }
+            }
+            finally
             {
-                UiPrompts.ShowError("Okely Office - Clipboard", clipErr);
+                if (fromSelection)
+                {
+                    ComHelper.SafeRelease((object)item);
+                }
             }
         }
 
-        private static bool TryResolveSingleItemFromWindow(object context, out dynamic item, out string err)
+        private static bool TryResolveSingleItemFromWindow(object context, out dynamic item, out bool fromSelection, out string err)
         {
             item = null;
+            fromSelection = false;
             err = null;
 
             if (OutlookController.IsInspector(context))
@@ -118,9 +129,10 @@ namespace OkelyOffice.Outlook
                 }
                 catch { }
 
+                dynamic sel = null;
                 try
                 {
-                    dynamic sel = exp.Selection;
+                    sel = exp.Selection;
                     int count = Convert.ToInt32(sel.Count);
                     if (count == 0)
                     {
@@ -133,12 +145,17 @@ namespace OkelyOffice.Outlook
                         return false;
                     }
                     item = sel[1];
-                    return item != null;
+                    fromSelection = item != null;
+                    return fromSelection;
                 }
                 catch
                 {
                     err = "Could not inspect selection in this window.";
                     return false;
+                }
+                finally
+                {
+                    ComHelper.SafeRelease((object)sel);
                 }
             }
 
@@ -243,11 +260,12 @@ namespace OkelyOffice.Outlook
             dynamic mail = mailObj;
 
             // 1. Authoritative MAPI UTC PT_SYSTIME
+            object accessorObj = null;
             try
             {
                 dynamic accessor = mail.PropertyAccessor;
+                accessorObj = accessor;
                 object raw = accessor.GetProperty(sentTimestamp ? PrClientSubmitTime : PrMessageDeliveryTime);
-                ComHelper.SafeRelease(accessor);
                 if (raw is DateTime dt)
                 {
                     DateTime utc = DateTime.SpecifyKind(dt, DateTimeKind.Utc);
@@ -258,6 +276,10 @@ namespace OkelyOffice.Outlook
                 }
             }
             catch { }
+            finally
+            {
+                ComHelper.SafeRelease(accessorObj);
+            }
 
             // 2. Same-event fallback property only (never substitute ReceivedTime for SentOn or vice versa!)
             try
@@ -291,16 +313,19 @@ namespace OkelyOffice.Outlook
 
         public static bool IsInStoreSentFolder(object mailObj)
         {
+            dynamic parentFolder = null;
+            dynamic store = null;
+            dynamic sentFolder = null;
             try
             {
                 dynamic mail = mailObj;
-                dynamic parentFolder = mail.Parent;
+                parentFolder = mail.Parent;
                 if (parentFolder == null) return false;
                 string parentEntryId = Convert.ToString(parentFolder.EntryID);
-                dynamic store = parentFolder.Store;
+                store = parentFolder.Store;
                 if (store != null)
                 {
-                    dynamic sentFolder = store.GetDefaultFolder(5); // olFolderSentMail = 5
+                    sentFolder = store.GetDefaultFolder(5); // olFolderSentMail = 5
                     if (sentFolder != null)
                     {
                         string sentEntryId = Convert.ToString(sentFolder.EntryID);
@@ -318,54 +343,93 @@ namespace OkelyOffice.Outlook
             {
                 return false;
             }
+            finally
+            {
+                ComHelper.SafeRelease((object)sentFolder);
+                ComHelper.SafeRelease((object)store);
+                ComHelper.SafeRelease((object)parentFolder);
+            }
         }
 
         public static bool IsMailFromCurrentUser(object mailObj)
         {
+            dynamic session = null;
             try
             {
                 dynamic mail = mailObj;
                 string senderSmtp = ResolveSenderSmtpAddress(mail);
                 if (string.IsNullOrWhiteSpace(senderSmtp)) return false;
 
-                dynamic session = mail.Session;
+                session = mail.Session;
                 if (session == null) return false;
 
+                dynamic currUser = null;
+                dynamic currEntry = null;
                 try
                 {
-                    dynamic currUser = session.CurrentUser;
+                    currUser = session.CurrentUser;
                     if (currUser != null)
                     {
-                        string currAddr = ResolveAddressEntrySmtp(currUser.AddressEntry);
+                        currEntry = currUser.AddressEntry;
+                        string currAddr = ResolveAddressEntrySmtp(currEntry);
                         if (string.Equals(senderSmtp, currAddr, StringComparison.OrdinalIgnoreCase)) return true;
                     }
                 }
                 catch { }
+                finally
+                {
+                    ComHelper.SafeRelease((object)currEntry);
+                    ComHelper.SafeRelease((object)currUser);
+                }
 
+                dynamic accounts = null;
                 try
                 {
-                    dynamic accounts = session.Accounts;
+                    accounts = session.Accounts;
                     int count = Convert.ToInt32(accounts.Count);
                     for (int i = 1; i <= count; i++)
                     {
-                        string accSmtp = Convert.ToString(accounts[i].SmtpAddress) ?? string.Empty;
-                        if (string.Equals(senderSmtp, accSmtp, StringComparison.OrdinalIgnoreCase)) return true;
+                        dynamic acc = null;
+                        try
+                        {
+                            acc = accounts[i];
+                            string accSmtp = Convert.ToString(acc.SmtpAddress) ?? string.Empty;
+                            if (string.Equals(senderSmtp, accSmtp, StringComparison.OrdinalIgnoreCase)) return true;
+                        }
+                        finally
+                        {
+                            ComHelper.SafeRelease((object)acc);
+                        }
                     }
                 }
                 catch { }
+                finally
+                {
+                    ComHelper.SafeRelease((object)accounts);
+                }
             }
             catch { }
+            finally
+            {
+                ComHelper.SafeRelease((object)session);
+            }
             return false;
         }
 
         public static string ResolveSenderSmtpAddress(dynamic mail)
         {
+            dynamic sender = null;
             try
             {
-                string viaEntry = ResolveAddressEntrySmtp(mail.Sender);
+                sender = mail.Sender;
+                string viaEntry = ResolveAddressEntrySmtp(sender);
                 if (!string.IsNullOrWhiteSpace(viaEntry)) return viaEntry;
             }
             catch { }
+            finally
+            {
+                ComHelper.SafeRelease((object)sender);
+            }
             try
             {
                 string raw = Convert.ToString(mail.SenderEmailAddress) ?? string.Empty;
@@ -383,9 +447,10 @@ namespace OkelyOffice.Outlook
                 if (!string.IsNullOrWhiteSpace(name)) return name.Trim();
             }
             catch { }
+            dynamic entry = null;
             try
             {
-                dynamic entry = appt.GetOrganizer();
+                entry = appt.GetOrganizer();
                 if (entry != null)
                 {
                     string name = Convert.ToString(entry.Name) ?? string.Empty;
@@ -394,6 +459,10 @@ namespace OkelyOffice.Outlook
                 }
             }
             catch { }
+            finally
+            {
+                ComHelper.SafeRelease((object)entry);
+            }
             return string.Empty;
         }
 
@@ -405,9 +474,10 @@ namespace OkelyOffice.Outlook
                 string type = Convert.ToString(entry.Type) ?? string.Empty;
                 if (string.Equals(type, "EX", StringComparison.OrdinalIgnoreCase))
                 {
+                    dynamic exUser = null;
                     try
                     {
-                        dynamic exUser = entry.GetExchangeUser();
+                        exUser = entry.GetExchangeUser();
                         if (exUser != null)
                         {
                             string smtp = Convert.ToString(exUser.PrimarySmtpAddress) ?? string.Empty;
@@ -415,9 +485,14 @@ namespace OkelyOffice.Outlook
                         }
                     }
                     catch { }
+                    finally
+                    {
+                        ComHelper.SafeRelease((object)exUser);
+                    }
+                    dynamic exDl = null;
                     try
                     {
-                        dynamic exDl = entry.GetExchangeDistributionList();
+                        exDl = entry.GetExchangeDistributionList();
                         if (exDl != null)
                         {
                             string smtp = Convert.ToString(exDl.PrimarySmtpAddress) ?? string.Empty;
@@ -425,6 +500,10 @@ namespace OkelyOffice.Outlook
                         }
                     }
                     catch { }
+                    finally
+                    {
+                        ComHelper.SafeRelease((object)exDl);
+                    }
                 }
                 string addr = Convert.ToString(entry.Address) ?? string.Empty;
                 if (addr.IndexOf('@') > 0) return addr.Trim();

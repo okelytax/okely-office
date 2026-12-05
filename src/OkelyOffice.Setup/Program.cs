@@ -14,7 +14,10 @@ namespace OkelyOffice.Setup
             {
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new SetupForm());
+                using (var form = new SetupForm())
+                {
+                    Application.Run(form);
+                }
                 return 0;
             }
 
