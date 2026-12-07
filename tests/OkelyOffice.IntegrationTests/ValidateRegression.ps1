@@ -14,22 +14,22 @@ try {
     Get-ChildItem -LiteralPath (Join-Path $repo 'src\OkelyOffice.Outlook\Prompts') -Filter 'Prompt_*.txt' -File | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $prompts }
     [IO.File]::WriteAllText($deny, '{"terms":["AuditSentinelFixture"]}')
     [IO.File]::WriteAllText((Join-Path $work 'fixture.cs'), 'AuditSentinelFixture')
-    $output = (& $hostExe -NoProfile -File (Join-Path $work 'scripts\validate.ps1') -SkipInstallerValidate -DenyListPath $deny -PrivateProfilePath '' 2>&1 | Out-String)
+    $output = (& $hostExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $work 'scripts\validate.ps1') -SkipInstallerValidate -DenyListPath $deny -PrivateProfilePath '' 2>&1 | Out-String)
     if ($LASTEXITCODE -eq 0 -or $output -notmatch '\[PrivateIdentifier\] fixture.cs' -or $output -match "Matched 'AuditSentinelFixture'") {
         throw 'Source denylist detection or redaction regression failed.'
     }
     Remove-Item -LiteralPath (Join-Path $work 'fixture.cs')
     # A neutral production type name acts as a synthetic denylist entry, proving compiled and compressed payload inspection.
     [IO.File]::WriteAllText($deny, '{"terms":["CurrencyAmountConverter"]}')
-    $output = (& $hostExe -NoProfile -File (Join-Path $work 'scripts\validate.ps1') -SkipInstallerValidate -DenyListPath $deny -PrivateProfilePath '' 2>&1 | Out-String)
+    $output = (& $hostExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $work 'scripts\validate.ps1') -SkipInstallerValidate -DenyListPath $deny -PrivateProfilePath '' 2>&1 | Out-String)
     if ($LASTEXITCODE -eq 0 -or $output -notmatch 'portable.zip!OkelyOffice.Core.dll' -or $output -notmatch 'OkelyOfficeSetup.exe!Payload.zip!OkelyOffice.Core.dll') {
         throw ('Binary/archive/embedded-resource denylist regression failed: ' + $output)
     }
     [IO.File]::WriteAllText($deny, '{"terms":[]}')
-    $output = (& $hostExe -NoProfile -File (Join-Path $work 'scripts\validate.ps1') -SkipInstallerValidate -DenyListPath $deny -PrivateProfilePath '' 2>&1 | Out-String)
+    $output = (& $hostExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $work 'scripts\validate.ps1') -SkipInstallerValidate -DenyListPath $deny -PrivateProfilePath '' 2>&1 | Out-String)
     if ($LASTEXITCODE -ne 0) { throw ('Neutral package validation failed: ' + $output) }
     Remove-Item -LiteralPath (Join-Path $work 'dist\manifest.json')
-    $output = (& $hostExe -NoProfile -File (Join-Path $work 'scripts\validate.ps1') -SkipInstallerValidate -DenyListPath $deny -PrivateProfilePath '' 2>&1 | Out-String)
+    $output = (& $hostExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $work 'scripts\validate.ps1') -SkipInstallerValidate -DenyListPath $deny -PrivateProfilePath '' 2>&1 | Out-String)
     if ($LASTEXITCODE -eq 0 -or $output -notmatch 'MissingArtifact') { throw 'Missing artefact must fail validation.' }
     Write-Host 'Validation integration regressions: 4 passed, 0 failed (source, packaged/embedded binaries, neutral package, missing artefact).'
 } finally {

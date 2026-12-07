@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 
 namespace OkelyOffice.Core.Excel
 {
@@ -65,6 +66,60 @@ namespace OkelyOffice.Core.Excel
             }
 
             return FormatSingleAreaReference(sheetName, parts[0], asFormula);
+        }
+
+        /// <summary>
+        /// Builds a clickable workbook range URL (<c>file:///...</c> for local/UNC paths or <c>https://...</c>
+        /// fallback for web paths) with an unbroken <c>#'Sheet'!A1:B2</c> subaddress fragment.
+        /// </summary>
+        public static string BuildWorkbookRangeUrl(string workbookFullName, string sheetName, string areaAddress)
+        {
+            if (string.IsNullOrWhiteSpace(workbookFullName))
+            {
+                throw new ArgumentException("Workbook path cannot be empty.", nameof(workbookFullName));
+            }
+
+            string sheetAndCellRef = FormatSingleAreaReference(sheetName, areaAddress, asFormula: false);
+            string escapedFragment = EscapeSubAddressFragment(sheetAndCellRef);
+            string trimmed = workbookFullName.Trim();
+
+            string baseUri;
+            if (trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+            {
+                int hashIdx = trimmed.IndexOf('#');
+                string withoutFrag = hashIdx >= 0 ? trimmed.Substring(0, hashIdx) : trimmed;
+                baseUri = withoutFrag.Replace(" ", "%20");
+            }
+            else
+            {
+                baseUri = new Uri(trimmed).AbsoluteUri;
+            }
+
+            return baseUri + "#" + escapedFragment;
+        }
+
+        private static string EscapeSubAddressFragment(string subAddress)
+        {
+            var sb = new StringBuilder(subAddress.Length + 8);
+            foreach (char c in subAddress)
+            {
+                // Keep ', !, :, and alphanumeric/unreserved chars literal so Excel parses the #SubAddress
+                // while percent-encoding spaces and URI delimiters so Outlook/Word/Teams keep one unbroken link.
+                if (c <= ' ' || c == '%' || c == '#' || c == '?' || c == '"' || c == '<' || c == '>' ||
+                    c == '\\' || c == '^' || c == '`' || c == '{' || c == '|' || c == '}' || c == '[' || c == ']')
+                {
+                    foreach (byte b in Encoding.UTF8.GetBytes(new[] { c }))
+                    {
+                        sb.Append('%').Append(b.ToString("X2"));
+                    }
+                }
+                else
+                {
+                    sb.Append(c);
+                }
+            }
+            return sb.ToString();
         }
     }
 }

@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Package version (defaults to 2026-12-05 or tag version)'
+        description: 'Package version (defaults to 2026-12-07 or tag version)'
         required: false
-        default: '2026-12-05'
+        default: '2026-12-07'
 
 permissions:
   contents: write
@@ -28,7 +28,7 @@ jobs:
         id: meta
         shell: pwsh
         run: |
-          $ver = '2026-12-05'
+          $ver = '2026-12-07'
           if ($env:GITHUB_REF -like 'refs/tags/v*') {
             $ver = $env:GITHUB_REF.Substring('refs/tags/v'.Length)
           } elseif (-not [string]::IsNullOrWhiteSpace('${{ github.event.inputs.version }}')) {

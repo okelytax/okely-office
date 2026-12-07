@@ -814,22 +814,32 @@ namespace OkelyOffice.Excel
 
         private dynamic FindNativeRangeLinkControl()
         {
+            dynamic cellBar = null;
+            dynamic ctl = null;
             try
             {
-                dynamic cellBar = _app.CommandBars["Cell"];
+                cellBar = _app.CommandBars["Cell"];
                 if (cellBar == null) return null;
-                dynamic ctl = cellBar.FindControl(Type.Missing, 34646, Type.Missing, Type.Missing, true);
+                ctl = cellBar.FindControl(Type.Missing, 34646, Type.Missing, Type.Missing, true);
                 if (ctl != null && Convert.ToBoolean(ctl.BuiltIn) && Convert.ToInt32(ctl.Id) == 34646)
                 {
-                    return ctl;
+                    dynamic match = ctl;
+                    ctl = null;
+                    return match;
                 }
             }
             catch { }
+            finally
+            {
+                ComHelper.SafeRelease((object)ctl);
+                ComHelper.SafeRelease((object)cellBar);
+            }
             return null;
         }
 
         public bool IsCopyLinkToRangeEnabled()
         {
+            dynamic native = null;
             try
             {
                 if (!TryGetSelectedRange(out dynamic rng)) return false;
@@ -837,12 +847,16 @@ namespace OkelyOffice.Excel
                 dynamic wb = _app.ActiveWorkbook;
                 if (!IsCloudWorkbook(wb)) return false;
                 if (ComHelper.TryGetEnabledMso(_app.CommandBars, "CopyLinkToRange")) return true;
-                dynamic native = FindNativeRangeLinkControl();
+                native = FindNativeRangeLinkControl();
                 return native != null && Convert.ToBoolean(native.Enabled);
             }
             catch
             {
                 return false;
+            }
+            finally
+            {
+                ComHelper.SafeRelease((object)native);
             }
         }
 
@@ -877,6 +891,9 @@ namespace OkelyOffice.Excel
                 case "CopyLinkToRange":
                     ExecuteCopyLinkToRange();
                     break;
+                case "CopyRefAndLink":
+                    CopyReferenceAndLink();
+                    break;
                 case "CopySheetRef":
                     CopyReference(asFormula: false);
                     break;
@@ -890,6 +907,41 @@ namespace OkelyOffice.Excel
             }
         }
 
+        private bool TryInvokeNativeRangeLink()
+        {
+            if (ComHelper.TryExecuteMso(_app.CommandBars, "CopyLinkToRange"))
+            {
+                return true;
+            }
+
+            dynamic native = null;
+            try
+            {
+                native = FindNativeRangeLinkControl();
+                if (native != null && Convert.ToBoolean(native.Enabled))
+                {
+                    bool prevVisible = true;
+                    try
+                    {
+                        prevVisible = Convert.ToBoolean(native.Visible);
+                        native.Visible = true;
+                        native.Execute();
+                        return true;
+                    }
+                    finally
+                    {
+                        try { native.Visible = prevVisible; } catch { }
+                    }
+                }
+            }
+            catch { }
+            finally
+            {
+                ComHelper.SafeRelease((object)native);
+            }
+            return false;
+        }
+
         private void ExecuteCopyLinkToRange()
         {
             if (!IsCopyLinkToRangeEnabled())
@@ -899,31 +951,9 @@ namespace OkelyOffice.Excel
                 return;
             }
 
-            if (ComHelper.TryExecuteMso(_app.CommandBars, "CopyLinkToRange"))
+            if (TryInvokeNativeRangeLink())
             {
                 return;
-            }
-
-            dynamic native = FindNativeRangeLinkControl();
-            if (native != null)
-            {
-                bool prevVisible = true;
-                try
-                {
-                    prevVisible = Convert.ToBoolean(native.Visible);
-                    native.Visible = true;
-                    native.Execute();
-                    return;
-                }
-                catch (Exception ex)
-                {
-                    UiPrompts.ShowError("Okely Office - Copy Link to Range", "Excel could not copy the range link: " + ex.Message);
-                    return;
-                }
-                finally
-                {
-                    try { native.Visible = prevVisible; } catch { }
-                }
             }
 
             UiPrompts.ShowWarning("Okely Office - Copy Link to Range",
@@ -1205,21 +1235,21 @@ namespace OkelyOffice.Excel
             }
         }
 
-        public void CopyReference(bool asFormula)
+        private bool TryResolveContiguousReferenceTarget(out dynamic rng)
         {
-            dynamic rng = null;
+            rng = null;
             try
             {
                 dynamic win = _app.ActiveWindow;
                 if (win == null)
                 {
                     UiPrompts.ShowWarning("Okely Office - Copy Reference", "No active worksheet window.");
-                    return;
+                    return false;
                 }
                 if (Convert.ToInt32(win.SelectedSheets.Count) != 1)
                 {
                     UiPrompts.ShowWarning("Okely Office - Copy Reference", "Ungroup worksheets before copying a sheet and cell reference.");
-                    return;
+                    return false;
                 }
 
                 if (_capturedRightClickTarget != null &&
@@ -1234,15 +1264,21 @@ namespace OkelyOffice.Excel
             if (rng == null && !TryGetSelectedRange(out rng))
             {
                 UiPrompts.ShowWarning("Okely Office", "Select a single contiguous cell range first.");
-                return;
+                return false;
             }
+            if (Convert.ToInt32(rng.Areas.Count) != 1)
+            {
+                UiPrompts.ShowWarning("Okely Office - Copy Reference", "Select a single contiguous range (multi-area selections are not supported).");
+                return false;
+            }
+            return true;
+        }
+
+        public void CopyReference(bool asFormula)
+        {
             try
             {
-                if (Convert.ToInt32(rng.Areas.Count) != 1)
-                {
-                    UiPrompts.ShowWarning("Okely Office - Copy Reference", "Select a single contiguous range (multi-area selections are not supported).");
-                    return;
-                }
+                if (!TryResolveContiguousReferenceTarget(out dynamic rng)) return;
                 string sheetName = Convert.ToString(rng.Worksheet.Name);
                 string areaAddr = Convert.ToString(rng.Areas[1].Address[false, false]);
                 string formatted = ReferenceFormatter.FormatSingleAreaReference(sheetName, areaAddr, asFormula);
@@ -1251,6 +1287,72 @@ namespace OkelyOffice.Excel
             catch (Exception ex)
             {
                 UiPrompts.ShowError("Okely Office - Copy Reference", ex.Message);
+            }
+            finally
+            {
+                _capturedRightClickTarget = null;
+                _capturedRightClickHwnd = 0;
+                _capturedRightClickSelectionKey = null;
+            }
+        }
+
+        /// <summary>
+        /// Copies the sheet and cell reference onto clipboard history first, then either invokes
+        /// Excel's native OneDrive/SharePoint Link to this Range command or copies a clickable file:// range URL.
+        /// </summary>
+        public void CopyReferenceAndLink()
+        {
+            try
+            {
+                if (!TryResolveContiguousReferenceTarget(out dynamic rng)) return;
+                string sheetName = Convert.ToString(rng.Worksheet.Name);
+                string areaAddr = Convert.ToString(rng.Areas[1].Address[false, false]);
+                string sheetRef = ReferenceFormatter.FormatSingleAreaReference(sheetName, areaAddr, asFormula: false);
+
+                if (!ClipboardHelper.TrySetUnicodeText(sheetRef, out string clipErr))
+                {
+                    UiPrompts.ShowError("Okely Office - Clipboard", clipErr);
+                    return;
+                }
+
+                dynamic wb = rng.Worksheet.Parent;
+                string wbPath = string.Empty;
+                string wbFullName = string.Empty;
+                try { wbPath = Convert.ToString(wb.Path) ?? string.Empty; } catch { }
+                try { wbFullName = Convert.ToString(wb.FullName) ?? string.Empty; } catch { }
+
+                if (string.IsNullOrWhiteSpace(wbPath) || string.IsNullOrWhiteSpace(wbFullName))
+                {
+                    UiPrompts.ShowWarning("Okely Office - Copy Reference & Link",
+                        $"Copied {sheetRef} to the clipboard. Save this workbook first to generate a OneDrive/SharePoint or file-path range link.");
+                    return;
+                }
+
+                // Give Windows Clipboard History (Win+V) ~250 ms to snapshot the sheet/cell reference
+                // before placing the range link on top of the clipboard.
+                if (!UiPrompts.IsHeadlessAutomation && UiPrompts.AutomationHook == null)
+                {
+                    for (int i = 0; i < 5; i++)
+                    {
+                        System.Windows.Forms.Application.DoEvents();
+                        System.Threading.Thread.Sleep(50);
+                    }
+                }
+
+                if (IsCloudWorkbook(wb) && TryInvokeNativeRangeLink())
+                {
+                    return;
+                }
+
+                string rangeUrl = ReferenceFormatter.BuildWorkbookRangeUrl(wbFullName, sheetName, areaAddr);
+                if (!ClipboardHelper.TrySetUnicodeText(rangeUrl, out string urlErr))
+                {
+                    UiPrompts.ShowError("Okely Office - Clipboard", urlErr);
+                }
+            }
+            catch (Exception ex)
+            {
+                UiPrompts.ShowError("Okely Office - Copy Reference & Link", ex.Message);
             }
             finally
             {

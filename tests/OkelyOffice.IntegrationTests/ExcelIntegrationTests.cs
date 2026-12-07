@@ -94,13 +94,14 @@ namespace OkelyOffice.IntegrationTests
                 dynamic customStyle = wb.Styles.Add("PreExisting_Custom");
                 customStyle.Font.Italic = true;
 
-                // 2. Load 25 _ Model Styles & verify preservation of value, formula, number format, alignment, and custom style
+                // 2. Load 27 _ Model Styles & verify preservation of value, formula, number format, alignment, and custom style
                 ws.Range["B2"].Formula = "=1000000";
                 ws.Range["B2"].NumberFormat = "$#,##0.00";
                 ws.Range["B2"].HorizontalAlignment = -4152; // xlRight
 
                 string r1 = Convert.ToString(addInObj.InvokeCommand("LoadModelStyles", ""));
-                ctx.Check("Excel", "Load 25 _ Model Styles", r1 == "OK" && HasStyle(wb, "_H1") && HasStyle(wb, "_Input") && HasStyle(wb, "_WIP") && HasStyle(wb, "PreExisting_Custom"),
+                ctx.Check("Excel", "Load 27 _ Model Styles",
+                    r1 == "OK" && HasStyle(wb, "_H1") && HasStyle(wb, "_Input") && HasStyle(wb, "_Note") && HasStyle(wb, "_Explanatory") && HasStyle(wb, "_WIP") && HasStyle(wb, "PreExisting_Custom"),
                     $"Result={r1}");
                 foreach (var spec in OkelyOffice.Core.Excel.ModelStyleCatalog.All)
                 {
@@ -144,8 +145,8 @@ namespace OkelyOffice.IntegrationTests
                     if (OkelyOffice.Core.Excel.FinanceStyleCatalog.FindByName(name) != null ||
                         OkelyOffice.Core.Excel.ModelStyleCatalog.All.Any(d => d.CompactName == name)) suiteNames.Add(name);
                 }
-                ctx.Check("Excel", "Native style ordering: all 26 financial formats before all 25 model styles",
-                    suiteNames.Count == 51 && suiteNames.Take(26).All(n => n.StartsWith("__", StringComparison.Ordinal)) &&
+                ctx.Check("Excel", "Native style ordering: all 26 financial formats before all 27 model styles",
+                    suiteNames.Count == 53 && suiteNames.Take(26).All(n => n.StartsWith("__", StringComparison.Ordinal)) &&
                     suiteNames.Skip(26).All(n => n.StartsWith("_", StringComparison.Ordinal) && !n.StartsWith("__", StringComparison.Ordinal)),
                     string.Join(", ", suiteNames));
 
@@ -273,20 +274,29 @@ namespace OkelyOffice.IntegrationTests
                 // 7a. Show Names 8-column report & First Sheet navigation
                 RunLibraryContractTests(ctx, app, wb, ws);
 
-                // Recovery metadata must exist before changes, and underline-only edits must be detected.
+                // Recovery metadata must exist before changes, Title & Heading 1 must enable IncludePatterns for solid dark fill, and underline-only edits must be detected.
                 if (!HasStyle(wb, "Hyperlink")) wb.Styles.Add("Hyperlink");
                 string defaultTitleFont = Convert.ToString(wb.Styles["Title"].Font.Name);
                 double defaultTitleSize = Convert.ToDouble(wb.Styles["Title"].Font.Size);
+                bool defaultTitleIncPat = Convert.ToBoolean(wb.Styles["Title"].IncludePatterns);
+                bool defaultH1IncPat = Convert.ToBoolean(wb.Styles["Heading 1"].IncludePatterns);
                 addInObj.InvokeCommand("ToggleProfileQuickStyles", "true");
                 string quickStyleNotice = Convert.ToString(addInObj.GetLastNotification());
+                bool profiledTitleHasFill = Convert.ToBoolean(wb.Styles["Title"].IncludePatterns) && Convert.ToInt32(wb.Styles["Title"].Interior.Pattern) == 1 &&
+                    Convert.ToInt32(wb.Styles["Title"].Interior.Color) != Convert.ToInt32(wb.Styles["Title"].Font.Color);
+                bool profiledH1HasFill = Convert.ToBoolean(wb.Styles["Heading 1"].IncludePatterns) && Convert.ToInt32(wb.Styles["Heading 1"].Interior.Pattern) == 1 &&
+                    Convert.ToInt32(wb.Styles["Heading 1"].Interior.Color) != Convert.ToInt32(wb.Styles["Heading 1"].Font.Color);
                 int backupParts = Convert.ToInt32(wb.CustomXMLParts.Count);
                 wb.Styles["Hyperlink"].Font.Underline = -4142;
                 addInObj.InvokeCommand("ToggleProfileQuickStyles", "false");
-                ctx.Check("Excel", "D5 profile backup and fresh-default reset verified",
-                    !quickStyleNotice.Contains("[ERROR]") && backupParts > 0 && Convert.ToInt32(wb.CustomXMLParts.Count) < backupParts &&
+                ctx.Check("Excel", "D5 profile backup, Title/Heading 1 solid fill (IncludePatterns), and fresh-default reset verified",
+                    !quickStyleNotice.Contains("[ERROR]") && profiledTitleHasFill && profiledH1HasFill &&
+                    backupParts > 0 && Convert.ToInt32(wb.CustomXMLParts.Count) < backupParts &&
                     Convert.ToString(addInObj.GetLastNotification()).Contains("modified since") &&
+                    Convert.ToBoolean(wb.Styles["Title"].IncludePatterns) == defaultTitleIncPat &&
+                    Convert.ToBoolean(wb.Styles["Heading 1"].IncludePatterns) == defaultH1IncPat &&
                     Convert.ToString(wb.Styles["Title"].Font.Name) == defaultTitleFont && Math.Abs(Convert.ToDouble(wb.Styles["Title"].Font.Size) - defaultTitleSize) < 0.01,
-                    $"Apply={quickStyleNotice}; Reset={addInObj.GetLastNotification()}");
+                    $"Apply={quickStyleNotice}; TitleFill={profiledTitleHasFill}; H1Fill={profiledH1HasFill}; Reset={addInObj.GetLastNotification()}");
 
                 addInObj.InvokeCommand("Lambda", "ShowNames");
                 dynamic namesWs = wb.Worksheets["Okely_Defined_Names"];
@@ -340,22 +350,44 @@ namespace OkelyOffice.IntegrationTests
                 addInObj.InvokeCommand("ExcelDefaultAppearance", "");
                 int patternAfterDefault = Convert.ToInt32(ws.Range["B2"].Interior.Pattern);
                 bool boldAfterDefault = Convert.ToBoolean(ws.Range["B2"].Font.Bold);
+                ws.Range["B2"].Interior.Color = 65535;
+                ws.Range["B2"].Font.Bold = true;
+                addInObj.InvokeCommand("ApplyModelRole", "Normal");
+                int patternAfterRoleNormal = Convert.ToInt32(ws.Range["B2"].Interior.Pattern);
+                bool boldAfterRoleNormal = Convert.ToBoolean(ws.Range["B2"].Font.Bold);
                 string prefixProp = Convert.ToString(wb.CustomDocumentProperties["OkelyModelStylePrefix"].Value);
-                ctx.Check("Excel", "Normal & ExcelDefaultAppearance clear direct overrides, preserve number format, and persist _ prefix property",
+                ctx.Check("Excel", "Normal (Style Options & Model Role) & ExcelDefaultAppearance clear direct overrides, preserve number format, and persist _ prefix property",
                     HasStyle(wb, "Okely Excel Default") &&
                     patternAfterNormal == -4142 && !boldAfterNormal &&
                     patternAfterDefault == -4142 && !boldAfterDefault &&
+                    patternAfterRoleNormal == -4142 && !boldAfterRoleNormal &&
                     Convert.ToString(ws.Range["B2"].NumberFormat) == numFmtBeforeDefault &&
                     prefixProp == "_",
-                    $"HasDefaultStyle={HasStyle(wb, "Okely Excel Default")}, Pat=({patternAfterNormal},{patternAfterDefault}), Bold=({boldAfterNormal},{boldAfterDefault}), NumFmt={ws.Range["B2"].NumberFormat}, PrefixProp={prefixProp}");
+                    $"HasDefaultStyle={HasStyle(wb, "Okely Excel Default")}, Pat=({patternAfterNormal},{patternAfterDefault},{patternAfterRoleNormal}), Bold=({boldAfterNormal},{boldAfterDefault},{boldAfterRoleNormal}), NumFmt={ws.Range["B2"].NumberFormat}, PrefixProp={prefixProp}");
 
-                // 8. Copy quoted sheet reference with embedded apostrophe
+                // 8. Copy quoted sheet reference with embedded apostrophe + Copy sheet and cell reference & link
                 ws.Range["B2:C3"].Select();
                 addInObj.InvokeCommand("Tool", "CopyFormulaRef");
                 string clip = System.Windows.Forms.Clipboard.GetText(System.Windows.Forms.TextDataFormat.UnicodeText);
                 ctx.Check("Excel", "Copy formula reference quotes apostrophe sheet name",
                     clip == "='O''Brien Summary'!B2:C3",
                     $"Clipboard was '{clip}'");
+
+                addInObj.InvokeCommand("Tool", "CopyRefAndLink");
+                string clipUnsaved = System.Windows.Forms.Clipboard.GetText(System.Windows.Forms.TextDataFormat.UnicodeText);
+                string unsavedWarn = Convert.ToString(addInObj.GetLastNotification());
+                string savedLinkPath = Path.Combine(ctx.WorkDir, "Saved Link Test.xlsx");
+                wb.SaveAs(savedLinkPath, 51); // xlOpenXMLWorkbook = 51
+                ws.Range["B2:C3"].Select();
+                addInObj.InvokeCommand("Tool", "CopyRefAndLink");
+                string clipSavedUrl = System.Windows.Forms.Clipboard.GetText(System.Windows.Forms.TextDataFormat.UnicodeText);
+                ctx.Check("Excel", "Copy sheet and cell reference & link handles unsaved fallback and saved file://#SubAddress URL",
+                    clipUnsaved == "'O''Brien Summary'!B2:C3" &&
+                    unsavedWarn.Contains("Save this workbook first") &&
+                    clipSavedUrl.StartsWith("file:///", StringComparison.OrdinalIgnoreCase) &&
+                    clipSavedUrl.EndsWith("/Saved%20Link%20Test.xlsx#'O''Brien%20Summary'!B2:C3", StringComparison.Ordinal) &&
+                    !clipSavedUrl.Contains(" "),
+                    $"Unsaved='{clipUnsaved}' ({unsavedWarn}); SavedUrl='{clipSavedUrl}'");
 
                 // 9. Alignment + Gridlines toggle preserving hidden worksheet visibility
                 dynamic hiddenWs = wb.Worksheets.Add();

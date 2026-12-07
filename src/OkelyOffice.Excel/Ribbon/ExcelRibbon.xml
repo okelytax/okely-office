@@ -144,11 +144,11 @@
           </menu>
         </group>
 
-        <!-- Model Styles -->
+        <!-- Model Styles (compact: full-height Cell Styles gallery, then stacked Insert finance styles, Insert model styles, Style Options) -->
         <group id="grpModelStyles" label="Model Styles">
-          <button id="btnLoadModelStyles" label="Load Model Styles" keytip="L" size="large" imageMso="CellStylesGallery" onAction="OnStyleAction" tag="LoadModelStyles" screentip="Load 25 _ model styles" supertip="Add or update the 25 compact _ workbook model styles using the workbook's Normal font and WCAG-accessible profile colours. Preserves values, formulas, number formats, alignment, and unrelated styles." />
-          <button id="btnFinanceStyles" label="Finance" size="large" imageMso="AccountingFormat" onAction="OnStyleAction" tag="LoadFinanceStyles" screentip="Load 26 __ finance styles" supertip="Add or update the 26 __ number-format-only workbook styles and set default workbook palette slots." />
           <gallery idMso="CellStylesGallery" size="large" />
+          <button id="btnFinanceStyles" label="Insert finance styles" imageMso="AccountingFormat" onAction="OnStyleAction" tag="LoadFinanceStyles" screentip="Insert 26 __ finance styles" supertip="Add or update the 26 __ number-format-only workbook styles and set default workbook palette slots." />
+          <button id="btnLoadModelStyles" label="Insert model styles" keytip="L" imageMso="CellStylesGallery" onAction="OnStyleAction" tag="LoadModelStyles" screentip="Insert 27 _ model styles" supertip="Add or update the 27 compact _ workbook model styles using the workbook's Normal font and WCAG-accessible profile colours. Preserves values, formulas, number formats, alignment, and unrelated styles." />
           <menu id="mnuStyleOptions" label="Style Options" imageMso="StylesModifyStyle" screentip="Style options" supertip="Reset selected cells' font/fill/borders while keeping number formats, or apply/restore brand colours on Excel's built-in Cell Styles.">
             <button id="btnNormalAppearance" label="Reset Cells to Workbook Normal" onAction="OnStyleAction" tag="NormalAppearance" screentip="Reset to Workbook Normal" supertip="Clear font, fill, and border formatting on selected cells back to this workbook's Normal style while preserving number formats and alignment." />
             <button id="btnExcelDefaultAppearance" label="Reset Cells to Blank Excel Default" onAction="OnStyleAction" tag="ExcelDefaultAppearance" screentip="Reset to Blank Excel Default" supertip="Clear font, fill, and border formatting on selected cells back to a fresh blank Excel workbook's default font while preserving number formats and alignment." />
@@ -168,30 +168,38 @@
           <button id="btnRoleTable" label="Table" imageMso="TableStyleGallery" onAction="OnModelRoleAction" tag="Table" />
         </group>
 
-        <!-- Model Roles group (visible by default) -->
+        <!-- Model Roles group (5 x 3 face + Other roles menu) -->
         <group id="grpModelRoles" label="Model Roles">
+          <!-- Column 1: Input, Output, Calculation -->
           <button id="btnRoleInput" label="Input" imageMso="CellStylesGallery" onAction="OnModelRoleAction" tag="Input" />
-          <button id="btnRoleImport" label="Import" imageMso="CellStylesGallery" onAction="OnModelRoleAction" tag="Import" />
+          <button id="btnRoleOutput" label="Output" imageMso="CellStylesGallery" onAction="OnModelRoleAction" tag="Output" />
           <button id="btnRoleCalculation" label="Calculation" imageMso="CellStylesGallery" onAction="OnModelRoleAction" tag="Calculation" />
+          <!-- Column 2: Same-sheet, Other-sheet, External-workbook Links -->
           <button id="btnRoleLinkSame" label="Same-sheet Link" imageMso="HyperlinkInsert" onAction="OnModelRoleAction" tag="LinkSame" />
           <button id="btnRoleLinkSheet" label="Other-sheet Link" imageMso="HyperlinkInsert" onAction="OnModelRoleAction" tag="LinkSheet" />
           <button id="btnRoleLinkBook" label="External-workbook Link" imageMso="HyperlinkInsert" onAction="OnModelRoleAction" tag="LinkBook" />
-          <button id="btnRoleOutput" label="Output" imageMso="CellStylesGallery" onAction="OnModelRoleAction" tag="Output" />
-          <button id="btnRoleExport" label="Export" imageMso="CellStylesGallery" onAction="OnModelRoleAction" tag="Export" />
-          <button id="btnRoleSource" label="Source Comment" imageMso="ReviewNewComment" onAction="OnModelRoleAction" tag="Source" />
-          <button id="btnRoleUnits" label="Units" imageMso="CellStylesGallery" onAction="OnModelRoleAction" tag="Units" />
+          <!-- Column 3: Check Cell, Note, Explanatory Text -->
+          <button id="btnRoleCheckCell" label="Check Cell" imageMso="CellStylesGallery" onAction="OnModelRoleAction" tag="CheckCell" />
+          <button id="btnRoleNote" label="Note" imageMso="ReviewNewComment" onAction="OnModelRoleAction" tag="Note" />
+          <button id="btnRoleExplanatory" label="Explanatory Text" imageMso="CellStylesGallery" onAction="OnModelRoleAction" tag="Explanatory" />
+          <!-- Column 4: Normal, Total, Other roles -->
+          <button id="btnRoleNormal" label="Normal" imageMso="ClearFormats" onAction="OnModelRoleAction" tag="Normal" screentip="Reset to Workbook Normal" supertip="Clear font, fill, and border formatting on selected cells back to this workbook's Normal style while preserving number formats and alignment." />
           <button id="btnRoleTotal" label="Total" imageMso="AutoSum" onAction="OnModelRoleAction" tag="Total" />
           <menu id="mnuOtherModelRoles" label="Other roles" imageMso="CellStylesGallery">
+            <button id="btnRoleImport" label="Import" onAction="OnModelRoleAction" tag="Import" />
+            <button id="btnRoleExport" label="Export" onAction="OnModelRoleAction" tag="Export" />
+            <button id="btnRoleSource" label="Source Comment" onAction="OnModelRoleAction" tag="Source" />
+            <button id="btnRoleUnits" label="Units" onAction="OnModelRoleAction" tag="Units" />
+            <menuSeparator id="sepOtherCalc" />
             <button id="btnRoleSensitivity" label="Sensitivity Input" onAction="OnModelRoleAction" tag="Sensitivity" />
             <button id="btnRoleSubtotal" label="Subtotal" onAction="OnModelRoleAction" tag="Subtotal" />
             <button id="btnRoleCloseBal" label="Closing Balance" onAction="OnModelRoleAction" tag="CloseBal" />
             <button id="btnRoleWIP" label="Work in Progress" onAction="OnModelRoleAction" tag="WIP" />
-            <button id="btnRoleCheckCell" label="Check Cell" onAction="OnModelRoleAction" tag="CheckCell" />
-            <menuSeparator id="sepOtherStatus" title="Status" />
-            <button id="btnRoleGood" label="Good" onAction="OnModelRoleAction" tag="Good" />
-            <button id="btnRoleNeutral" label="Neutral" onAction="OnModelRoleAction" tag="Neutral" />
-            <button id="btnRoleBad" label="Bad" onAction="OnModelRoleAction" tag="Bad" />
           </menu>
+          <!-- Column 5: Good, Neutral, Bad -->
+          <button id="btnRoleGood" label="Good" imageMso="CellStylesGallery" onAction="OnModelRoleAction" tag="Good" />
+          <button id="btnRoleNeutral" label="Neutral" imageMso="CellStylesGallery" onAction="OnModelRoleAction" tag="Neutral" />
+          <button id="btnRoleBad" label="Bad" imageMso="CellStylesGallery" onAction="OnModelRoleAction" tag="Bad" />
         </group>
 
         <!-- Alignment -->
@@ -251,10 +259,10 @@
           <button id="btnCopyTime" getLabel="GetCopyTimeLabel" imageMso="TimeInsert" onAction="OnToolAction" tag="CopyTime" screentip="Copy timestamp" getSupertip="GetCopyTimeSupertip" />
           <menu id="mnuAdvanced" label="Advanced" keytip="UT" imageMso="ControlsGallery">
             <button id="btnWorkbookPalette" label="Workbook palette" imageMso="ThemeColorsGallery" onAction="OnToolAction" tag="WorkbookPalette" supertip="Set workbook colour slots 10 and 11 to the Positive and Negative finance colours." />
-            <button id="btnCopyLinkRange" label="Copy link to range" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyLinkToRange" getEnabled="GetCopyLinkRangeEnabled" />
             <menuSeparator id="sepAdvCopyRef" />
-            <button id="btnCopySheetRef" label="Copy sheet and cell reference" imageMso="Copy" onAction="OnToolAction" tag="CopySheetRef" />
-            <button id="btnCopyFormulaRef" label="Copy formula reference" imageMso="FormulaMoreFunctionsMenu" onAction="OnToolAction" tag="CopyFormulaRef" />
+            <button id="btnCopySheetRef" label="Copy sheet and cell reference" imageMso="Copy" onAction="OnToolAction" tag="CopySheetRef" supertip="Copy the quoted sheet and relative cell range text (e.g. 'Sheet1'!B2:C5) to the clipboard." />
+            <button id="btnCopyRefAndLink" label="Copy sheet and cell reference &amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" supertip="Copy the sheet and cell reference to clipboard history, then trigger OneDrive/SharePoint Link to this Range or copy a clickable file:// range URL." />
+            <button id="btnCopyFormulaRef" label="Copy formula reference" imageMso="FormulaMoreFunctionsMenu" onAction="OnToolAction" tag="CopyFormulaRef" supertip="Copy an = formula reference (e.g. ='Sheet1'!B2:C5) to the clipboard." />
           </menu>
           <button id="btnBuildInfo" label="Build info" imageMso="Info" onAction="OnToolAction" tag="BuildInfo" />
         </group>
@@ -265,47 +273,47 @@
     <contextMenu idMso="ContextMenuCell">
       <menuSeparator id="ctxCellSep" />
       <button id="ctxCellSheetRef" label="Copy sheet and cell reference" imageMso="Copy" onAction="OnToolAction" tag="CopySheetRef" />
-      <button id="ctxCellFormulaRef" label="Copy formula reference" imageMso="FormulaMoreFunctionsMenu" onAction="OnToolAction" tag="CopyFormulaRef" />
+      <button id="ctxCellRefAndLink" label="Copy sheet and cell reference &amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" />
     </contextMenu>
     <contextMenu idMso="ContextMenuCellLayout">
       <menuSeparator id="ctxCellLayoutSep" />
       <button id="ctxCellLayoutSheetRef" label="Copy sheet and cell reference" imageMso="Copy" onAction="OnToolAction" tag="CopySheetRef" />
-      <button id="ctxCellLayoutFormulaRef" label="Copy formula reference" imageMso="FormulaMoreFunctionsMenu" onAction="OnToolAction" tag="CopyFormulaRef" />
+      <button id="ctxCellLayoutRefAndLink" label="Copy sheet and cell reference &amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" />
     </contextMenu>
     <contextMenu idMso="ContextMenuRow">
       <menuSeparator id="ctxRowSep" />
       <button id="ctxRowSheetRef" label="Copy sheet and cell reference" imageMso="Copy" onAction="OnToolAction" tag="CopySheetRef" />
-      <button id="ctxRowFormulaRef" label="Copy formula reference" imageMso="FormulaMoreFunctionsMenu" onAction="OnToolAction" tag="CopyFormulaRef" />
+      <button id="ctxRowRefAndLink" label="Copy sheet and cell reference &amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" />
     </contextMenu>
     <contextMenu idMso="ContextMenuRowLayout">
       <menuSeparator id="ctxRowLayoutSep" />
       <button id="ctxRowLayoutSheetRef" label="Copy sheet and cell reference" imageMso="Copy" onAction="OnToolAction" tag="CopySheetRef" />
-      <button id="ctxRowLayoutFormulaRef" label="Copy formula reference" imageMso="FormulaMoreFunctionsMenu" onAction="OnToolAction" tag="CopyFormulaRef" />
+      <button id="ctxRowLayoutRefAndLink" label="Copy sheet and cell reference &amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" />
     </contextMenu>
     <contextMenu idMso="ContextMenuColumn">
       <menuSeparator id="ctxColSep" />
       <button id="ctxColSheetRef" label="Copy sheet and cell reference" imageMso="Copy" onAction="OnToolAction" tag="CopySheetRef" />
-      <button id="ctxColFormulaRef" label="Copy formula reference" imageMso="FormulaMoreFunctionsMenu" onAction="OnToolAction" tag="CopyFormulaRef" />
+      <button id="ctxColRefAndLink" label="Copy sheet and cell reference &amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" />
     </contextMenu>
     <contextMenu idMso="ContextMenuColumnLayout">
       <menuSeparator id="ctxColLayoutSep" />
       <button id="ctxColLayoutSheetRef" label="Copy sheet and cell reference" imageMso="Copy" onAction="OnToolAction" tag="CopySheetRef" />
-      <button id="ctxColLayoutFormulaRef" label="Copy formula reference" imageMso="FormulaMoreFunctionsMenu" onAction="OnToolAction" tag="CopyFormulaRef" />
+      <button id="ctxColLayoutRefAndLink" label="Copy sheet and cell reference &amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" />
     </contextMenu>
     <contextMenu idMso="ContextMenuListRange">
       <menuSeparator id="ctxListSep" />
       <button id="ctxListSheetRef" label="Copy sheet and cell reference" imageMso="Copy" onAction="OnToolAction" tag="CopySheetRef" />
-      <button id="ctxListFormulaRef" label="Copy formula reference" imageMso="FormulaMoreFunctionsMenu" onAction="OnToolAction" tag="CopyFormulaRef" />
+      <button id="ctxListRefAndLink" label="Copy sheet and cell reference &amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" />
     </contextMenu>
     <contextMenu idMso="ContextMenuListRangeLayout">
       <menuSeparator id="ctxListLayoutSep" />
       <button id="ctxListLayoutSheetRef" label="Copy sheet and cell reference" imageMso="Copy" onAction="OnToolAction" tag="CopySheetRef" />
-      <button id="ctxListLayoutFormulaRef" label="Copy formula reference" imageMso="FormulaMoreFunctionsMenu" onAction="OnToolAction" tag="CopyFormulaRef" />
+      <button id="ctxListLayoutRefAndLink" label="Copy sheet and cell reference &amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" />
     </contextMenu>
     <contextMenu idMso="ContextMenuPivotTable">
       <menuSeparator id="ctxPivotSep" />
       <button id="ctxPivotSheetRef" label="Copy sheet and cell reference" imageMso="Copy" onAction="OnToolAction" tag="CopySheetRef" />
-      <button id="ctxPivotFormulaRef" label="Copy formula reference" imageMso="FormulaMoreFunctionsMenu" onAction="OnToolAction" tag="CopyFormulaRef" />
+      <button id="ctxPivotRefAndLink" label="Copy sheet and cell reference &amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" />
     </contextMenu>
   </contextMenus>
 </customUI>

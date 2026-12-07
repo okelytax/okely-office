@@ -122,7 +122,7 @@ namespace OkelyOffice.Core.Excel
     }
 
     /// <summary>
-    /// Complete 25-style compact _ model-style catalog driven by workbook Normal font/size + profile colour roles,
+    /// Complete 27-style compact _ model-style catalog driven by workbook Normal font/size + profile colour roles,
     /// plus the 19 built-in Quick Styles specification for Profile Quick Styles.
     /// </summary>
     public static class ModelStyleCatalog
@@ -140,7 +140,7 @@ namespace OkelyOffice.Core.Excel
             new ModelStyleDefinition { RoleKey = "H4", CompactName = "_H4", UnprefixedName = "Heading 4", Category = "Heading", SizeOffsetPt = 0, Bold = true, FontColorRole = ModelColorRole.Primary },
             new ModelStyleDefinition { RoleKey = "Table", CompactName = "_Table", UnprefixedName = "Table", Category = "Heading", SizeOffsetPt = 0, Bold = true, FontColorRole = ModelColorRole.Paper, FillColorRole = ModelColorRole.Primary },
 
-            // Model roles (19)
+            // Model roles (21)
             new ModelStyleDefinition { RoleKey = "Input", CompactName = "_Input", UnprefixedName = "Input", Category = "ModelRole", FontColorRole = ModelColorRole.ModelInput, FillColorRole = ModelColorRole.InputFill, LeftBorder = BorderEdgeStyle.Medium, BorderColorRole = ModelColorRole.ModelInput },
             new ModelStyleDefinition { RoleKey = "Import", CompactName = "_Import", UnprefixedName = "Import", Category = "ModelRole", FontColorRole = ModelColorRole.Accent, FillColorRole = ModelColorRole.ImportFill, LeftBorder = BorderEdgeStyle.Medium, BorderColorRole = ModelColorRole.Accent },
             new ModelStyleDefinition { RoleKey = "Output", CompactName = "_Output", UnprefixedName = "Output", Category = "ModelRole", Bold = true, FontColorRole = ModelColorRole.Primary, BottomBorder = BorderEdgeStyle.Medium, BorderColorRole = ModelColorRole.Primary },
@@ -157,6 +157,8 @@ namespace OkelyOffice.Core.Excel
             new ModelStyleDefinition { RoleKey = "CloseBal", CompactName = "_Close Bal", UnprefixedName = "Closing Balance", Category = "ModelRole", FontColorRole = ModelColorRole.Ink, BottomBorder = BorderEdgeStyle.Double, BorderColorRole = ModelColorRole.Primary },
             new ModelStyleDefinition { RoleKey = "WIP", CompactName = "_WIP", UnprefixedName = "Work in Progress", Category = "ModelRole", FontColorRole = ModelColorRole.ModelInput, FillColorRole = ModelColorRole.InputFill, BottomBorder = BorderEdgeStyle.DashedThin, BorderColorRole = ModelColorRole.ModelInput },
             new ModelStyleDefinition { RoleKey = "CheckCell", CompactName = "_Check Cell", UnprefixedName = "Check Cell", Category = "ModelRole", FontColorRole = ModelColorRole.Accent, FillColorRole = ModelColorRole.ImportFill, BottomBorder = BorderEdgeStyle.Double, BorderColorRole = ModelColorRole.Accent },
+            new ModelStyleDefinition { RoleKey = "Note", CompactName = "_Note", UnprefixedName = "Note", Category = "ModelRole", FontColorRole = ModelColorRole.ModelNeutral, FillColorRole = ModelColorRole.NeutralFill, LeftBorder = BorderEdgeStyle.Thin, TopBorder = BorderEdgeStyle.Thin, BottomBorder = BorderEdgeStyle.Thin, RightBorder = BorderEdgeStyle.Thin, BorderColorRole = ModelColorRole.ModelMuted },
+            new ModelStyleDefinition { RoleKey = "Explanatory", CompactName = "_Explanatory", UnprefixedName = "Explanatory Text", Category = "ModelRole", Italic = true, FontColorRole = ModelColorRole.ModelMuted },
             new ModelStyleDefinition { RoleKey = "Good", CompactName = "_Good", UnprefixedName = "Good", Category = "ModelRole", FontColorRole = ModelColorRole.Positive, FillColorRole = ModelColorRole.PositiveFill },
             new ModelStyleDefinition { RoleKey = "Neutral", CompactName = "_Neutral", UnprefixedName = "Neutral", Category = "ModelRole", FontColorRole = ModelColorRole.ModelNeutral, FillColorRole = ModelColorRole.NeutralFill },
             new ModelStyleDefinition { RoleKey = "Bad", CompactName = "_Bad", UnprefixedName = "Bad", Category = "ModelRole", FontColorRole = ModelColorRole.NegativeInk, FillColorRole = ModelColorRole.NegativeFill }

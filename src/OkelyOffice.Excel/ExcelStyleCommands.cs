@@ -212,6 +212,11 @@ namespace OkelyOffice.Excel
 
         public void ApplyModelRole(string roleKey)
         {
+            if (string.Equals(roleKey, "Normal", StringComparison.OrdinalIgnoreCase))
+            {
+                ApplyAppearancePreset(useFreshExcelDefault: false);
+                return;
+            }
             if (!_ctrl.TryGetSelectedRange(out dynamic rng))
             {
                 UiPrompts.ShowWarning("Okely Office - Model Styles", "Select a cell range first.");
@@ -377,13 +382,25 @@ namespace OkelyOffice.Excel
                     dynamic style = wb.Styles[spec.Name];
                     try
                     {
+                        Color? fill = ModelStyleCatalog.ResolveRoleColor(_ctrl.Profile, spec.FillColorRole);
+                        bool hasBorder = spec.LeftBorder != BorderEdgeStyle.None ||
+                                         spec.TopBorder != BorderEdgeStyle.None ||
+                                         spec.BottomBorder != BorderEdgeStyle.None ||
+                                         spec.RightBorder != BorderEdgeStyle.None;
+
+                        // Built-in styles such as 'Title' and 'Heading 1' default to IncludePatterns=false
+                        // (and 'Title' defaults to IncludeBorder=false). Enable IncludePatterns whenever a
+                        // profile fill is specified so white/light text never renders on an unshaded cell.
+                        style.IncludeFont = true;
+                        style.IncludePatterns = fill.HasValue || TryReadStyleBool(() => style.IncludePatterns, false);
+                        style.IncludeBorder = hasBorder || TryReadStyleBool(() => style.IncludeBorder, false);
+
                         style.Font.Name = baseFontName;
                         style.Font.Size = Math.Max(6.0, baseFontSize + spec.SizeOffsetPt);
                         style.Font.Bold = spec.Bold;
                         style.Font.Italic = spec.Italic;
                         style.Font.Underline = spec.Underline ? 2 : -4142; // xlUnderlineStyleSingle=2, xlUnderlineStyleNone=-4142
 
-                        Color? fill = ModelStyleCatalog.ResolveRoleColor(_ctrl.Profile, spec.FillColorRole);
                         Color background = fill ?? paperColor;
                         Color fontColor;
                         if (spec.FillColorRole == ModelColorRole.Primary && fill.HasValue)
@@ -396,11 +413,13 @@ namespace OkelyOffice.Excel
                             Color rawFont = ModelStyleCatalog.ResolveRoleColor(_ctrl.Profile, spec.FontColorRole) ?? Color.Black;
                             fontColor = ColorPalette.EnsureReadableOnBackground(rawFont, background, 4.5);
                         }
+                        try { style.Font.TintAndShade = 0.0; } catch { }
                         style.Font.Color = ColorPalette.ToOleColor(fontColor);
 
                         if (fill.HasValue)
                         {
                             style.Interior.Pattern = 1;
+                            try { style.Interior.TintAndShade = 0.0; } catch { }
                             style.Interior.Color = ColorPalette.ToOleColor(fill.Value);
                         }
                         else
@@ -520,17 +539,31 @@ namespace OkelyOffice.Excel
             }
         }
 
+        private static bool TryReadStyleBool(Func<object> getter, bool fallback)
+        {
+            try
+            {
+                object val = getter();
+                return val != null ? Convert.ToBoolean(val) : fallback;
+            }
+            catch
+            {
+                return fallback;
+            }
+        }
+
         private sealed class StyleAppearance
         {
             public string FontName;
             public double FontSize, FontTint, FillTint;
-            public bool Bold, Italic;
+            public bool Bold, Italic, IncludeFont = true, IncludePatterns = true, IncludeBorder = true;
             public int Underline, FontColor, Pattern, FillColor;
             public readonly List<int[]> Borders = new List<int[]>();
             public string Describe()
             {
                 return string.Join("|", new[] { FontName, FontSize.ToString("F2", CultureInfo.InvariantCulture), Bold.ToString(), Italic.ToString(),
                     Underline.ToString(CultureInfo.InvariantCulture), FontColor.ToString(CultureInfo.InvariantCulture),
+                    IncludeFont.ToString(), IncludePatterns.ToString(), IncludeBorder.ToString(),
                     Pattern.ToString(CultureInfo.InvariantCulture), FillColor.ToString(CultureInfo.InvariantCulture),
                     string.Join(",", Borders.Select(b => string.Join(":", b))) });
             }
@@ -542,7 +575,11 @@ namespace OkelyOffice.Excel
                 FontName = Convert.ToString(style.Font.Name), FontSize = Convert.ToDouble(style.Font.Size),
                 Bold = Convert.ToBoolean(style.Font.Bold), Italic = Convert.ToBoolean(style.Font.Italic),
                 Underline = Convert.ToInt32(style.Font.Underline), FontColor = Convert.ToInt32(style.Font.Color),
-                FontTint = Convert.ToDouble(style.Font.TintAndShade), Pattern = Convert.ToInt32(style.Interior.Pattern), FillColor = -1
+                FontTint = Convert.ToDouble(style.Font.TintAndShade),
+                IncludeFont = TryReadStyleBool(() => style.IncludeFont, true),
+                IncludePatterns = TryReadStyleBool(() => style.IncludePatterns, true),
+                IncludeBorder = TryReadStyleBool(() => style.IncludeBorder, true),
+                Pattern = Convert.ToInt32(style.Interior.Pattern), FillColor = -1
             };
             if (result.Pattern != -4142) { result.FillColor = Convert.ToInt32(style.Interior.Color); result.FillTint = Convert.ToDouble(style.Interior.TintAndShade); }
             foreach (int edgeId in StyleBorderSides)
@@ -555,6 +592,7 @@ namespace OkelyOffice.Excel
 
         private static void WriteStyleAppearance(StyleAppearance source, dynamic target)
         {
+            target.IncludeFont = source.IncludeFont; target.IncludePatterns = source.IncludePatterns; target.IncludeBorder = source.IncludeBorder;
             target.Font.Name = source.FontName; target.Font.Size = source.FontSize;
             target.Font.Bold = source.Bold; target.Font.Italic = source.Italic;
             target.Font.Underline = source.Underline; target.Font.Color = source.FontColor; target.Font.TintAndShade = source.FontTint;

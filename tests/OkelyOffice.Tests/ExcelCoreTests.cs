@@ -123,7 +123,7 @@ namespace OkelyOffice.Tests
         [Test]
         public static void ModelQuickAndFinanceStyleCatalogsMatchQ17Q18Q19Spec()
         {
-            Assert.AreEqual(25, ModelStyleCatalog.All.Count);
+            Assert.AreEqual(27, ModelStyleCatalog.All.Count);
             Assert.IsTrue(ModelStyleCatalog.All.All(s => !s.IncludeNumber && !s.IncludeAlignment && !s.IncludeProtection));
 
             var title = ModelStyleCatalog.FindByRoleKey("Title");
@@ -132,6 +132,8 @@ namespace OkelyOffice.Tests
             var input = ModelStyleCatalog.FindByRoleKey("Input");
             var calc = ModelStyleCatalog.FindByRoleKey("Calculation");
             var linkBook = ModelStyleCatalog.FindByRoleKey("LinkBook");
+            var note = ModelStyleCatalog.FindByRoleKey("Note");
+            var explanatory = ModelStyleCatalog.FindByRoleKey("Explanatory");
             var wip = ModelStyleCatalog.FindByRoleKey("WIP");
             Assert.AreNear(6.0, title.SizeOffsetPt);
             Assert.AreNear(4.0, h1.SizeOffsetPt);
@@ -140,6 +142,15 @@ namespace OkelyOffice.Tests
             Assert.AreEqual(BorderEdgeStyle.Thin, calc.LeftBorder);
             Assert.AreEqual(BorderEdgeStyle.Thin, calc.RightBorder);
             Assert.AreEqual(BorderEdgeStyle.Double, linkBook.LeftBorder);
+            Assert.AreEqual("_Note", note.CompactName);
+            Assert.AreEqual("Note", note.UnprefixedName);
+            Assert.AreEqual(BorderEdgeStyle.Thin, note.LeftBorder);
+            Assert.AreEqual(BorderEdgeStyle.Thin, note.TopBorder);
+            Assert.AreEqual(BorderEdgeStyle.Thin, note.BottomBorder);
+            Assert.AreEqual(BorderEdgeStyle.Thin, note.RightBorder);
+            Assert.AreEqual("_Explanatory", explanatory.CompactName);
+            Assert.AreEqual("Explanatory Text", explanatory.UnprefixedName);
+            Assert.IsTrue(explanatory.Italic);
             Assert.AreEqual(BorderEdgeStyle.DashedThin, wip.BottomBorder);
 
             // Arbitrary prefix support (Q18)
@@ -160,7 +171,7 @@ namespace OkelyOffice.Tests
             Assert.AreEqual(26, fin.Count);
             Assert.IsTrue(fin.All(s => s.Name.StartsWith("__", StringComparison.Ordinal)));
             Assert.IsTrue(ModelStyleCatalog.All.All(s => s.CompactName.StartsWith("_", StringComparison.Ordinal) && !s.CompactName.StartsWith("__", StringComparison.Ordinal)));
-            Assert.AreEqual(51, fin.Select(s => s.Name).Concat(ModelStyleCatalog.All.Select(s => s.CompactName)).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+            Assert.AreEqual(53, fin.Select(s => s.Name).Concat(ModelStyleCatalog.All.Select(s => s.CompactName)).Distinct(StringComparer.OrdinalIgnoreCase).Count());
             Assert.IsTrue(fin.All(s => s.IncludeNumber && !s.IncludeFont && !s.IncludeAlignment && !s.IncludeBorder && !s.IncludePatterns && !s.IncludeProtection));
             Assert.IsTrue(FinanceStyleCatalog.IsRecognizedFinanceStyleName("Z_0.00"));
             Assert.IsTrue(FinanceStyleCatalog.IsRecognizedFinanceStyleName("__0.00"));
@@ -243,6 +254,11 @@ namespace OkelyOffice.Tests
         {
             Assert.AreEqual("'O''Brien Summary'!A1:B10", ReferenceFormatter.FormatSingleAreaReference("O'Brien Summary", "$A$1:$B$10", asFormula: false));
             Assert.AreEqual("='Model Sheet'!C2", ReferenceFormatter.FormatSingleAreaReference("Model Sheet", "$C$2", asFormula: true));
+            string localUrl = ReferenceFormatter.BuildWorkbookRangeUrl(@"C:\Models\FY26 Forecast.xlsx", "O'Brien Summary", "$A$1:$B$10");
+            Assert.IsTrue(localUrl.StartsWith("file:///", StringComparison.Ordinal));
+            Assert.AreEqual("C:/Models/FY26%20Forecast.xlsx#'O''Brien%20Summary'!A1:B10", localUrl.Substring("file:///".Length));
+            Assert.AreEqual("https://contoso.sharepoint.com/sites/Finance/Shared%20Documents/Model.xlsx#'O''Brien%20Summary'!A1:B10",
+                ReferenceFormatter.BuildWorkbookRangeUrl("https://contoso.sharepoint.com/sites/Finance/Shared Documents/Model.xlsx", "O'Brien Summary", "$A$1:$B$10"));
 
             bool threw = false;
             try

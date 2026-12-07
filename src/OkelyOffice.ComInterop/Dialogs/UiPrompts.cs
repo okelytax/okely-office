@@ -54,7 +54,7 @@ namespace OkelyOffice.ComInterop.Dialogs
         public static IUiAutomationHook AutomationHook { get; set; }
         public static string LastNotification { get; private set; }
 
-        private static bool IsHeadlessAutomation =>
+        public static bool IsHeadlessAutomation =>
             string.Equals(Environment.GetEnvironmentVariable("OKELY_OFFICE_HEADLESS"), "1", StringComparison.Ordinal);
 
         public static void ClearLastNotification() => LastNotification = null;

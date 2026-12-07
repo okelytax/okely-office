@@ -70,10 +70,13 @@ if ($DenyListPath) {
 }
 
 $neutralSampleHexes = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
-foreach ($nh in @('000000','FFFFFF','1E3A5F','2B6CB0','FEF3C7','1A202C','EDF2F7','0D9488','166534','991B1B','111827','CBD5E1','64748B','EFF6FF','DCFCE7','F0FDFA','CCFBF1','F8FAFC','FEF9C3','FEE2E2','854D0E','15803D','1D4ED8')) {
+foreach ($nh in @(
+    '000000','FFFFFF','1E3A5F','2B6CB0','FEF3C7','1A202C','EDF2F7','0D9488','166534','991B1B','111827','CBD5E1','64748B','EFF6FF','DCFCE7','F0FDFA','CCFBF1','F8FAFC','FEF9C3','FEE2E2','854D0E','15803D','1D4ED8',
+    '0E2841','156082','E97132','196B24','0F9ED5','A02B93','4EA72E','E8E8E8','262626','595959','D8D8D8','F2F2F2','DBE9F7','153D64','C1E4F5','FAE2D6','7F340D','C1F0C8','CAEDFB','D9F2D0','C00000','FFF2CC','7F6000','FFC7CE','9C0006'
+)) {
     [void]$neutralSampleHexes.Add($nh)
 }
-$genericLabels = @('primary','accent','highlight','dark accent','light accent','bright accent','positive','negative','ink','paper','brand colours','profile colours','sample brand colours','navy','charcoal','mist','teal','dark','light','bright','blue','green','red','white','black','yellow','cyan','magenta','grey','gray','orange','purple','okelyprofilequickstylesbackup')
+$genericLabels = @('primary','accent','highlight','dark accent','light accent','bright accent','positive','negative','ink','paper','brand colours','profile colours','sample brand colours','office theme colours','dark blue','ice blue','navy','charcoal','mist','teal','dark','light','bright','blue','green','red','white','black','yellow','cyan','magenta','grey','gray','orange','purple','okelyprofilequickstylesbackup')
 
 function Add-PrivateHexCheck([string]$RawHex) {
     if ($RawHex -notmatch '^#?([0-9a-fA-F]{6})$') { return }

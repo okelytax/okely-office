@@ -54,6 +54,7 @@ namespace OkelyOffice.IntegrationTests
                 Check(ctx, "Excel", "D2 failed replacement restored through real name adapter", NameRollback);
                 Check(ctx, "Excel", "D5 backup persistence failure prevents every style write", BackupFailure);
                 Check(ctx, "Excel", "D5 underline changes alter the Quick Style signature", UnderlineSignature);
+                Check(ctx, "Excel", "D5 Title and Heading 1 Quick Styles enable IncludePatterns for dark fill", QuickStyleTitleAndHeading1EnableFill);
                 Check(ctx, "Excel", "D5 failed reset retains recovery metadata", ResetFailure);
                 Check(ctx, "Excel", "D6 Show Names reads the calculated value", NameValue);
                 Check(ctx, "Word", "D7 Copy Table reads supported Flat OPC style XML", CopyWordStyle);
@@ -150,13 +151,25 @@ namespace OkelyOffice.IntegrationTests
             }
 
             // Full Okely Office tab layout checks:
-            // Finance moved into Model Styles; Build indicator removed; Headings/Model Roles visible by default; Style Options cleaned up
+            // Compact Model Styles (Cell Styles large first, then Insert finance styles, Insert model styles, Style Options);
+            // expanded 5x3 Model Roles face + Other roles; and 9 context menus with CopySheetRef + CopyRefAndLink
             var modelStylesGrp = full.Elements(ns + "group").Single(g => (string)g.Attribute("id") == "grpModelStyles");
             var toolsGrp = full.Elements(ns + "group").Single(g => (string)g.Attribute("id") == "grpTools");
             var headingsGrp = full.Elements(ns + "group").Single(g => (string)g.Attribute("id") == "grpHeadings");
             var rolesGrp = full.Elements(ns + "group").Single(g => (string)g.Attribute("id") == "grpModelRoles");
-            var styleOpts = modelStylesGrp.Elements(ns + "menu").Single(m => (string)m.Attribute("id") == "mnuStyleOptions");
-            Require(modelStylesGrp.Elements(ns + "button").Any(b => (string)b.Attribute("id") == "btnFinanceStyles"));
+            var modelStyleItems = modelStylesGrp.Elements().ToList();
+            Require(modelStyleItems.Count == 4 &&
+                (string)modelStyleItems[0].Attribute("idMso") == "CellStylesGallery" &&
+                (string)modelStyleItems[0].Attribute("size") == "large" &&
+                (string)modelStyleItems[1].Attribute("id") == "btnFinanceStyles" &&
+                (string)modelStyleItems[1].Attribute("label") == "Insert finance styles" &&
+                (string)modelStyleItems[1].Attribute("size") != "large" &&
+                (string)modelStyleItems[2].Attribute("id") == "btnLoadModelStyles" &&
+                (string)modelStyleItems[2].Attribute("label") == "Insert model styles" &&
+                (string)modelStyleItems[2].Attribute("size") != "large" &&
+                (string)modelStyleItems[3].Attribute("id") == "mnuStyleOptions" &&
+                (string)modelStyleItems[3].Attribute("size") != "large");
+            var styleOpts = (XElement)modelStyleItems[3];
             Require(!toolsGrp.Elements(ns + "button").Any(b => (string)b.Attribute("id") == "btnFinanceStyles"));
             Require(!toolsGrp.Descendants().Any(e => (string)e.Attribute("id") == "btnBuildIndicator"));
             Require(toolsGrp.Elements(ns + "button").Any(b => (string)b.Attribute("id") == "btnBuildInfo"));
@@ -164,6 +177,30 @@ namespace OkelyOffice.IntegrationTests
             Require(!styleOpts.Descendants().Any(e => (string)e.Attribute("id") == "tglShowSeparateShortcuts" || (string)e.Attribute("id") == "btnLoadUnprefixed"));
             Require(styleOpts.Elements(ns + "button").Any(b => (string)b.Attribute("tag") == "ApplyProfileQuickStyles"));
             Require(styleOpts.Elements(ns + "button").Any(b => (string)b.Attribute("tag") == "ResetProfileQuickStyles"));
+
+            var faceRoleTags = rolesGrp.Elements(ns + "button").Select(b => (string)b.Attribute("tag")).ToList();
+            string[] expectedFaceRoles = { "Input", "Output", "Calculation", "LinkSame", "LinkSheet", "LinkBook", "CheckCell", "Note", "Explanatory", "Normal", "Total", "Good", "Neutral", "Bad" };
+            Require(faceRoleTags.SequenceEqual(expectedFaceRoles));
+            var otherRolesMenu = rolesGrp.Elements(ns + "menu").Single(m => (string)m.Attribute("id") == "mnuOtherModelRoles");
+            var otherRoleTags = otherRolesMenu.Elements(ns + "button").Select(b => (string)b.Attribute("tag")).ToList();
+            string[] expectedOtherRoles = { "Import", "Export", "Source", "Units", "Sensitivity", "Subtotal", "CloseBal", "WIP" };
+            Require(otherRoleTags.SequenceEqual(expectedOtherRoles));
+
+            var contextMenus = doc.Descendants(ns + "contextMenu").ToList();
+            Require(contextMenus.Count == 9);
+            foreach (var cm in contextMenus)
+            {
+                var cmButtons = cm.Elements(ns + "button").ToList();
+                Require(cmButtons.Count == 2 &&
+                    (string)cmButtons[0].Attribute("tag") == "CopySheetRef" &&
+                    (string)cmButtons[0].Attribute("label") == "Copy sheet and cell reference" &&
+                    (string)cmButtons[1].Attribute("tag") == "CopyRefAndLink" &&
+                    (string)cmButtons[1].Attribute("label") == "Copy sheet and cell reference & link");
+            }
+            var advMenu = toolsGrp.Elements(ns + "menu").Single(m => (string)m.Attribute("id") == "mnuAdvanced");
+            Require(advMenu.Elements(ns + "button").Any(b => (string)b.Attribute("tag") == "CopyRefAndLink"));
+            Require(advMenu.Elements(ns + "button").Any(b => (string)b.Attribute("tag") == "CopySheetRef"));
+            Require(advMenu.Elements(ns + "button").Any(b => (string)b.Attribute("tag") == "CopyFormulaRef"));
 
             var ids = doc.Descendants().Attributes("id").Select(a => a.Value).ToList();
             Require(ids.Count == ids.Distinct(StringComparer.Ordinal).Count());
@@ -252,7 +289,68 @@ namespace OkelyOffice.IntegrationTests
             var font = new FakeCom().Value("Name", "Test Font").Value("Size", 11.0).Value("Bold", false).Value("Italic", false).Value("Color", 0).Value("Underline", underline).Value("TintAndShade", 0.0);
             var border = new FakeCom().Value("LineStyle", -4142);
             var borders = new FakeCom { OnIndex = args => border };
-            return new FakeCom().Value("Font", font).Value("Interior", new FakeCom().Value("Pattern", -4142)).Value("Borders", borders);
+            return new FakeCom().Value("Font", font).Value("Interior", new FakeCom().Value("Pattern", -4142).Value("Color", 16777215).Value("TintAndShade", 0.0)).Value("Borders", borders);
+        }
+
+        private static void QuickStyleTitleAndHeading1EnableFill()
+        {
+            var map = new Dictionary<string, FakeCom>(StringComparer.OrdinalIgnoreCase);
+            foreach (var spec in ModelStyleCatalog.BuiltInQuickStyles)
+            {
+                bool defaultIncludePatterns = !(spec.Name == "Title" || spec.Name == "Heading 1" || spec.Name == "Heading 2");
+                map[spec.Name] = Style(-4142)
+                    .Value("IncludeNumber", false)
+                    .Value("IncludeFont", true)
+                    .Value("IncludeAlignment", false)
+                    .Value("IncludeBorder", spec.Name != "Title")
+                    .Value("IncludePatterns", defaultIncludePatterns)
+                    .Value("IncludeProtection", false)
+                    .Value("NumberFormat", "General");
+            }
+
+            var xmlList = new List<FakeCom>();
+            var parts = new FakeCom
+            {
+                OnGet = n => n == "Count" ? (object)xmlList.Count : null,
+                OnIndex = args => xmlList[Convert.ToInt32(args[0]) - 1]
+            };
+            parts.Method("Add", args =>
+            {
+                string xml = Convert.ToString(args[0]);
+                FakeCom item = null;
+                item = new FakeCom()
+                    .Value("NamespaceURI", "urn:okely-office:excel:profile-quick-styles:v1")
+                    .Value("XML", xml)
+                    .Method("Delete", _ => { xmlList.Remove(item); return null; });
+                xmlList.Add(item);
+                return item;
+            });
+
+            var styles = new FakeCom { OnIndex = args => map[Convert.ToString(args[0])] };
+            var wb = new FakeCom().Value("Styles", styles).Value("CustomXMLParts", parts);
+            UiPrompts.AutomationHook = new ConfirmHook();
+            try
+            {
+                var controller = Create("Excel", "ExcelController", new FakeCom().Value("ActiveWorkbook", wb));
+                object commands = Create("Excel", "ExcelStyleCommands", controller);
+                Call(commands, "ToggleProfileQuickStyles", true);
+            }
+            finally
+            {
+                UiPrompts.AutomationHook = null;
+            }
+
+            foreach (string name in new[] { "Title", "Heading 1" })
+            {
+                FakeCom s = map[name];
+                FakeCom interior = (FakeCom)s.Values["Interior"];
+                FakeCom font = (FakeCom)s.Values["Font"];
+                Require(Convert.ToBoolean(s.Values["IncludePatterns"]));
+                Require(Convert.ToInt32(interior.Values["Pattern"]) == 1);
+                Require(Convert.ToInt32(interior.Values["Color"]) != Convert.ToInt32(font.Values["Color"]));
+            }
+            // Heading 2 has no fill role, so its native IncludePatterns=false stays untouched
+            Require(!Convert.ToBoolean(map["Heading 2"].Values["IncludePatterns"]));
         }
 
         private static void UnderlineSignature()

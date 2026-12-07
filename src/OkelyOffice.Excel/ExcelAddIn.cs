@@ -165,7 +165,6 @@ namespace OkelyOffice.Excel
         public void OnZuluToggle(IRibbonControl control, bool pressed) => Controller.SetZuluUtc(pressed);
         public string GetCopyTimeLabel(IRibbonControl control) => Controller.ZuluUtc ? "Time (UTC)" : "Time (Perth)";
         public string GetCopyTimeSupertip(IRibbonControl control) => Controller.GetCopyTimeSupertip();
-        public bool GetCopyLinkRangeEnabled(IRibbonControl control) => Controller.IsCopyLinkToRangeEnabled();
         public void OnToolAction(IRibbonControl control) => Controller.ExecuteToolAction(control.Tag);
     }
 }

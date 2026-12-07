@@ -291,5 +291,38 @@ ApprovalGreeting=Hello team
             Color neutralCheckFg = checkCell.ResolveFontColor(neutral);
             Assert.AreEqual("#2B6CB0", ColorPalette.ToHex(neutralCheckFg));
         }
+
+        [Test]
+        public static void DocsExampleProfileUsesValidOfficeThemeColoursWithFullWcagContrast()
+        {
+            string dir = AppDomain.CurrentDomain.BaseDirectory;
+            string examplePath = null;
+            for (int depth = 0; depth < 6 && dir != null; depth++)
+            {
+                string candidate = System.IO.Path.Combine(dir, "docs", "profile.example.json");
+                if (System.IO.File.Exists(candidate))
+                {
+                    examplePath = candidate;
+                    break;
+                }
+                var parent = System.IO.Directory.GetParent(dir);
+                dir = parent != null ? parent.FullName : null;
+            }
+            Assert.IsTrue(examplePath != null, "Could not locate docs/profile.example.json from test runner directory.");
+
+            var parsed = ProfileConfig.LoadFromFile(examplePath);
+            Assert.IsTrue(parsed.HasBrandProfile);
+            Assert.AreEqual(0, parsed.ValidationErrors.Count);
+            Assert.AreEqual("#0E2841", parsed.Palette.Primary);
+            Assert.AreEqual("#156082", parsed.Palette.Accent);
+
+            Color paper = OkelyOffice.Core.Excel.ModelStyleCatalog.ResolveRoleColor(parsed, OkelyOffice.Core.Excel.ModelColorRole.Paper) ?? Color.White;
+            foreach (var def in OkelyOffice.Core.Excel.ModelStyleCatalog.All)
+            {
+                Color bg = def.ResolveFillColor(parsed) ?? paper;
+                Color fg = def.ResolveFontColor(parsed);
+                Assert.IsTrue(ColorPalette.ContrastRatio(fg, bg) >= 4.5, $"{def.CompactName} fails WCAG AA 4.5:1");
+            }
+        }
     }
 }
