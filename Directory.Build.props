@@ -14,8 +14,8 @@
     <!-- Allow clean builds on Windows machines with .NET Framework 4.8 runtime and VS Build Tools even without targeting packs installed -->
     <FrameworkPathOverride Condition=" '$(FrameworkPathOverride)' == '' and !Exists('$(ProgramFiles)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8\mscorlib.dll') and Exists('$(SystemRoot)\Microsoft.NET\Framework64\v4.0.30319\mscorlib.dll') ">$(SystemRoot)\Microsoft.NET\Framework64\v4.0.30319</FrameworkPathOverride>
     <TargetFrameworkProfile />
-    <OkelyVersion Condition=" '$(OkelyVersion)' == '' ">2026-12-07</OkelyVersion>
-    <OkelyBuildDate Condition=" '$(OkelyBuildDate)' == '' ">2026-12-07</OkelyBuildDate>
+    <OkelyVersion Condition=" '$(OkelyVersion)' == '' ">2026-12-08</OkelyVersion>
+    <OkelyBuildDate Condition=" '$(OkelyBuildDate)' == '' ">2026-12-08</OkelyBuildDate>
   </PropertyGroup>
 
   <PropertyGroup Condition=" '$(Configuration)' == 'Release' ">

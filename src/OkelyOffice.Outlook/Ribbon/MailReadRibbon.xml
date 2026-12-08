@@ -4,13 +4,15 @@
     <tabs>
       <!-- Built-in Reading Window Message tab: NO editing controls on sent/received mail -->
       <tab idMso="TabReadMessage">
+        <group id="grpReadHomeApproval" label="Okely Approval">
+          <button id="btnReadHomeApproval" label="Approval" size="large" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="Approval" supertip="Prepare a separate unsent approval draft forwarding this email with proposed To/Cc in the body." />
+        </group>
         <group id="grpReadHomePrompts" label="Okely Prompts">
-          <button id="btnReadHomeApproval" label="Approval" imageMso="MailForward" onAction="OnExportAction" tag="Approval" supertip="Prepare a separate unsent approval draft forwarding this email with proposed To/Cc in the body." />
-          <button id="btnReadHomeRespond" label="Respond" imageMso="Reply" onAction="OnExportAction" tag="Respond" supertip="Export one Unicode .msg containing the editable response task brief and embedded attachments." />
+          <button id="btnReadHomeRespond" label="Respond" size="large" imageMso="Reply" onAction="OnExportAction" tag="Respond" supertip="Export one Unicode .msg containing the editable response task brief and embedded attachments." />
         </group>
         <group id="grpReadHomeSave" label="Okely Save Email">
-          <button id="btnReadHomeSaveEmail" label="Save Email" size="large" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" />
-          <button id="btnReadHomeSaveSubject" label="Subject" size="large" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmailSubject" />
+          <button id="btnReadHomeSaveEmail" label="Save Email" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" />
+          <button id="btnReadHomeSaveSubject" label="Subject" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmailSubject" />
           <button id="btnReadHomeSaveFolder" label="Save Folder" imageMso="FileOpen" onAction="OnExportAction" tag="SaveFolder" getSupertip="GetSaveFolderSupertip" />
         </group>
         <group id="grpReadHomeCopy" label="Okely Copy Details">
@@ -23,12 +25,14 @@
 
       <!-- Dedicated Okely Office tab in Reading Window -->
       <tab id="okelyOlReadTab" label="Okely Office" keytip="OO">
+        <group id="grpReadApproval" label="Approval">
+          <button id="btnReadApproval" label="Approval" size="large" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="Approval" />
+        </group>
         <group id="grpReadPrompts" label="Prompts">
-          <button id="btnReadApproval" label="Approval" imageMso="MailForward" onAction="OnExportAction" tag="Approval" />
           <button id="btnReadRespond" label="Respond" size="large" imageMso="Reply" onAction="OnExportAction" tag="Respond" />
         </group>
         <group id="grpReadSave" label="Save Email">
-          <button id="btnReadSaveEmail" label="Save Email" size="large" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" />
+          <button id="btnReadSaveEmail" label="Save Email" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" />
           <button id="btnReadSaveSubject" label="Subject" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmailSubject" />
           <button id="btnReadSaveFolder" label="Save Folder" imageMso="FileOpen" onAction="OnExportAction" tag="SaveFolder" getSupertip="GetSaveFolderSupertip" />
         </group>
@@ -37,7 +41,7 @@
           <button id="btnReadSenderDay" label="Sender + day" imageMso="ContactPictureMenu" onAction="OnCopyDetailAction" tag="PersonDay" />
           <button id="btnReadSenderTime" label="Sender + time" imageMso="AppointmentColorDialog" onAction="OnCopyDetailAction" tag="PersonTime" />
         </group>
-        <group id="grpReadTime" label="Current Time &amp; About">
+        <group id="grpReadTime" label="Current Time &amp;&amp; About">
           <button id="btnReadDate" label="Date" imageMso="DateAndTimeInsert" onAction="OnTimeAction" tag="Date" />
           <button id="btnReadTime" getLabel="GetTimeButtonLabel" imageMso="TimeInsert" onAction="OnTimeAction" tag="Time" />
           <button id="btnReadUtcFixed" label="UTC (fixed)" imageMso="TimeInsert" onAction="OnTimeAction" tag="UtcFixed" />

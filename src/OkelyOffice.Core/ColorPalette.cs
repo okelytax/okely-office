@@ -194,6 +194,98 @@ namespace OkelyOffice.Core
             return best;
         }
 
+        /// <summary>
+        /// Produces a light/medium scale endpoint fill derived from <paramref name="accentColor"/> that maintains
+        /// at least <paramref name="minContrastRatio"/> against both <paramref name="inkColor"/> and black text
+        /// (since Excel ColorScale rules tint cell fills without changing font colour), while preserving hue.
+        /// </summary>
+        public static Color EnsureReadableScaleFill(Color accentColor, Color inkColor, double minContrastRatio = 7.0)
+        {
+            Color darkRef = RelativeLuminance(inkColor) <= 0.179 ? inkColor : Color.Black;
+            if (ContrastRatio(accentColor, darkRef) >= minContrastRatio &&
+                ContrastRatio(accentColor, Color.Black) >= minContrastRatio)
+            {
+                return accentColor;
+            }
+
+            RgbToHsl(accentColor, out double h, out double s, out double l);
+            double cappedS = Math.Min(s, 0.78);
+            double lo = l;
+            double hi = 0.96;
+            Color best = EnsureReadableOnBackground(accentColor, darkRef, minContrastRatio);
+            for (int i = 0; i < 18; i++)
+            {
+                double mid = (lo + hi) * 0.5;
+                Color candidate = HslToRgb(h, cappedS, mid);
+                if (ContrastRatio(candidate, darkRef) >= minContrastRatio &&
+                    ContrastRatio(candidate, Color.Black) >= minContrastRatio)
+                {
+                    best = candidate;
+                    hi = mid;
+                }
+                else
+                {
+                    lo = mid;
+                }
+            }
+            return best;
+        }
+
+        private static void RgbToHsl(Color c, out double h, out double s, out double l)
+        {
+            double r = c.R / 255.0;
+            double g = c.G / 255.0;
+            double b = c.B / 255.0;
+            double max = Math.Max(r, Math.Max(g, b));
+            double min = Math.Min(r, Math.Min(g, b));
+            l = (max + min) * 0.5;
+            double d = max - min;
+            if (d < 1e-9)
+            {
+                h = 0.0;
+                s = 0.0;
+                return;
+            }
+            s = l > 0.5 ? d / (2.0 - max - min) : d / (max + min);
+            if (max == r)
+            {
+                h = ((g - b) / d + (g < b ? 6.0 : 0.0)) / 6.0;
+            }
+            else if (max == g)
+            {
+                h = ((b - r) / d + 2.0) / 6.0;
+            }
+            else
+            {
+                h = ((r - g) / d + 4.0) / 6.0;
+            }
+        }
+
+        private static Color HslToRgb(double h, double s, double l)
+        {
+            if (s < 1e-9)
+            {
+                int gray = Math.Max(0, Math.Min(255, (int)Math.Round(l * 255.0)));
+                return Color.FromArgb(gray, gray, gray);
+            }
+            double q = l < 0.5 ? l * (1.0 + s) : l + s - l * s;
+            double p = 2.0 * l - q;
+            int r = Math.Max(0, Math.Min(255, (int)Math.Round(HueToRgb(p, q, h + 1.0 / 3.0) * 255.0)));
+            int g = Math.Max(0, Math.Min(255, (int)Math.Round(HueToRgb(p, q, h) * 255.0)));
+            int b = Math.Max(0, Math.Min(255, (int)Math.Round(HueToRgb(p, q, h - 1.0 / 3.0) * 255.0)));
+            return Color.FromArgb(r, g, b);
+        }
+
+        private static double HueToRgb(double p, double q, double t)
+        {
+            if (t < 0.0) t += 1.0;
+            if (t > 1.0) t -= 1.0;
+            if (t < 1.0 / 6.0) return p + (q - p) * 6.0 * t;
+            if (t < 1.0 / 2.0) return q;
+            if (t < 2.0 / 3.0) return p + (q - p) * (2.0 / 3.0 - t) * 6.0;
+            return p;
+        }
+
         private static Color BlendColors(Color from, Color to, double t)
         {
             int r = Math.Max(0, Math.Min(255, (int)Math.Round(from.R + (to.R - from.R) * t)));

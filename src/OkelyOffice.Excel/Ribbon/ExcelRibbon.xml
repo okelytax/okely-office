@@ -19,8 +19,7 @@
             <menuSeparator id="homeZeroSep" />
             <button id="homeZeroMixed" getLabel="GetZeroMixedLabel" enabled="false" />
           </menu>
-          <menu id="homeAlignMenu" label="Alignment" keytip="OA" imageMso="AlignCenter" screentip="Okely Alignment" supertip="Wrap Text, Centre Across Selection, and cycling horizontal/vertical cell alignment.">
-            <toggleButton id="homeWrapText" label="Wrap Text" imageMso="WrapText" getPressed="GetWrapTextPressed" onAction="OnWrapTextToggle" />
+          <menu id="homeAlignMenu" label="Alignment" keytip="OA" imageMso="AlignCenter" screentip="Okely Alignment" supertip="Centre Across Selection and cycling horizontal/vertical cell alignment.">
             <button id="homeCentreAcross" label="Centre Across" imageMso="AlignCenter" onAction="OnAlignAction" tag="CentreAcross" />
             <menuSeparator id="homeAlignSep" />
             <button id="homeTopLeft" label="Top Left" imageMso="AlignLeft" onAction="OnAlignAction" tag="TopLeft" />
@@ -76,8 +75,8 @@
           </menu>
         </group>
         <group id="okelyHomeTools" label="Okely Tools">
-          <button id="homeCfFlags" label="Flags" imageMso="ConditionalFormattingIconSetsGallery" onAction="OnConditionalAction" tag="Flags" screentip="Sign flags" supertip="Cycle native Excel 3-Flag icon sets. Values between -1 and 1 display no icon." />
-          <button id="homeCfColorScale" label="Colour Scale" imageMso="ConditionalFormattingColorScalesGallery" onAction="OnConditionalAction" tag="ColorScale" />
+          <button id="homeCfFlags" label="Flags" imageMso="ConditionalFormattingIconSetsGallery" onAction="OnConditionalAction" tag="Flags" screentip="Sign flags" supertip="Cycle native Excel 3-Flag icon sets (+Green/-Red, +Green/-Green, +Red/-Red, +Red/-Green, Off). Flags all &gt; 0 and &lt; 0 values while leaving 0 and blanks unflagged." />
+          <button id="homeCfColorScale" label="Colour Scale" imageMso="ConditionalFormattingColorScalesGallery" onAction="OnConditionalAction" tag="ColorScale" screentip="Sign colour scale" supertip="Cycle readable 3-colour scales (+Green/-Red, +Green/-Green, +Red/-Red, +Red/-Green, Off) anchored at 0 with white zero/blank cells." />
           <button id="homeCfClearAll" label="Clear All" imageMso="ConditionalFormattingClearMenu" onAction="OnConditionalAction" tag="ClearAll" screentip="Clear conditional formats" supertip="Delete all conditional-formatting rules intersecting the selected areas." />
           <button id="homeAddNames" label="Add Names" imageMso="NameDefine" onAction="OnLambdaAction" tag="AddNames" />
           <button id="homeTaxReview" label="Tax Review" imageMso="TableInsertExcel" onAction="OnLambdaAction" tag="TaxReview" />
@@ -202,9 +201,8 @@
           <button id="btnRoleBad" label="Bad" imageMso="CellStylesGallery" onAction="OnModelRoleAction" tag="Bad" />
         </group>
 
-        <!-- Alignment -->
+        <!-- Alignment (2 x 3 grid) -->
         <group id="grpAlignment" label="Alignment">
-          <toggleButton id="btnWrapText" label="Wrap Text" imageMso="WrapText" getPressed="GetWrapTextPressed" onAction="OnWrapTextToggle" />
           <button id="btnCentreAcross" label="Centre Across" imageMso="AlignCenter" onAction="OnAlignAction" tag="CentreAcross" />
           <button id="btnTopLeft" label="Top Left" imageMso="AlignLeft" onAction="OnAlignAction" tag="TopLeft" />
           <button id="btnCentre" label="Centre" imageMso="AlignCenter" onAction="OnAlignAction" tag="Centre" />
@@ -232,8 +230,8 @@
 
         <!-- Conditional Formats -->
         <group id="grpConditional" label="Conditional Formats">
-          <button id="btnCfFlags" label="Flags" imageMso="ConditionalFormattingIconSetsGallery" onAction="OnConditionalAction" tag="Flags" screentip="Sign flags" supertip="Cycle native Excel 3-Flag icon sets (Pos green/Neg red, reversed, both green, both red, clear). Values between -1 and 1 display no icon." />
-          <button id="btnCfColorScale" label="Colour Scale" imageMso="ConditionalFormattingColorScalesGallery" onAction="OnConditionalAction" tag="ColorScale" screentip="Sign colour scale" supertip="Cycle native 3-colour scales with white zero/blank stop rule and companion text-movement rules." />
+          <button id="btnCfFlags" label="Flags" imageMso="ConditionalFormattingIconSetsGallery" onAction="OnConditionalAction" tag="Flags" screentip="Sign flags" supertip="Cycle native Excel 3-Flag icon sets (+Green/-Red, +Green/-Green, +Red/-Red, +Red/-Green, Off). Flags all &gt; 0 and &lt; 0 values while leaving 0 and blanks unflagged." />
+          <button id="btnCfColorScale" label="Colour Scale" imageMso="ConditionalFormattingColorScalesGallery" onAction="OnConditionalAction" tag="ColorScale" screentip="Sign colour scale" supertip="Cycle readable 3-colour scales (+Green/-Red, +Green/-Green, +Red/-Red, +Red/-Green, Off) anchored at 0 with white zero/blank cells and companion text-movement rules." />
           <button id="btnCfClearAll" label="Clear All" imageMso="ConditionalFormattingClearMenu" onAction="OnConditionalAction" tag="ClearAll" screentip="Clear conditional formats" supertip="Delete all conditional-formatting rules intersecting the selected areas." />
         </group>
 
@@ -247,11 +245,10 @@
           <button id="btnEmbedNames" label="Embed Names" imageMso="FunctionsLogicalInsertGallery" onAction="OnLambdaAction" tag="EmbedNames" screentip="Embed library formulas" supertip="Expand selected library formulas inline (up to 20 passes, &lt;= 8,192 chars) and back up originals." />
         </group>
 
-        <!-- Tools & Advanced -->
+        <!-- Tools & Advanced (3 x 3 grid) -->
         <group id="grpTools" label="Tools">
           <button id="btnInspect" label="Inspect" imageMso="Info" onAction="OnToolAction" tag="Inspect" screentip="Inspect selection" supertip="Show number format, style, alignment, wrapping, font, and active profile details for the selection." />
           <button id="btnPrepareSave" label="Prepare and Save" imageMso="FileSave" onAction="OnToolAction" tag="PrepareAndSave" screentip="Prepare and Save" supertip="Position every worksheet to A1 top-left across open windows (preserving hidden sheet visibility) and save the workbook." />
-          <button id="btnFirstSheet" label="First Sheet" imageMso="GoToFirstRecord" onAction="OnToolAction" tag="FirstSheet" screentip="First visible sheet" supertip="Activate the first visible worksheet in tab order, select A1, and scroll to the top-left without saving." />
           <toggleButton id="tglZulu" label="Zulu (UTC)" imageMso="TimeInsert" getPressed="GetZuluPressed" onAction="OnZuluToggle" screentip="UTC preference" supertip="Copy Time as UTC (Z) instead of Perth (+08:00)." />
           <button id="btnGridlines" label="Gridlines" imageMso="GridlinesExcel" onAction="OnToolAction" tag="Gridlines" screentip="Toggle gridlines" supertip="Toggle worksheet gridlines consistently across all worksheets in the active workbook." />
           <button id="btnBreaks" label="Breaks" imageMso="PageBreakInsertOrRemove" onAction="OnToolAction" tag="Breaks" screentip="Toggle page breaks" supertip="Toggle dotted print-preview page-break indicators across every worksheet." />
@@ -261,7 +258,7 @@
             <button id="btnWorkbookPalette" label="Workbook palette" imageMso="ThemeColorsGallery" onAction="OnToolAction" tag="WorkbookPalette" supertip="Set workbook colour slots 10 and 11 to the Positive and Negative finance colours." />
             <menuSeparator id="sepAdvCopyRef" />
             <button id="btnCopySheetRef" label="Copy sheet and cell reference" imageMso="Copy" onAction="OnToolAction" tag="CopySheetRef" supertip="Copy the quoted sheet and relative cell range text (e.g. 'Sheet1'!B2:C5) to the clipboard." />
-            <button id="btnCopyRefAndLink" label="Copy sheet and cell reference &amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" supertip="Copy the sheet and cell reference to clipboard history, then trigger OneDrive/SharePoint Link to this Range or copy a clickable file:// range URL." />
+            <button id="btnCopyRefAndLink" label="Copy sheet and cell reference &amp;&amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" supertip="Copy the sheet and cell reference to clipboard history, then trigger OneDrive/SharePoint Link to this Range or copy a clickable file:// range URL." />
             <button id="btnCopyFormulaRef" label="Copy formula reference" imageMso="FormulaMoreFunctionsMenu" onAction="OnToolAction" tag="CopyFormulaRef" supertip="Copy an = formula reference (e.g. ='Sheet1'!B2:C5) to the clipboard." />
           </menu>
           <button id="btnBuildInfo" label="Build info" imageMso="Info" onAction="OnToolAction" tag="BuildInfo" />
@@ -273,47 +270,47 @@
     <contextMenu idMso="ContextMenuCell">
       <menuSeparator id="ctxCellSep" />
       <button id="ctxCellSheetRef" label="Copy sheet and cell reference" imageMso="Copy" onAction="OnToolAction" tag="CopySheetRef" />
-      <button id="ctxCellRefAndLink" label="Copy sheet and cell reference &amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" />
+      <button id="ctxCellRefAndLink" label="Copy sheet and cell reference &amp;&amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" />
     </contextMenu>
     <contextMenu idMso="ContextMenuCellLayout">
       <menuSeparator id="ctxCellLayoutSep" />
       <button id="ctxCellLayoutSheetRef" label="Copy sheet and cell reference" imageMso="Copy" onAction="OnToolAction" tag="CopySheetRef" />
-      <button id="ctxCellLayoutRefAndLink" label="Copy sheet and cell reference &amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" />
+      <button id="ctxCellLayoutRefAndLink" label="Copy sheet and cell reference &amp;&amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" />
     </contextMenu>
     <contextMenu idMso="ContextMenuRow">
       <menuSeparator id="ctxRowSep" />
       <button id="ctxRowSheetRef" label="Copy sheet and cell reference" imageMso="Copy" onAction="OnToolAction" tag="CopySheetRef" />
-      <button id="ctxRowRefAndLink" label="Copy sheet and cell reference &amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" />
+      <button id="ctxRowRefAndLink" label="Copy sheet and cell reference &amp;&amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" />
     </contextMenu>
     <contextMenu idMso="ContextMenuRowLayout">
       <menuSeparator id="ctxRowLayoutSep" />
       <button id="ctxRowLayoutSheetRef" label="Copy sheet and cell reference" imageMso="Copy" onAction="OnToolAction" tag="CopySheetRef" />
-      <button id="ctxRowLayoutRefAndLink" label="Copy sheet and cell reference &amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" />
+      <button id="ctxRowLayoutRefAndLink" label="Copy sheet and cell reference &amp;&amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" />
     </contextMenu>
     <contextMenu idMso="ContextMenuColumn">
       <menuSeparator id="ctxColSep" />
       <button id="ctxColSheetRef" label="Copy sheet and cell reference" imageMso="Copy" onAction="OnToolAction" tag="CopySheetRef" />
-      <button id="ctxColRefAndLink" label="Copy sheet and cell reference &amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" />
+      <button id="ctxColRefAndLink" label="Copy sheet and cell reference &amp;&amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" />
     </contextMenu>
     <contextMenu idMso="ContextMenuColumnLayout">
       <menuSeparator id="ctxColLayoutSep" />
       <button id="ctxColLayoutSheetRef" label="Copy sheet and cell reference" imageMso="Copy" onAction="OnToolAction" tag="CopySheetRef" />
-      <button id="ctxColLayoutRefAndLink" label="Copy sheet and cell reference &amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" />
+      <button id="ctxColLayoutRefAndLink" label="Copy sheet and cell reference &amp;&amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" />
     </contextMenu>
     <contextMenu idMso="ContextMenuListRange">
       <menuSeparator id="ctxListSep" />
       <button id="ctxListSheetRef" label="Copy sheet and cell reference" imageMso="Copy" onAction="OnToolAction" tag="CopySheetRef" />
-      <button id="ctxListRefAndLink" label="Copy sheet and cell reference &amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" />
+      <button id="ctxListRefAndLink" label="Copy sheet and cell reference &amp;&amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" />
     </contextMenu>
     <contextMenu idMso="ContextMenuListRangeLayout">
       <menuSeparator id="ctxListLayoutSep" />
       <button id="ctxListLayoutSheetRef" label="Copy sheet and cell reference" imageMso="Copy" onAction="OnToolAction" tag="CopySheetRef" />
-      <button id="ctxListLayoutRefAndLink" label="Copy sheet and cell reference &amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" />
+      <button id="ctxListLayoutRefAndLink" label="Copy sheet and cell reference &amp;&amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" />
     </contextMenu>
     <contextMenu idMso="ContextMenuPivotTable">
       <menuSeparator id="ctxPivotSep" />
       <button id="ctxPivotSheetRef" label="Copy sheet and cell reference" imageMso="Copy" onAction="OnToolAction" tag="CopySheetRef" />
-      <button id="ctxPivotRefAndLink" label="Copy sheet and cell reference &amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" />
+      <button id="ctxPivotRefAndLink" label="Copy sheet and cell reference &amp;&amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" />
     </contextMenu>
   </contextMenus>
 </customUI>

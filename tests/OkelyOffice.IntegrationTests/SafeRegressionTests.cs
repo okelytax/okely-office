@@ -186,6 +186,10 @@ namespace OkelyOffice.IntegrationTests
             string[] expectedOtherRoles = { "Import", "Export", "Source", "Units", "Sensitivity", "Subtotal", "CloseBal", "WIP" };
             Require(otherRoleTags.SequenceEqual(expectedOtherRoles));
 
+            var alignGrp = full.Elements(ns + "group").Single(g => (string)g.Attribute("id") == "grpAlignment");
+            Require(alignGrp.Elements().Count() == 6 && !doc.Descendants().Any(e => (string)e.Attribute("id") == "btnWrapText" || (string)e.Attribute("id") == "homeWrapText"));
+            Require(toolsGrp.Elements().Count() == 9 && !doc.Descendants().Any(e => (string)e.Attribute("tag") == "FirstSheet"));
+
             var contextMenus = doc.Descendants(ns + "contextMenu").ToList();
             Require(contextMenus.Count == 9);
             foreach (var cm in contextMenus)
@@ -195,7 +199,7 @@ namespace OkelyOffice.IntegrationTests
                     (string)cmButtons[0].Attribute("tag") == "CopySheetRef" &&
                     (string)cmButtons[0].Attribute("label") == "Copy sheet and cell reference" &&
                     (string)cmButtons[1].Attribute("tag") == "CopyRefAndLink" &&
-                    (string)cmButtons[1].Attribute("label") == "Copy sheet and cell reference & link");
+                    (string)cmButtons[1].Attribute("label") == "Copy sheet and cell reference && link");
             }
             var advMenu = toolsGrp.Elements(ns + "menu").Single(m => (string)m.Attribute("id") == "mnuAdvanced");
             Require(advMenu.Elements(ns + "button").Any(b => (string)b.Attribute("tag") == "CopyRefAndLink"));
@@ -206,13 +210,39 @@ namespace OkelyOffice.IntegrationTests
             Require(ids.Count == ids.Distinct(StringComparer.Ordinal).Count());
             Require(!xml.Contains("FullRightClick"));
 
-            // Verify disabled Build indicators are absent across Word, PowerPoint, and Outlook ribbons too
+            // Verify disabled Build indicators are absent across Word, PowerPoint, and Outlook ribbons,
+            // Approval is broken out into its own group (separate from Prompts), and Save Email uses a compact 3-row small stack
             string wordXml = (string)Call(Create("Word", "WordAddIn"), "GetRibbonXml");
             string pptXml = (string)Call(Create("PowerPoint", "PowerPointAddIn"), "GetRibbonXml");
-            string olCmpXml = (string)Call(Create("Outlook", "OutlookAddIn"), "GetCustomUI", "Microsoft.Outlook.Mail.Compose");
+            object olAddIn = Create("Outlook", "OutlookAddIn");
+            string olExpXml = (string)Call(olAddIn, "GetCustomUI", "Microsoft.Outlook.Explorer");
+            string olCmpXml = (string)Call(olAddIn, "GetCustomUI", "Microsoft.Outlook.Mail.Compose");
+            string olReadXml = (string)Call(olAddIn, "GetCustomUI", "Microsoft.Outlook.Mail.Read");
             Require(!wordXml.Contains("GetBuildIndicatorLabel") && wordXml.Contains("tag=\"BuildInfo\""));
             Require(!pptXml.Contains("GetBuildIndicatorLabel") && pptXml.Contains("tag=\"BuildInfo\""));
             Require(!olCmpXml.Contains("GetBuildIndicatorLabel") && olCmpXml.Contains("tag=\"BuildInfo\""));
+
+            foreach (string olXml in new[] { olExpXml, olCmpXml, olReadXml })
+            {
+                IntegrationContext.ValidateRibbonXml(olXml);
+                Require(!olXml.Contains("MailForward"));
+                var olDoc = XDocument.Parse(olXml);
+                var approvalBtns = olDoc.Descendants(ns + "button").Where(b => (string)b.Attribute("tag") == "Approval").ToList();
+                Require(approvalBtns.Count == 2);
+                foreach (var appBtn in approvalBtns)
+                {
+                    var grp = appBtn.Parent;
+                    Require(grp != null && grp.Name == ns + "group");
+                    // Approval must be broken out in its own group, never mixed inside Prompts
+                    Require(grp.Elements(ns + "button").Count() == 1);
+                    Require(((string)grp.Attribute("label") ?? "").IndexOf("Prompt", StringComparison.OrdinalIgnoreCase) < 0);
+                }
+                var saveBtns = olDoc.Descendants(ns + "button").Where(b =>
+                    (string)b.Attribute("tag") == "SaveEmail" ||
+                    (string)b.Attribute("tag") == "SaveEmailSubject" ||
+                    (string)b.Attribute("tag") == "SaveFolder").ToList();
+                Require(saveBtns.Count == 6 && saveBtns.All(b => (string)b.Attribute("size") != "large"));
+            }
         }
 
         private static void SetupProfileImport(Assembly setupAssembly)

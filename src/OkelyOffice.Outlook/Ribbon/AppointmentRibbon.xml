@@ -29,7 +29,7 @@
           <button id="btnApptOrgDay" label="Organiser + day" imageMso="ContactPictureMenu" onAction="OnCopyDetailAction" tag="PersonDay" />
           <button id="btnApptOrgTime" label="Organiser + time" imageMso="AppointmentColorDialog" onAction="OnCopyDetailAction" tag="PersonTime" />
         </group>
-        <group id="grpApptTime" label="Current Time &amp; About">
+        <group id="grpApptTime" label="Current Time &amp;&amp; About">
           <button id="btnApptDate" label="Date" imageMso="DateAndTimeInsert" onAction="OnTimeAction" tag="Date" />
           <button id="btnApptTime" getLabel="GetTimeButtonLabel" imageMso="TimeInsert" onAction="OnTimeAction" tag="Time" />
           <button id="btnApptUtcFixed" label="UTC (fixed)" imageMso="TimeInsert" onAction="OnTimeAction" tag="UtcFixed" />

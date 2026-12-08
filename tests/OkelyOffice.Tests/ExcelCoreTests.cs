@@ -307,5 +307,58 @@ namespace OkelyOffice.Tests
             string taxFormula = DefinedNameCatalog.TaxReviewFunction.Formula;
             Assert.Contains("tbl_Okely_Tax_Analysis_SearchTerms[#Data]", taxFormula);
         }
+
+        [Test]
+        public static void ConditionalFormatCycleAndReadableScaleFillsMatchFiveStepOrderAndContrast()
+        {
+            // Expected 5-step cycle:
+            // 0: +Green / -Red
+            // 1: +Green / -Green
+            // 2: +Red   / -Red
+            // 3: +Red   / -Green
+            // 4: Clear (Off), then wrap back to 0
+            int step1 = ConditionalFormatCycle.NextMode(-1);
+            Assert.AreEqual(ConditionalFormatCycle.ModePosGreenNegRed, step1);
+            ConditionalFormatCycle.GetPolarity(step1, out bool p0, out bool n0);
+            Assert.IsTrue(p0 && !n0);
+            Assert.AreEqual(step1, ConditionalFormatCycle.DetectMode(p0, n0));
+
+            int step2 = ConditionalFormatCycle.NextMode(step1);
+            Assert.AreEqual(ConditionalFormatCycle.ModeBothGreen, step2);
+            ConditionalFormatCycle.GetPolarity(step2, out bool p1, out bool n1);
+            Assert.IsTrue(p1 && n1);
+            Assert.AreEqual(step2, ConditionalFormatCycle.DetectMode(p1, n1));
+
+            int step3 = ConditionalFormatCycle.NextMode(step2);
+            Assert.AreEqual(ConditionalFormatCycle.ModeBothRed, step3);
+            ConditionalFormatCycle.GetPolarity(step3, out bool p2, out bool n2);
+            Assert.IsTrue(!p2 && !n2);
+            Assert.AreEqual(step3, ConditionalFormatCycle.DetectMode(p2, n2));
+
+            int step4 = ConditionalFormatCycle.NextMode(step3);
+            Assert.AreEqual(ConditionalFormatCycle.ModePosRedNegGreen, step4);
+            ConditionalFormatCycle.GetPolarity(step4, out bool p3, out bool n3);
+            Assert.IsTrue(!p3 && n3);
+            Assert.AreEqual(step4, ConditionalFormatCycle.DetectMode(p3, n3));
+
+            int step5 = ConditionalFormatCycle.NextMode(step4);
+            Assert.AreEqual(ConditionalFormatCycle.ModeClear, step5);
+            Assert.AreEqual(ConditionalFormatCycle.ModePosGreenNegRed, ConditionalFormatCycle.NextMode(-1));
+
+            Assert.Contains("AGGREGATE(5,6,$E$2:$E$5)", ConditionalFormatCycle.BuildColorScaleMinFormula("$E$2:$E$5"));
+            Assert.Contains("AGGREGATE(4,6,$E$2:$E$5)", ConditionalFormatCycle.BuildColorScaleMaxFormula("$E$2:$E$5"));
+
+            // Readable scale fills maintain >= 7.0:1 WCAG contrast against dark text while preserving green/red hues
+            var neutral = ColorPalette.CreateNeutralDefault();
+            var neutralInk = neutral.GetColor(SwatchKind.Ink);
+            var greenFill = ColorPalette.EnsureReadableScaleFill(neutral.GetColor(SwatchKind.Positive), neutralInk, 7.0);
+            var redFill = ColorPalette.EnsureReadableScaleFill(neutral.GetColor(SwatchKind.Negative), neutralInk, 7.0);
+            Assert.IsTrue(ColorPalette.ContrastRatio(greenFill, neutralInk) >= 6.95);
+            Assert.IsTrue(ColorPalette.ContrastRatio(greenFill, System.Drawing.Color.Black) >= 6.95);
+            Assert.IsTrue(ColorPalette.ContrastRatio(redFill, neutralInk) >= 6.95);
+            Assert.IsTrue(ColorPalette.ContrastRatio(redFill, System.Drawing.Color.Black) >= 6.95);
+            Assert.IsTrue(greenFill.G > greenFill.R && greenFill.G > greenFill.B);
+            Assert.IsTrue(redFill.R > redFill.G && redFill.R > redFill.B);
+        }
     }
 }

@@ -4,15 +4,17 @@
     <tabs>
       <!-- Built-in Mail Home tab -->
       <tab idMso="TabMail">
+        <group id="grpMailHomeApproval" label="Okely Approval">
+          <button id="btnMailHomeApproval" label="Approval" size="large" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="Approval" screentip="Approval draft" supertip="Prepare a separate unsent approval draft with proposed To/Cc in the body. Works on unsent drafts and received/sent mail. Nothing is sent automatically." />
+        </group>
         <group id="grpMailHomePrompts" label="Okely Prompts">
-          <button id="btnMailHomeApproval" label="Approval" imageMso="MailForward" onAction="OnExportAction" tag="Approval" screentip="Approval draft" supertip="Prepare a separate unsent approval draft with proposed To/Cc in the body. Works on unsent drafts and received/sent mail. Nothing is sent automatically." />
           <button id="btnMailHomeRespond" label="Respond" imageMso="Reply" onAction="OnExportAction" tag="Respond" screentip="Respond prompt export" supertip="Export one Unicode .msg containing the editable response task brief, untrusted-source boundary, and embedded attachments." />
           <button id="btnMailHomeReview" label="Review draft" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="ReviewDraft" supertip="Export one Unicode .msg containing the editable draft-review brief and embedded attachments." />
           <button id="btnMailHomeChange" label="Change draft" imageMso="ReviewRejectChange" onAction="OnExportAction" tag="ChangeDraft" supertip="Export one Unicode .msg containing the editable draft-revision brief and embedded attachments." />
         </group>
         <group id="grpMailHomeSave" label="Okely Save Email">
-          <button id="btnMailHomeSaveEmail" label="Save Email" size="large" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" supertip="Save selected emails as Unicode .msg files with all attachments embedded." />
-          <button id="btnMailHomeSaveSubject" label="Subject" size="large" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmailSubject" supertip="Prompt for a readable filename subject before saving each email as Unicode .msg (original subject unchanged)." />
+          <button id="btnMailHomeSaveEmail" label="Save Email" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" supertip="Save selected emails as Unicode .msg files with all attachments embedded." />
+          <button id="btnMailHomeSaveSubject" label="Subject" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmailSubject" supertip="Prompt for a readable filename subject before saving each email as Unicode .msg (original subject unchanged)." />
           <button id="btnMailHomeSaveFolder" label="Save Folder" imageMso="FileOpen" onAction="OnExportAction" tag="SaveFolder" getSupertip="GetSaveFolderSupertip" />
         </group>
         <group id="grpMailHomeCopy" label="Okely Copy Details">
@@ -37,11 +39,11 @@
       <tab id="okelyOlExplorerTab" label="Okely Office" keytip="OO" insertAfterMso="TabMail">
         <!-- Inline Reply Formatting -->
         <group id="grpExpInlineFmt" label="Inline Reply Formatting">
-          <button id="btnExpPasteFmt" label="Paste &amp; Format" size="large" imageMso="Paste" onAction="OnDraftAction" tag="PasteFormat" getEnabled="GetInlineEditorEnabled" supertip="Paste onto a blank body line in the active inline reply and format text and tables." />
+          <button id="btnExpPasteFmt" label="Paste &amp;&amp; Format" size="large" imageMso="Paste" onAction="OnDraftAction" tag="PasteFormat" getEnabled="GetInlineEditorEnabled" supertip="Paste onto a blank body line in the active inline reply and format text and tables." />
           <button id="btnExpFormatSel" label="Format Selection" size="large" imageMso="FormatPainter" onAction="OnDraftAction" tag="FormatSelection" getEnabled="GetInlineEditorEnabled" supertip="Format selected inline-reply text or the table at the cursor." />
           <button id="btnExpSpacing0" label="Spacing 0" imageMso="LineSpacingGallery" onAction="OnEditorAction" tag="Spacing0" getEnabled="GetInlineEditorEnabled" />
           <button id="btnExpIndent0" label="Indent 0" imageMso="IndentDecreaseWord" onAction="OnEditorAction" tag="Indent0" getEnabled="GetInlineEditorEnabled" />
-          <menu id="mnuExpTableMargin" label="Table &amp; Padding" imageMso="TableCellMarginsGallery" getEnabled="GetInlineEditorEnabled">
+          <menu id="mnuExpTableMargin" label="Table &amp;&amp; Padding" imageMso="TableCellMarginsGallery" getEnabled="GetInlineEditorEnabled">
             <button id="btnExpAll0" label="All 0" onAction="OnMarginAction" tag="All0" />
             <button id="btnExpAll001" label="All 0.01" onAction="OnMarginAction" tag="All001" />
             <button id="btnExpSetMargin" label="Set" onAction="OnMarginAction" tag="Set" />
@@ -78,17 +80,21 @@
           </menu>
         </group>
 
-        <!-- Prompts and Approval -->
-        <group id="grpExpPrompts" label="Prompts &amp; Approval">
-          <button id="btnExpApproval" label="Approval" imageMso="MailForward" onAction="OnExportAction" tag="Approval" />
+        <!-- Approval (separate from LLM Prompts) -->
+        <group id="grpExpApproval" label="Approval">
+          <button id="btnExpApproval" label="Approval" size="large" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="Approval" screentip="Approval draft" supertip="Prepare a separate unsent approval draft with proposed To/Cc in the body. Nothing is sent automatically." />
+        </group>
+
+        <!-- Prompts -->
+        <group id="grpExpPrompts" label="Prompts">
           <button id="btnExpRespond" label="Respond" imageMso="Reply" onAction="OnExportAction" tag="Respond" />
           <button id="btnExpReviewDraft" label="Review draft" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="ReviewDraft" />
           <button id="btnExpChangeDraft" label="Change draft" imageMso="ReviewRejectChange" onAction="OnExportAction" tag="ChangeDraft" />
         </group>
 
-        <!-- Save Email -->
+        <!-- Save Email (compact stack of three) -->
         <group id="grpExpSave" label="Save Email">
-          <button id="btnExpSaveEmail" label="Save Email" size="large" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" />
+          <button id="btnExpSaveEmail" label="Save Email" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" />
           <button id="btnExpSaveSubject" label="Subject" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmailSubject" />
           <button id="btnExpSaveFolder" label="Save Folder" imageMso="FileOpen" onAction="OnExportAction" tag="SaveFolder" getSupertip="GetSaveFolderSupertip" />
         </group>
@@ -101,7 +107,7 @@
         </group>
 
         <!-- Current Time and About -->
-        <group id="grpExpTime" label="Current Time &amp; About">
+        <group id="grpExpTime" label="Current Time &amp;&amp; About">
           <button id="btnExpDate" label="Date" imageMso="DateAndTimeInsert" onAction="OnTimeAction" tag="Date" />
           <button id="btnExpTime" getLabel="GetTimeButtonLabel" imageMso="TimeInsert" onAction="OnTimeAction" tag="Time" />
           <button id="btnExpUtcFixed" label="UTC (fixed)" imageMso="TimeInsert" onAction="OnTimeAction" tag="UtcFixed" />

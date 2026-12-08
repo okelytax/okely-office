@@ -44,7 +44,7 @@
         </group>
 
         <!-- Paragraph and alignment -->
-        <group id="grpPptAlign" label="Paragraph &amp; Alignment">
+        <group id="grpPptAlign" label="Paragraph &amp;&amp; Alignment">
           <button id="btnPptSpacing0" label="Spacing 0" keytip="PS" imageMso="LineSpacingGallery" onAction="OnAlignAction" tag="Spacing0" screentip="Spacing 0" supertip="Set space before/after to 0 pt and single line spacing." />
           <button id="btnPptTopLeft" label="Top Left" keytip="AL" imageMso="AlignLeft" onAction="OnAlignAction" tag="TopLeft" screentip="Top Left (cycles vertical)" supertip="Left-align text and cycle vertical anchor starting at Top." />
           <button id="btnPptCentre" label="Centre" keytip="AC" imageMso="AlignCenter" onAction="OnAlignAction" tag="Centre" screentip="Centre (cycles vertical)" supertip="Centre-align text and cycle vertical anchor starting at Middle." />

@@ -78,11 +78,11 @@ namespace OkelyOffice.IntegrationTests
                     xml.Contains("ContextMenuColumn") && xml.Contains("ContextMenuColumnLayout") &&
                     xml.Contains("ContextMenuListRange") && xml.Contains("ContextMenuListRangeLayout") &&
                     xml.Contains("ContextMenuPivotTable");
-                ctx.Check("Excel", "Ribbon XML valid with 9 contextMenus, Suffix case/spacing, First Sheet, Home insertAfterMso, keytips, and no right-click hide toggle",
+                ctx.Check("Excel", "Ribbon XML valid with 9 contextMenus, Suffix case/spacing, Home insertAfterMso, keytips, and Wrap Text / First Sheet removed",
                     hasAll9Menus && xml.Contains("insertAfterMso=\"GroupNumber\"") && xml.Contains("keytip=\"OO\"") &&
                     xml.Contains("GetBrandProfileVisible") && xml.Contains("SuffixCase") && xml.Contains("SuffixSpacing") &&
-                    xml.Contains("FirstSheet") && !xml.Contains("FullRightClick"),
-                    "Missing expected context menus, suffix controls, First Sheet, or unexpected FullRightClick toggle.",
+                    !xml.Contains("FirstSheet") && !xml.Contains("btnWrapText") && !xml.Contains("homeWrapText") && !xml.Contains("FullRightClick"),
+                    "Missing expected context menus/suffix controls, or unexpected Wrap Text / First Sheet / FullRightClick controls.",
                     $"{xml.Length} chars");
 
                 VerifyLegacyStyles(ctx, app, addInObj);
@@ -304,37 +304,130 @@ namespace OkelyOffice.IntegrationTests
                 string h2 = Convert.ToString(namesWs.Cells[1, 2].Value2);
                 string h6 = Convert.ToString(namesWs.Cells[1, 6].Value2);
                 string h8 = Convert.ToString(namesWs.Cells[1, 8].Value2);
-                addInObj.InvokeCommand("Tool", "FirstSheet");
-                string activeAfterFirstSheet = Convert.ToString(wb.ActiveSheet.Name);
-                ctx.Check("Excel", "Show Names emits 8-column audit sheet & First Sheet returns to first visible worksheet",
-                    h1 == "Name" && h2 == "Value" && h6 == "Installation Status" && h8 == "Used By" && activeAfterFirstSheet == "O'Brien Summary",
-                    $"Headers=({h1},{h2},{h6},{h8}), ActiveSheet={activeAfterFirstSheet}");
+                ws.Activate();
+                ctx.Check("Excel", "Show Names emits 8-column audit sheet",
+                    h1 == "Name" && h2 == "Value" && h6 == "Installation Status" && h8 == "Used By",
+                    $"Headers=({h1},{h2},{h6},{h8})");
 
-                // 7b. Native Excel IconSetCondition (Flags) and 3-stop ColorScale + text-movement rules!
-                ws.Range["E2"].Value2 = 15;
-                ws.Range["E3"].Value2 = 0;
-                ws.Range["E4"].Value2 = -15;
+                // 7b. Native Excel IconSetCondition (Flags) and 3-stop ColorScale 5-step cycles (+Green/-Red -> +Green/-Green -> +Red/-Red -> +Red/-Green -> Off -> wrap)
+                ws.Range["E2"].Value2 = 0.12;  // +12% (verifies fractional > 0 values receive flag & green shading)
+                ws.Range["E3"].Value2 = 0.0;   // 0 (no flag & white fill)
+                ws.Range["E4"].Value2 = -0.08; // -8% (verifies fractional < 0 values receive flag & red shading)
                 ws.Range["E5"].Value2 = "Positive from Zero";
                 ws.Range["E2:E5"].Select();
-                addInObj.InvokeCommand("Conditional", "Flags");
-                bool hasNativeIconSet = false;
-                for (int fcIdx = 1; fcIdx <= Convert.ToInt32(ws.Range["E2:E5"].FormatConditions.Count); fcIdx++)
+
+                var expectedIconPairs = new[]
                 {
-                    if (Convert.ToInt32(ws.Range["E2:E5"].FormatConditions[fcIdx].Type) == 6) hasNativeIconSet = true; // xlIconSets = 6
+                    Tuple.Create(19, 21), // Step 1: +Green / -Red
+                    Tuple.Create(19, 19), // Step 2: +Green / -Green
+                    Tuple.Create(21, 21), // Step 3: +Red   / -Red
+                    Tuple.Create(21, 19)  // Step 4: +Red   / -Green
+                };
+                bool flagsCycleOk = true;
+                string flagsDiag = "";
+                for (int step = 0; step < 4; step++)
+                {
+                    addInObj.InvokeCommand("Conditional", "Flags");
+                    int foundPos = 0, foundNeg = 0, foundNoIcon = 0, op2 = 0, op3 = 0;
+                    double val2 = -999, val3 = -999;
+                    for (int fcIdx = 1; fcIdx <= Convert.ToInt32(ws.Range["E2:E5"].FormatConditions.Count); fcIdx++)
+                    {
+                        dynamic fc = ws.Range["E2:E5"].FormatConditions[fcIdx];
+                        if (Convert.ToInt32(fc.Type) == 6) // xlIconSets
+                        {
+                            foundNeg = Convert.ToInt32(fc.IconCriteria[1].Icon);
+                            foundNoIcon = Convert.ToInt32(fc.IconCriteria[2].Icon);
+                            op2 = Convert.ToInt32(fc.IconCriteria[2].Operator);
+                            val2 = Convert.ToDouble(fc.IconCriteria[2].Value);
+                            foundPos = Convert.ToInt32(fc.IconCriteria[3].Icon);
+                            op3 = Convert.ToInt32(fc.IconCriteria[3].Operator);
+                            val3 = Convert.ToDouble(fc.IconCriteria[3].Value);
+                        }
+                    }
+                    bool stepMatch = foundPos == expectedIconPairs[step].Item1 &&
+                                     foundNeg == expectedIconPairs[step].Item2 &&
+                                     foundNoIcon == -1 && op2 == 7 && Math.Abs(val2) < 1e-9 &&
+                                     op3 == 5 && Math.Abs(val3) < 1e-9;
+                    flagsCycleOk &= stepMatch;
+                    flagsDiag += $"S{step + 1}({foundPos}/{foundNeg},op={op2}/{op3},v={val2}/{val3}) ";
                 }
-                addInObj.InvokeCommand("Conditional", "ColorScale");
-                bool hasNativeColorScale = false;
-                bool hasNilRule = false;
+                // Step 5 clears IconSet; Step 6 wraps back to Step 1 (+Green / -Red)
+                addInObj.InvokeCommand("Conditional", "Flags");
+                int iconRulesAfterClear = 0;
+                for (int fcIdx = 1; fcIdx <= Convert.ToInt32(ws.Range["E2:E5"].FormatConditions.Count); fcIdx++)
+                    if (Convert.ToInt32(ws.Range["E2:E5"].FormatConditions[fcIdx].Type) == 6) iconRulesAfterClear++;
+                addInObj.InvokeCommand("Conditional", "Flags");
+                int wrapPosIcon = 0, wrapNegIcon = 0;
                 for (int fcIdx = 1; fcIdx <= Convert.ToInt32(ws.Range["E2:E5"].FormatConditions.Count); fcIdx++)
                 {
                     dynamic fc = ws.Range["E2:E5"].FormatConditions[fcIdx];
-                    int t = Convert.ToInt32(fc.Type);
-                    if (t == 3) hasNativeColorScale = true; // xlColorScale = 3
-                    if (t == 2 && Convert.ToString(fc.Formula1).Contains("OKELY_CF_SCALE_NIL")) hasNilRule = true;
+                    if (Convert.ToInt32(fc.Type) == 6)
+                    {
+                        wrapNegIcon = Convert.ToInt32(fc.IconCriteria[1].Icon);
+                        wrapPosIcon = Convert.ToInt32(fc.IconCriteria[3].Icon);
+                    }
                 }
-                ctx.Check("Excel", "Native Excel IconSet Flags (xlIconSets) & 3-stop ColorScale (xlColorScale + nil stop rule)",
-                    hasNativeIconSet && hasNativeColorScale && hasNilRule,
-                    $"IconSet={hasNativeIconSet}, ColorScale={hasNativeColorScale}, NilRule={hasNilRule}");
+                flagsCycleOk &= (iconRulesAfterClear == 0 && wrapPosIcon == 19 && wrapNegIcon == 21);
+                ctx.Check("Excel", "Flags 5-step cycle (+Green/-Red, +Green/-Green, +Red/-Red, +Red/-Green, Off) with >0 / <0 thresholds",
+                    flagsCycleOk,
+                    $"{flagsDiag}ClearCount={iconRulesAfterClear} Wrap=({wrapPosIcon}/{wrapNegIcon})");
+
+                // Verify all 5 steps + wrap-around of Colour Scale (plus preserving Flags on E2:E5 and shading all-positive ranges)
+                var expectedColorPolarities = new[]
+                {
+                    Tuple.Create(true, false),  // Step 1: +Green / -Red
+                    Tuple.Create(true, true),   // Step 2: +Green / -Green
+                    Tuple.Create(false, false), // Step 3: +Red   / -Red
+                    Tuple.Create(false, true)   // Step 4: +Red   / -Green
+                };
+                bool scaleCycleOk = true;
+                string scaleDiag = "";
+                for (int step = 0; step < 4; step++)
+                {
+                    addInObj.InvokeCommand("Conditional", "ColorScale");
+                    System.Drawing.Color cPos = OkelyOffice.Core.ColorPalette.FromOleColor(Convert.ToInt32(ws.Range["E2"].DisplayFormat.Interior.Color));
+                    System.Drawing.Color cZero = OkelyOffice.Core.ColorPalette.FromOleColor(Convert.ToInt32(ws.Range["E3"].DisplayFormat.Interior.Color));
+                    System.Drawing.Color cNeg = OkelyOffice.Core.ColorPalette.FromOleColor(Convert.ToInt32(ws.Range["E4"].DisplayFormat.Interior.Color));
+                    System.Drawing.Color cText = OkelyOffice.Core.ColorPalette.FromOleColor(Convert.ToInt32(ws.Range["E5"].DisplayFormat.Interior.Color));
+                    bool posLooksGreen = cPos.G > cPos.R && cPos.G > cPos.B;
+                    bool posLooksRed = cPos.R > cPos.G && cPos.R > cPos.B;
+                    bool negLooksGreen = cNeg.G > cNeg.R && cNeg.G > cNeg.B;
+                    bool negLooksRed = cNeg.R > cNeg.G && cNeg.R > cNeg.B;
+                    bool zeroIsWhite = cZero.R == 255 && cZero.G == 255 && cZero.B == 255;
+                    bool readableDarkText = OkelyOffice.Core.ColorPalette.ContrastRatio(cPos, System.Drawing.Color.Black) >= 4.5 &&
+                                            OkelyOffice.Core.ColorPalette.ContrastRatio(cNeg, System.Drawing.Color.Black) >= 4.5;
+                    bool stepMatch = (expectedColorPolarities[step].Item1 ? posLooksGreen : posLooksRed) &&
+                                     (expectedColorPolarities[step].Item2 ? negLooksGreen : negLooksRed) &&
+                                     zeroIsWhite && readableDarkText && cText == cPos;
+                    scaleCycleOk &= stepMatch;
+                    scaleDiag += $"S{step + 1}(+={OkelyOffice.Core.ColorPalette.ToHex(cPos)},0={OkelyOffice.Core.ColorPalette.ToHex(cZero)},-={OkelyOffice.Core.ColorPalette.ToHex(cNeg)}) ";
+                }
+                // Step 5 clears ColorScale + nil + text rules while leaving IconSet intact; Step 6 wraps back to +Green/-Red
+                addInObj.InvokeCommand("Conditional", "ColorScale");
+                int scaleRulesAfterClear = 0, iconRulesStillPresent = 0;
+                for (int fcIdx = 1; fcIdx <= Convert.ToInt32(ws.Range["E2:E5"].FormatConditions.Count); fcIdx++)
+                {
+                    int t = Convert.ToInt32(ws.Range["E2:E5"].FormatConditions[fcIdx].Type);
+                    if (t == 3 || t == 2) scaleRulesAfterClear++;
+                    if (t == 6) iconRulesStillPresent++;
+                }
+                addInObj.InvokeCommand("Conditional", "ColorScale");
+                System.Drawing.Color wrapPosFill = OkelyOffice.Core.ColorPalette.FromOleColor(Convert.ToInt32(ws.Range["E2"].DisplayFormat.Interior.Color));
+                System.Drawing.Color wrapNegFill = OkelyOffice.Core.ColorPalette.FromOleColor(Convert.ToInt32(ws.Range["E4"].DisplayFormat.Interior.Color));
+
+                // All-positive range check: smallest positive cell still receives a green tint rather than white or red
+                ws.Range["J2"].Value2 = 10.0;
+                ws.Range["J3"].Value2 = 50.0;
+                ws.Range["J2:J3"].Select();
+                addInObj.InvokeCommand("Conditional", "ColorScale");
+                System.Drawing.Color smallPosFill = OkelyOffice.Core.ColorPalette.FromOleColor(Convert.ToInt32(ws.Range["J2"].DisplayFormat.Interior.Color));
+                bool allPositiveShadedGreen = smallPosFill.G > smallPosFill.R && !(smallPosFill.R == 255 && smallPosFill.G == 255 && smallPosFill.B == 255);
+
+                scaleCycleOk &= (scaleRulesAfterClear == 0 && iconRulesStillPresent == 1 &&
+                                 wrapPosFill.G > wrapPosFill.R && wrapNegFill.R > wrapNegFill.G && allPositiveShadedGreen);
+                ctx.Check("Excel", "Colour Scale 5-step cycle (+Green/-Red, +Green/-Green, +Red/-Red, +Red/-Green, Off) with readable dark-text contrast & all-positive shading",
+                    scaleCycleOk,
+                    $"{scaleDiag}ClearScale={scaleRulesAfterClear} IconsKept={iconRulesStillPresent} SmallPos={OkelyOffice.Core.ColorPalette.ToHex(smallPosFill)}");
 
                 // 7c. Appearance resets clear direct fill/font/border overrides while preserving number format; prefix persisted
                 ws.Range["B2"].Select();
@@ -389,7 +482,15 @@ namespace OkelyOffice.IntegrationTests
                     !clipSavedUrl.Contains(" "),
                     $"Unsaved='{clipUnsaved}' ({unsavedWarn}); SavedUrl='{clipSavedUrl}'");
 
-                // 9. Alignment + Gridlines toggle preserving hidden worksheet visibility
+                // 9. Alignment preserves native WrapText + Gridlines toggle preserving hidden worksheet visibility
+                ws.Range["A5"].Value2 = "Unwrapped alignment sample";
+                ws.Range["A5"].WrapText = false;
+                ws.Range["A5"].Select();
+                addInObj.InvokeCommand("Align", "TopLeft");
+                bool wrapPreservedFalse = !Convert.ToBoolean(ws.Range["A5"].WrapText);
+                ws.Range["A5"].WrapText = true;
+                addInObj.InvokeCommand("Align", "Centre");
+                bool wrapPreservedTrue = Convert.ToBoolean(ws.Range["A5"].WrapText);
                 dynamic hiddenWs = wb.Worksheets.Add();
                 hiddenWs.Name = "HiddenSheet";
                 hiddenWs.Visible = 0; // xlSheetHidden
@@ -399,9 +500,9 @@ namespace OkelyOffice.IntegrationTests
                 addInObj.InvokeCommand("Tool", "Gridlines");
                 bool gridAfter2 = Convert.ToBoolean(app.ActiveWindow.DisplayGridlines);
                 int hiddenStillHidden = Convert.ToInt32(hiddenWs.Visible);
-                ctx.Check("Excel", "Gridlines toggle flips cleanly and preserves hidden worksheet visibility",
-                    gridAfter1 != gridAfter2 && hiddenStillHidden == 0,
-                    $"g1={gridAfter1}, g2={gridAfter2}, hiddenVis={hiddenStillHidden}");
+                ctx.Check("Excel", "Alignment preserves native cell WrapText & Gridlines toggle flips cleanly while preserving hidden worksheet visibility",
+                    wrapPreservedFalse && wrapPreservedTrue && gridAfter1 != gridAfter2 && hiddenStillHidden == 0,
+                    $"wrap=({wrapPreservedFalse},{wrapPreservedTrue}), g1={gridAfter1}, g2={gridAfter2}, hiddenVis={hiddenStillHidden}");
             }
             catch (Exception ex)
             {

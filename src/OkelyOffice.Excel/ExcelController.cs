@@ -62,7 +62,6 @@ namespace OkelyOffice.Excel
         public dynamic App => _app;
         public ProfileConfig Profile => _profile;
         public ExcelFormatScope Scope => _scope;
-        public bool WrapText => _settings.ExcelWrapText;
         public bool ZuluUtc => _settings.ExcelZuluUtc;
         public bool ColorTextMode => _colorText;
         public bool ColorFillMode => _colorFill;
@@ -282,13 +281,6 @@ namespace OkelyOffice.Excel
 
         // ---- Persistent Toggles ----
 
-        public void SetWrapText(bool pressed)
-        {
-            _settings.ExcelWrapText = pressed;
-            _settingsStore.Save(_settings);
-            InvalidateRibbon();
-        }
-
         public void SetZuluUtc(bool pressed)
         {
             _settings.ExcelZuluUtc = pressed;
@@ -368,7 +360,6 @@ namespace OkelyOffice.Excel
             try
             {
                 string key = GetSelectionKey();
-                bool wrap = WrapText;
 
                 if (tag == "CentreAcross")
                 {
@@ -379,7 +370,6 @@ namespace OkelyOffice.Excel
                     foreach (dynamic area in rng.Areas)
                     {
                         area.HorizontalAlignment = already ? xlHAlignGeneral : xlHAlignCenterAcrossSelection;
-                        area.WrapText = wrap;
                     }
                     return;
                 }
@@ -398,7 +388,6 @@ namespace OkelyOffice.Excel
                             bool isLeft = (c == 1) || (tag == "FirstLRestRLastL" && c == colCount);
                             colRange.HorizontalAlignment = isLeft ? xlHAlignLeft : xlHAlignRight;
                             colRange.VerticalAlignment = xlVAlignTop;
-                            colRange.WrapText = wrap;
                         }
                     }
                     return;
@@ -422,7 +411,6 @@ namespace OkelyOffice.Excel
                 {
                     area.HorizontalAlignment = xlH;
                     area.VerticalAlignment = xlV;
-                    area.WrapText = wrap;
                 }
             }
             catch (Exception ex)
@@ -526,47 +514,59 @@ namespace OkelyOffice.Excel
                     {
                         area.FormatConditions.Delete();
                     }
+                    _cfFlagStep = 0;
+                    _cfScaleStep = 0;
                     return;
                 }
 
                 if (tag == "Flags")
                 {
-                    // Cycle: 0=PosGreen/NegRed, 1=Reversed, 2=BothGreen, 3=BothRed, 4=Clear
+                    // 5-step cycle: 0=+Green/-Red, 1=+Green/-Green, 2=+Red/-Red, 3=+Red/-Green, 4=Clear
                     const int xlIconSets = 6;
                     const int xl3Flags = 6;
                     const int xlIconNoCellIcon = -1;
                     const int xlIconGreenFlag = 19;
                     const int xlIconRedFlag = 21;
                     const int xlConditionValueNumber = 0;
+                    const int xlGreater = 5;
                     const int xlGreaterEqual = 7;
 
                     int currentMode = DetectNativeFlagMode(rng.Areas[1]);
-                    int nextMode = currentMode >= 0 ? (currentMode + 1) % 5 : (_cfFlagStep % 5);
-                    _cfFlagStep = (nextMode + 1) % 5;
+                    int nextMode = ConditionalFormatCycle.NextMode(currentMode, _cfFlagStep);
+                    _cfFlagStep = (nextMode + 1) % ConditionalFormatCycle.StepCount;
+                    ConditionalFormatCycle.GetPolarity(nextMode, out bool posIsGreen, out bool negIsGreen);
 
                     foreach (dynamic area in rng.Areas)
                     {
                         RemoveOkelyTaggedRules(area, "OKELY_CF_FLAG");
                         RemoveFormatConditionsByType(area, xlIconSets);
 
-                        if (nextMode == 4) continue;
+                        if (nextMode == ConditionalFormatCycle.ModeClear) continue;
 
-                        int negIcon = (nextMode == 1 || nextMode == 2) ? xlIconGreenFlag : xlIconRedFlag;
-                        int posIcon = (nextMode == 1 || nextMode == 3) ? xlIconRedFlag : xlIconGreenFlag;
+                        int posIcon = posIsGreen ? xlIconGreenFlag : xlIconRedFlag;
+                        int negIcon = negIsGreen ? xlIconGreenFlag : xlIconRedFlag;
 
-                        dynamic icons = area.FormatConditions.AddIconSetCondition();
-                        icons.IconSet = _app.ActiveWorkbook.IconSets[xl3Flags];
-                        icons.ShowIconOnly = false;
-                        icons.ReverseOrder = false;
-                        icons.IconCriteria[1].Icon = negIcon;
-                        icons.IconCriteria[2].Icon = xlIconNoCellIcon;
-                        icons.IconCriteria[2].Type = xlConditionValueNumber;
-                        icons.IconCriteria[2].Operator = xlGreaterEqual;
-                        icons.IconCriteria[2].Value = -1;
-                        icons.IconCriteria[3].Icon = posIcon;
-                        icons.IconCriteria[3].Type = xlConditionValueNumber;
-                        icons.IconCriteria[3].Operator = xlGreaterEqual;
-                        icons.IconCriteria[3].Value = 1;
+                        dynamic icons = null;
+                        try
+                        {
+                            icons = area.FormatConditions.AddIconSetCondition();
+                            icons.IconSet = _app.ActiveWorkbook.IconSets[xl3Flags];
+                            icons.ShowIconOnly = false;
+                            icons.ReverseOrder = false;
+                            icons.IconCriteria[1].Icon = negIcon;
+                            icons.IconCriteria[2].Icon = xlIconNoCellIcon;
+                            icons.IconCriteria[2].Type = xlConditionValueNumber;
+                            icons.IconCriteria[2].Operator = xlGreaterEqual;
+                            icons.IconCriteria[2].Value = 0;
+                            icons.IconCriteria[3].Icon = posIcon;
+                            icons.IconCriteria[3].Type = xlConditionValueNumber;
+                            icons.IconCriteria[3].Operator = xlGreater;
+                            icons.IconCriteria[3].Value = 0;
+                        }
+                        finally
+                        {
+                            ComHelper.SafeRelease((object)icons);
+                        }
                     }
                     PromoteScaleNilRules(rng);
                     return;
@@ -574,23 +574,28 @@ namespace OkelyOffice.Excel
 
                 if (tag == "ColorScale")
                 {
-                    // Cycle: 0=PosGreen/NegRed, 1=Reversed, 2=BothGreen, 3=BothRed, 4=Clear
+                    // 5-step cycle: 0=+Green/-Red, 1=+Green/-Green, 2=+Red/-Red, 3=+Red/-Green, 4=Clear
                     const int xlExpression = 2;
                     const int xlColorScale = 3;
                     const int xlConditionValueNumber = 0;
-                    const int xlConditionValueLowestValue = 1;
-                    const int xlConditionValueHighestValue = 2;
+                    const int xlConditionValueFormula = 4;
                     const int xlSolid = 1;
 
-                    int posRgb = ColorPalette.ToOleColor(_profile.Palette.GetColor(SwatchKind.Positive));
-                    int negRgb = ColorPalette.ToOleColor(_profile.Palette.GetColor(SwatchKind.Negative));
+                    System.Drawing.Color inkCol = _profile.Palette.GetColor(SwatchKind.Ink);
+                    System.Drawing.Color rawPosCol = _profile.Palette.GetColor(SwatchKind.Positive);
+                    System.Drawing.Color rawNegCol = _profile.Palette.GetColor(SwatchKind.Negative);
+                    int rawPosRgb = ColorPalette.ToOleColor(rawPosCol);
+                    int rawNegRgb = ColorPalette.ToOleColor(rawNegCol);
+                    int greenRgb = ColorPalette.ToOleColor(ColorPalette.EnsureReadableScaleFill(rawPosCol, inkCol, 7.0));
+                    int redRgb = ColorPalette.ToOleColor(ColorPalette.EnsureReadableScaleFill(rawNegCol, inkCol, 7.0));
                     int paperRgb = ColorPalette.TryParseHex(_profile.PaperHex, out System.Drawing.Color paperCol)
                         ? ColorPalette.ToOleColor(paperCol)
                         : ColorPalette.ToOleColor(System.Drawing.Color.White);
 
-                    int currentMode = DetectNativeColorScaleMode(rng.Areas[1], posRgb, negRgb);
-                    int nextMode = currentMode >= 0 ? (currentMode + 1) % 5 : (_cfScaleStep % 5);
-                    _cfScaleStep = (nextMode + 1) % 5;
+                    int currentMode = DetectNativeColorScaleMode(rng.Areas[1], greenRgb, redRgb, rawPosRgb, rawNegRgb);
+                    int nextMode = ConditionalFormatCycle.NextMode(currentMode, _cfScaleStep);
+                    _cfScaleStep = (nextMode + 1) % ConditionalFormatCycle.StepCount;
+                    ConditionalFormatCycle.GetPolarity(nextMode, out bool posIsGreen, out bool negIsGreen);
 
                     foreach (dynamic area in rng.Areas)
                     {
@@ -598,30 +603,43 @@ namespace OkelyOffice.Excel
                         RemoveOkelyTaggedRules(area, "OKELY_CF_TEXT_");
                         RemoveFormatConditionsByType(area, xlColorScale);
 
-                        if (nextMode == 4) continue;
+                        if (nextMode == ConditionalFormatCycle.ModeClear) continue;
 
-                        int negColor = (nextMode == 1 || nextMode == 2) ? posRgb : negRgb;
-                        int posColor = (nextMode == 1 || nextMode == 3) ? negRgb : posRgb;
+                        int posColor = posIsGreen ? greenRgb : redRgb;
+                        int negColor = negIsGreen ? greenRgb : redRgb;
                         string firstAddr = Convert.ToString(area.Cells[1, 1].Address[false, false]);
+                        string absAddr = Convert.ToString(area.Address[true, true]);
 
-                        // 1. Blank/Zero white StopIfTrue rule at first priority so blanks and zeros stay white
-                        string nilFormula = $"=OR({firstAddr}=\"\",{firstAddr}=0,N(\"OKELY_CF_SCALE_NIL\")=1)";
-                        dynamic nilRule = area.FormatConditions.Add(xlExpression, Type.Missing, nilFormula);
-                        nilRule.Interior.Pattern = xlSolid;
-                        nilRule.Interior.Color = paperRgb;
-                        nilRule.StopIfTrue = true;
+                        dynamic nilRule = null;
+                        dynamic scaleRule = null;
+                        try
+                        {
+                            // 1. Blank/Zero white StopIfTrue rule at first priority so blanks and zeros stay white
+                            string nilFormula = $"=OR({firstAddr}=\"\",{firstAddr}=0,N(\"OKELY_CF_SCALE_NIL\")=1)";
+                            nilRule = area.FormatConditions.Add(xlExpression, Type.Missing, nilFormula);
+                            nilRule.Interior.Pattern = xlSolid;
+                            nilRule.Interior.Color = paperRgb;
+                            nilRule.StopIfTrue = true;
 
-                        // 2. Native 3-colour scale (Lowest -> 0=Paper -> Highest)
-                        dynamic scaleRule = area.FormatConditions.AddColorScale(3);
-                        scaleRule.ColorScaleCriteria[1].Type = xlConditionValueLowestValue;
-                        scaleRule.ColorScaleCriteria[1].FormatColor.Color = negColor;
-                        scaleRule.ColorScaleCriteria[2].Type = xlConditionValueNumber;
-                        scaleRule.ColorScaleCriteria[2].Value = 0;
-                        scaleRule.ColorScaleCriteria[2].FormatColor.Color = paperRgb;
-                        scaleRule.ColorScaleCriteria[3].Type = xlConditionValueHighestValue;
-                        scaleRule.ColorScaleCriteria[3].FormatColor.Color = posColor;
+                            // 2. Sign-anchored 3-colour scale (< 0 -> 0=Paper -> > 0) so single-sign ranges never invert
+                            scaleRule = area.FormatConditions.AddColorScale(3);
+                            scaleRule.ColorScaleCriteria[1].Type = xlConditionValueFormula;
+                            scaleRule.ColorScaleCriteria[1].Value = ConditionalFormatCycle.BuildColorScaleMinFormula(absAddr);
+                            scaleRule.ColorScaleCriteria[1].FormatColor.Color = negColor;
+                            scaleRule.ColorScaleCriteria[2].Type = xlConditionValueNumber;
+                            scaleRule.ColorScaleCriteria[2].Value = 0;
+                            scaleRule.ColorScaleCriteria[2].FormatColor.Color = paperRgb;
+                            scaleRule.ColorScaleCriteria[3].Type = xlConditionValueFormula;
+                            scaleRule.ColorScaleCriteria[3].Value = ConditionalFormatCycle.BuildColorScaleMaxFormula(absAddr);
+                            scaleRule.ColorScaleCriteria[3].FormatColor.Color = posColor;
 
-                        nilRule.SetFirstPriority();
+                            nilRule.SetFirstPriority();
+                        }
+                        finally
+                        {
+                            ComHelper.SafeRelease((object)scaleRule);
+                            ComHelper.SafeRelease((object)nilRule);
+                        }
 
                         // 3. Companion expression rules for zero-base text labels produced by Okely_Percent_Change
                         AddTextMovementRule(area, firstAddr,
@@ -644,13 +662,23 @@ namespace OkelyOffice.Excel
             const int xlExpression = 2;
             const int xlSolid = 1;
             string formula = $"=AND(ISTEXT({firstAddr}),OR(LOWER(TRIM({firstAddr}))={phraseA},LOWER(TRIM({firstAddr}))={phraseB}),N(\"{marker}\")=0)";
-            dynamic rule = area.FormatConditions.Add(xlExpression, Type.Missing, formula);
-            rule.Interior.Pattern = xlSolid;
-            rule.Interior.Color = fillOleColor;
-            System.Drawing.Color fillCol = ColorPalette.FromOleColor(fillOleColor);
-            rule.Font.Color = ColorPalette.ToOleColor(_profile.Palette.ChooseContrastingTextColor(fillCol));
-            rule.StopIfTrue = true;
-            rule.SetFirstPriority();
+            dynamic rule = null;
+            try
+            {
+                rule = area.FormatConditions.Add(xlExpression, Type.Missing, formula);
+                rule.Interior.Pattern = xlSolid;
+                rule.Interior.Color = fillOleColor;
+                System.Drawing.Color fillCol = ColorPalette.FromOleColor(fillOleColor);
+                System.Drawing.Color textCol = ColorPalette.EnsureReadableOnBackground(
+                    _profile.Palette.ChooseContrastingTextColor(fillCol), fillCol, 4.5);
+                rule.Font.Color = ColorPalette.ToOleColor(textCol);
+                rule.StopIfTrue = true;
+                rule.SetFirstPriority();
+            }
+            finally
+            {
+                ComHelper.SafeRelease((object)rule);
+            }
         }
 
         private static int DetectNativeFlagMode(dynamic area)
@@ -663,21 +691,29 @@ namespace OkelyOffice.Excel
                 int count = Convert.ToInt32(area.FormatConditions.Count);
                 for (int i = 1; i <= count; i++)
                 {
-                    dynamic fc = area.FormatConditions[i];
-                    if (Convert.ToInt32(fc.Type) != xlIconSets) continue;
-                    int negIcon = Convert.ToInt32(fc.IconCriteria[1].Icon);
-                    int posIcon = Convert.ToInt32(fc.IconCriteria[3].Icon);
-                    if (negIcon == xlIconRedFlag && posIcon == xlIconGreenFlag) return 0;
-                    if (negIcon == xlIconGreenFlag && posIcon == xlIconRedFlag) return 1;
-                    if (negIcon == xlIconGreenFlag && posIcon == xlIconGreenFlag) return 2;
-                    if (negIcon == xlIconRedFlag && posIcon == xlIconRedFlag) return 3;
+                    dynamic fc = null;
+                    try
+                    {
+                        fc = area.FormatConditions[i];
+                        if (Convert.ToInt32(fc.Type) != xlIconSets) continue;
+                        int negIcon = Convert.ToInt32(fc.IconCriteria[1].Icon);
+                        int posIcon = Convert.ToInt32(fc.IconCriteria[3].Icon);
+                        bool validPos = posIcon == xlIconGreenFlag || posIcon == xlIconRedFlag;
+                        bool validNeg = negIcon == xlIconGreenFlag || negIcon == xlIconRedFlag;
+                        if (!validPos || !validNeg) continue;
+                        return ConditionalFormatCycle.DetectMode(posIcon == xlIconGreenFlag, negIcon == xlIconGreenFlag);
+                    }
+                    finally
+                    {
+                        ComHelper.SafeRelease((object)fc);
+                    }
                 }
             }
             catch { }
             return -1;
         }
 
-        private static int DetectNativeColorScaleMode(dynamic area, int posRgb, int negRgb)
+        private static int DetectNativeColorScaleMode(dynamic area, int greenRgb, int redRgb, int legacyGreenRgb, int legacyRedRgb)
         {
             const int xlColorScale = 3;
             try
@@ -685,14 +721,25 @@ namespace OkelyOffice.Excel
                 int count = Convert.ToInt32(area.FormatConditions.Count);
                 for (int i = 1; i <= count; i++)
                 {
-                    dynamic fc = area.FormatConditions[i];
-                    if (Convert.ToInt32(fc.Type) != xlColorScale) continue;
-                    int negColor = Convert.ToInt32(fc.ColorScaleCriteria[1].FormatColor.Color);
-                    int posColor = Convert.ToInt32(fc.ColorScaleCriteria[3].FormatColor.Color);
-                    if (negColor == negRgb && posColor == posRgb) return 0;
-                    if (negColor == posRgb && posColor == negRgb) return 1;
-                    if (negColor == posRgb && posColor == posRgb) return 2;
-                    if (negColor == negRgb && posColor == negRgb) return 3;
+                    dynamic fc = null;
+                    try
+                    {
+                        fc = area.FormatConditions[i];
+                        if (Convert.ToInt32(fc.Type) != xlColorScale) continue;
+                        if (greenRgb == redRgb) return -2;
+                        int negColor = Convert.ToInt32(fc.ColorScaleCriteria[1].FormatColor.Color);
+                        int posColor = Convert.ToInt32(fc.ColorScaleCriteria[3].FormatColor.Color);
+                        bool posIsGreen = posColor == greenRgb || posColor == legacyGreenRgb;
+                        bool posIsRed = posColor == redRgb || posColor == legacyRedRgb;
+                        bool negIsGreen = negColor == greenRgb || negColor == legacyGreenRgb;
+                        bool negIsRed = negColor == redRgb || negColor == legacyRedRgb;
+                        if ((!posIsGreen && !posIsRed) || (!negIsGreen && !negIsRed)) continue;
+                        return ConditionalFormatCycle.DetectMode(posIsGreen, negIsGreen);
+                    }
+                    finally
+                    {
+                        ComHelper.SafeRelease((object)fc);
+                    }
                 }
             }
             catch { }
@@ -869,9 +916,6 @@ namespace OkelyOffice.Excel
                     break;
                 case "PrepareAndSave":
                     RunPrepareAndSave();
-                    break;
-                case "FirstSheet":
-                    RunFirstSheet();
                     break;
                 case "Gridlines":
                     ToggleGridlines();
@@ -1105,39 +1149,6 @@ namespace OkelyOffice.Excel
             catch (Exception ex)
             {
                 UiPrompts.ShowError("Okely Office - Prepare and Save", "Could not prepare and save workbook: " + ex.Message);
-            }
-        }
-
-        private void RunFirstSheet()
-        {
-            try
-            {
-                dynamic wb = _app.ActiveWorkbook;
-                dynamic win = _app.ActiveWindow;
-                if (wb == null || win == null)
-                {
-                    UiPrompts.ShowWarning("Okely Office - First Sheet", "No active workbook.");
-                    return;
-                }
-
-                foreach (dynamic ws in wb.Worksheets)
-                {
-                    int vis = 0;
-                    try { vis = Convert.ToInt32(ws.Visible); } catch { }
-                    if (vis == -1) // xlSheetVisible
-                    {
-                        ws.Activate();
-                        ws.Range["A1"].Select();
-                        try { win.ScrollRow = 1; win.ScrollColumn = 1; } catch { }
-                        return;
-                    }
-                }
-
-                UiPrompts.ShowWarning("Okely Office - First Sheet", "No visible worksheet was found in the active workbook.");
-            }
-            catch (Exception ex)
-            {
-                UiPrompts.ShowError("Okely Office - First Sheet", "Could not activate the first visible sheet: " + ex.Message);
             }
         }
 
@@ -1390,7 +1401,6 @@ namespace OkelyOffice.Excel
                     case "SetReplaceMatching": SetReplaceMatchingFormats(bool.Parse(arg)); return "OK";
                     case "SetReplaceAllSheets": SetReplaceAllSheets(bool.Parse(arg)); return "OK";
                     case "Align": ExecuteAlignmentAction(arg); return "OK";
-                    case "SetWrapText": SetWrapText(bool.Parse(arg)); return "OK";
                     case "SetColorModes":
                         var parts = arg.Split(',');
                         _colorText = bool.Parse(parts[0]);

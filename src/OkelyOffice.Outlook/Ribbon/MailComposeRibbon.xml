@@ -5,17 +5,19 @@
       <!-- Mirrored core compose groups on built-in Message tab -->
       <tab idMso="TabNewMailMessage">
         <group id="grpComposeHomeDraftFmt" label="Okely Draft Formatting">
-          <button id="btnComposeHomePasteFmt" label="Paste &amp; Format" size="large" imageMso="Paste" onAction="OnDraftAction" tag="PasteFormat" getEnabled="GetDraftFormatEnabled" supertip="Paste onto a blank line and format text and tables." />
+          <button id="btnComposeHomePasteFmt" label="Paste &amp;&amp; Format" size="large" imageMso="Paste" onAction="OnDraftAction" tag="PasteFormat" getEnabled="GetDraftFormatEnabled" supertip="Paste onto a blank line and format text and tables." />
           <button id="btnComposeHomeFormatSel" label="Format Selection" imageMso="FormatPainter" onAction="OnDraftAction" tag="FormatSelection" getEnabled="GetDraftFormatEnabled" supertip="Format selected draft text or the table at the cursor." />
         </group>
+        <group id="grpComposeHomeApproval" label="Okely Approval">
+          <button id="btnComposeHomeApproval" label="Approval" size="large" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="Approval" screentip="Approval draft" supertip="Prepare a separate unsent approval draft with proposed To/Cc in the body. Nothing is sent automatically." />
+        </group>
         <group id="grpComposeHomePrompts" label="Okely Prompts">
-          <button id="btnComposeHomeApproval" label="Approval" imageMso="MailForward" onAction="OnExportAction" tag="Approval" />
           <button id="btnComposeHomeRespond" label="Respond" imageMso="Reply" onAction="OnExportAction" tag="Respond" />
           <button id="btnComposeHomeReview" label="Review draft" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="ReviewDraft" />
           <button id="btnComposeHomeChange" label="Change draft" imageMso="ReviewRejectChange" onAction="OnExportAction" tag="ChangeDraft" />
         </group>
-        <group id="grpComposeHomeSave" label="Okely Save">
-          <button id="btnComposeHomeSaveEmail" label="Save Email" size="large" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" />
+        <group id="grpComposeHomeSave" label="Okely Save Email">
+          <button id="btnComposeHomeSaveEmail" label="Save Email" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" />
           <button id="btnComposeHomeSaveSubj" label="Subject" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmailSubject" />
           <button id="btnComposeHomeSaveFolder" label="Save Folder" imageMso="FileOpen" onAction="OnExportAction" tag="SaveFolder" getSupertip="GetSaveFolderSupertip" />
         </group>
@@ -25,7 +27,7 @@
       <tab id="okelyOlComposeTab" label="Okely Office" keytip="OO">
         <!-- Draft Formatting -->
         <group id="grpOlDraftFmt" label="Draft Formatting">
-          <button id="btnOlPasteFormat" label="Paste &amp; Format" keytip="PF" size="large" imageMso="Paste" onAction="OnDraftAction" tag="PasteFormat" getEnabled="GetDraftFormatEnabled" screentip="Paste &amp; Format" supertip="Paste onto a blank body line and format inserted text and tables with single spacing, blank separators, and clean table rules." />
+          <button id="btnOlPasteFormat" label="Paste &amp;&amp; Format" keytip="PF" size="large" imageMso="Paste" onAction="OnDraftAction" tag="PasteFormat" getEnabled="GetDraftFormatEnabled" screentip="Paste &amp; Format" supertip="Paste onto a blank body line and format inserted text and tables with single spacing, blank separators, and clean table rules." />
           <button id="btnOlFormatSel" label="Format Selection" keytip="FS" size="large" imageMso="FormatPainter" onAction="OnDraftAction" tag="FormatSelection" getEnabled="GetDraftFormatEnabled" screentip="Format Selection" supertip="Format selected draft body text or the table containing the cursor while leaving surrounding text untouched." />
         </group>
 
@@ -74,7 +76,7 @@
         </group>
 
         <!-- Margins & Table Layout -->
-        <group id="grpOlMargins" label="Margins &amp; Table">
+        <group id="grpOlMargins" label="Margins &amp;&amp; Table">
           <button id="btnOlAll0" label="All 0" imageMso="TableCellMarginsGallery" onAction="OnMarginAction" tag="All0" />
           <button id="btnOlAll001" label="All 0.01" imageMso="TableCellMarginsGallery" onAction="OnMarginAction" tag="All001" />
           <button id="btnOlSetMargin" label="Set" imageMso="TableCellCustomMarginsDialog" onAction="OnMarginAction" tag="Set" />
@@ -86,7 +88,7 @@
         </group>
 
         <!-- Bullets & Fixed Positioning -->
-        <group id="grpOlBullets" label="Bullets &amp; Position">
+        <group id="grpOlBullets" label="Bullets &amp;&amp; Position">
           <button id="btnOlBulletReset" label="Reset 0/0.1" imageMso="BulletsGalleryWord" onAction="OnBulletAction" tag="Reset" />
           <button id="btnOlMbInc" label="M&gt;B +0.1" imageMso="IndentIncreaseWord" onAction="OnBulletAction" tag="MbInc" />
           <button id="btnOlMbDec" label="M&gt;B -0.1" imageMso="IndentDecreaseWord" onAction="OnBulletAction" tag="MbDec" />
@@ -124,19 +126,25 @@
           <button id="btnOlInspect" label="Inspect" imageMso="Info" onAction="OnEditorAction" tag="Inspect" />
         </group>
 
-        <!-- Prompts, Approval, Save -->
-        <group id="grpOlComposeActions" label="Draft &amp; Export">
-          <button id="btnOlApproval" label="Approval" imageMso="MailForward" onAction="OnExportAction" tag="Approval" />
+        <!-- Approval, Prompts, and Save Email -->
+        <group id="grpOlComposeApproval" label="Approval">
+          <button id="btnOlApproval" label="Approval" size="large" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="Approval" screentip="Approval draft" supertip="Prepare a separate unsent approval draft with proposed To/Cc in the body. Nothing is sent automatically." />
+        </group>
+
+        <group id="grpOlComposePrompts" label="Prompts">
           <button id="btnOlRespond" label="Respond" imageMso="Reply" onAction="OnExportAction" tag="Respond" />
           <button id="btnOlReviewDraft" label="Review draft" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="ReviewDraft" />
           <button id="btnOlChangeDraft" label="Change draft" imageMso="ReviewRejectChange" onAction="OnExportAction" tag="ChangeDraft" />
+        </group>
+
+        <group id="grpOlComposeSave" label="Save Email">
           <button id="btnOlComposeSave" label="Save Email" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" />
           <button id="btnOlComposeSaveSubj" label="Subject" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmailSubject" />
           <button id="btnOlComposeSaveFolder" label="Save Folder" imageMso="FileOpen" onAction="OnExportAction" tag="SaveFolder" getSupertip="GetSaveFolderSupertip" />
         </group>
 
         <!-- Time & About -->
-        <group id="grpOlComposeTime" label="Time &amp; About">
+        <group id="grpOlComposeTime" label="Time &amp;&amp; About">
           <button id="btnOlComposeDate" label="Date" imageMso="DateAndTimeInsert" onAction="OnTimeAction" tag="Date" />
           <button id="btnOlComposeTime" getLabel="GetTimeButtonLabel" imageMso="TimeInsert" onAction="OnTimeAction" tag="Time" />
           <button id="btnOlComposeUtcFixed" label="UTC (fixed)" imageMso="TimeInsert" onAction="OnTimeAction" tag="UtcFixed" />

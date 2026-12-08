@@ -39,6 +39,7 @@
     <Compile Include="Excel\TaxReviewCatalog.cs" />
     <Compile Include="Excel\FormulaTransformer.cs" />
     <Compile Include="Excel\ReferenceFormatter.cs" />
+    <Compile Include="Excel\ConditionalFormatCycle.cs" />
     <Compile Include="Outlook\DraftParagraphAnalyzer.cs" />
     <Compile Include="Outlook\NumericColumnAnalyzer.cs" />
     <Compile Include="Outlook\ExportNamingService.cs" />

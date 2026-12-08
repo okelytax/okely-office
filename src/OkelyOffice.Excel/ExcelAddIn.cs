@@ -148,8 +148,6 @@ namespace OkelyOffice.Excel
         public string GetProfileGroupLabel(IRibbonControl control) => Controller.GetProfileGroupLabel();
         public string GetSwatchLabel(IRibbonControl control) => Controller.GetSwatchLabel(control.Tag);
 
-        public bool GetWrapTextPressed(IRibbonControl control) => Controller.WrapText;
-        public void OnWrapTextToggle(IRibbonControl control, bool pressed) => Controller.SetWrapText(pressed);
         public void OnAlignAction(IRibbonControl control) => Controller.ExecuteAlignmentAction(control.Tag);
 
         public bool GetColorTextPressed(IRibbonControl control) => Controller.ColorTextMode;
