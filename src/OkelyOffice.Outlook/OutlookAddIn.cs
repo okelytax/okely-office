@@ -147,6 +147,7 @@ namespace OkelyOffice.Outlook
 
         public void OnExportAction(IRibbonControl control) => Controller.ExecuteExportOrApprovalAction(control.Tag, control.Context);
         public string GetSaveFolderSupertip(IRibbonControl control) => Controller.GetSaveFolderSupertip();
+        public string GetManagePromptsSupertip(IRibbonControl control) => Controller.GetManagePromptsSupertip();
 
         public void OnCopyDetailAction(IRibbonControl control) => Controller.ExecuteCopyDetailAction(control.Tag, control.Context);
 

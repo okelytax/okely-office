@@ -11,7 +11,7 @@ It runs **100% locally on your Windows PC**, needs **no administrator rights**, 
 - **Excel** — One-click accounting/finance number formats (scaled `k`/`m`/`b`, currency, parentheses, DR/CR, movement arrows, basis points), 26 number-only finance styles (`__*`) followed by 27 financial-model cell styles (`_*`), reversible **Apply/Restore Brand on Built-in Styles**, native conditional formats, a 29-entry `LAMBDA` formula library, and an editable 63-row Australian Tax Review helper table.
 - **Word** — Clean bullet spacing (`0/0.1 cm` reset, fine margin/gap nudges, profile preset), table and text-box cell margins, table cleanup (preserving lists), field-safe currency amount conversion (e.g. `$1,250,000` → `$1.3m`), alignment controls, and cross-document table style copy/paste.
 - **PowerPoint** — Shape and table cell margins, bullet ruler positioning, alignment cycling, table cleanup, and shape/table formatting copy/paste across selected shapes or tables (plus confirmed slide-thumbnail bulk formatting for margins, bullets, alignment, colours, and table cleanup).
-- **Classic Outlook** — Draft formatting (`Paste & Format` and `Format Selection` with executive table styling and single-step Undo), safe **Approval** draft preparation (always creates a separate unsent draft with a `donotsend` Bcc guard), detached `.msg` **Prompt Exports** with untrusted-source boundaries and attachment verification, **Save Email** with ISO timestamps, and UTC/local **Copy Details**.
+- **Classic Outlook** — Draft formatting (`Paste & Format` and `Format Selection` with executive table styling and single-step Undo), safe **Approval** draft preparation in Reading and Explorer windows (always creates a separate unsent draft with a `donotsend` Bcc guard), detached `.msg` **Prompt Exports** (`Respond`, `Review draft`, `Change draft`) with in-Outlook `.txt`/`.md` custom prompt loading and untrusted-source boundaries, **Save Email** with ISO timestamps, and UTC/local **Copy Details**.
 
 ---
 
@@ -62,6 +62,18 @@ Want Okely Office to match your organisation's brand palette, fonts, bullet spac
 You can also inspect [docs/profile.example.json](docs/profile.example.json) to edit a profile by hand (legacy roaming `OfficeProfile.ini` with `Schema=1` is also supported). Your profile stays strictly local on your computer (`%LOCALAPPDATA%\OkelyOffice\profile.json`) and is never uploaded to GitHub.
 
 **Reinstalling an existing setup?** External profiles and customised prompts are preserved. A valid existing profile can automatically restore your organisation's colour labels and swatches after reinstalling the generic suite. A computer without a valid external profile uses the neutral defaults. See [profile discovery and clean reinstalls](docs/WINDOWS-CUTOVER.md#external-profiles-and-clean-reinstalls).
+
+---
+
+## Customise Classic Outlook AI Prompts (`.txt` or `.md`)
+
+Classic Outlook's **Respond**, **Review draft**, and **Change draft** buttons export a standalone `.msg` brief with an untrusted-source security boundary for your AI assistant. By default, Okely Office uses built-in neutral prompts — and you can load your own `.txt` or `.md` prompt files directly inside Outlook:
+
+1. In Classic Outlook, open the **Okely Office** tab (in the main window, Reading window, or Mail Drafting window) — or the **Message** tab while drafting an email — and click **Load Prompts**.
+2. Click **Load .txt / .md...** next to **Respond**, **Review draft**, or **Change draft** and choose your prompt file.
+3. Click **Reset** at any time to fall back to the built-in default prompt.
+
+Loaded files are copied locally into `%LOCALAPPDATA%\OkelyOffice\Prompts\` (surviving updates and never uploaded anywhere). See the full **[Custom Outlook AI Prompts Guide](docs/OUTLOOK-CUSTOM-PROMPTS.md)** for formatting tips and a ready-to-paste Work AI prompt to generate all three files from your writing guide.
 
 ---
 
@@ -124,6 +136,8 @@ Prerequisites: Windows, `.NET Framework 4.8`, and Visual Studio Build Tools / MS
 
 ### Technical Documentation
 
+- [Create Your Brand Profile Using Your Work AI](docs/CREATE-BRAND-PROFILE-PROMPT.md)
+- [Customise Classic Outlook AI Prompts (.txt / .md)](docs/OUTLOOK-CUSTOM-PROMPTS.md)
 - [Architecture & COM Design](docs/ARCHITECTURE.md)
 - [Control-by-Control Feature Coverage](docs/CONTROL-COVERAGE.md)
 - [Testing Modes, Safe Regressions & Live Acceptance](docs/TESTING.md)

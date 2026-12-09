@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Net;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace OkelyOffice.Core.Outlook
@@ -10,6 +11,14 @@ namespace OkelyOffice.Core.Outlook
         Respond,
         ReviewDraft,
         ChangeDraft
+    }
+
+    public sealed class PromptSlotStatus
+    {
+        public PromptExportKind Kind { get; set; }
+        public bool IsCustom { get; set; }
+        public string DisplayName { get; set; }
+        public string FilePath { get; set; }
     }
 
     /// <summary>
@@ -31,15 +40,30 @@ namespace OkelyOffice.Core.Outlook
             @"^\s*(?:(?:\[\s*FOR\s+REVIEW\s*\]|\[\s*\]|(?:RE|FW|FWD)\s*:)\s*)+",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
-        public static string GetTemplateFileName(PromptExportKind kind)
+        public const int MaxPromptFileBytes = 256 * 1024;
+
+        public static string GetTemplateStem(PromptExportKind kind)
         {
             switch (kind)
             {
-                case PromptExportKind.Respond: return "Prompt_Email.txt";
-                case PromptExportKind.ReviewDraft: return "Prompt_Review_Draft.txt";
-                case PromptExportKind.ChangeDraft: return "Prompt_Change_Draft.txt";
+                case PromptExportKind.Respond: return "Prompt_Email";
+                case PromptExportKind.ReviewDraft: return "Prompt_Review_Draft";
+                case PromptExportKind.ChangeDraft: return "Prompt_Change_Draft";
                 default: throw new ArgumentOutOfRangeException(nameof(kind));
             }
+        }
+
+        public static string GetTemplateFileName(PromptExportKind kind)
+        {
+            return GetTemplateStem(kind) + ".txt";
+        }
+
+        public static bool IsSupportedPromptFileExtension(string filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath)) return false;
+            string ext = Path.GetExtension(filePath);
+            return string.Equals(ext, ".txt", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(ext, ".md", StringComparison.OrdinalIgnoreCase);
         }
 
         public static string GetPrefixTag(PromptExportKind kind)
@@ -53,13 +77,60 @@ namespace OkelyOffice.Core.Outlook
             }
         }
 
+        public static string GetDisplayTitle(PromptExportKind kind)
+        {
+            switch (kind)
+            {
+                case PromptExportKind.Respond: return "Respond";
+                case PromptExportKind.ReviewDraft: return "Review draft";
+                case PromptExportKind.ChangeDraft: return "Change draft";
+                default: throw new ArgumentOutOfRangeException(nameof(kind));
+            }
+        }
+
         /// <summary>
-        /// Loads an external editable Prompt_*.txt file from searchDirectories (e.g., add-in directory or %LOCALAPPDATA%\OkelyOffice\Prompts),
+        /// Resolves the active non-empty .md or .txt prompt file for <paramref name="kind"/> inside <paramref name="directory"/>.
+        /// If both .md and .txt exist, selects the more recently modified non-empty file (tie-breaker: .md before .txt).
+        /// </summary>
+        public static bool TryFindPromptFileInDirectory(PromptExportKind kind, string directory, out string filePath)
+        {
+            filePath = null;
+            if (string.IsNullOrWhiteSpace(directory)) return false;
+
+            string stem = GetTemplateStem(kind);
+            string mdPath = Path.Combine(directory, stem + ".md");
+            string txtPath = Path.Combine(directory, stem + ".txt");
+
+            bool mdValid = IsReadableNonEmptyTextFile(mdPath);
+            bool txtValid = IsReadableNonEmptyTextFile(txtPath);
+
+            if (mdValid && txtValid)
+            {
+                try
+                {
+                    DateTime mdTime = File.GetLastWriteTimeUtc(mdPath);
+                    DateTime txtTime = File.GetLastWriteTimeUtc(txtPath);
+                    filePath = txtTime > mdTime ? txtPath : mdPath;
+                    return true;
+                }
+                catch
+                {
+                    filePath = mdPath;
+                    return true;
+                }
+            }
+            if (mdValid) { filePath = mdPath; return true; }
+            if (txtValid) { filePath = txtPath; return true; }
+            return false;
+        }
+
+        /// <summary>
+        /// Loads an external editable Prompt_*.md or Prompt_*.txt file from searchDirectories
+        /// (e.g., %LOCALAPPDATA%\OkelyOffice\Prompts or the add-in directory),
         /// falling back cleanly to the built-in neutral template when absent or empty.
         /// </summary>
         public static string LoadPromptText(PromptExportKind kind, params string[] searchDirectories)
         {
-            string fileName = GetTemplateFileName(kind);
             if (searchDirectories != null)
             {
                 foreach (string dir in searchDirectories)
@@ -67,10 +138,9 @@ namespace OkelyOffice.Core.Outlook
                     if (string.IsNullOrWhiteSpace(dir)) continue;
                     try
                     {
-                        string path = Path.Combine(dir, fileName);
-                        if (File.Exists(path))
+                        if (TryFindPromptFileInDirectory(kind, dir, out string path))
                         {
-                            string raw = File.ReadAllText(path);
+                            string raw = File.ReadAllText(path, Encoding.UTF8);
                             if (!string.IsNullOrWhiteSpace(raw))
                             {
                                 return raw.Trim();
@@ -84,6 +154,204 @@ namespace OkelyOffice.Core.Outlook
                 }
             }
             return GetDefaultPromptText(kind);
+        }
+
+        /// <summary>
+        /// Validates and copies a user-selected .txt or .md prompt file into <paramref name="userPromptsDir"/>
+        /// using the canonical prompt slot filename (removing any alternate .txt/.md file for the same slot).
+        /// Existing custom prompt files are left untouched if validation fails.
+        /// </summary>
+        public static bool ImportPromptFile(
+            PromptExportKind kind,
+            string sourceFilePath,
+            string userPromptsDir,
+            out string savedPath,
+            out string error)
+        {
+            savedPath = null;
+            error = null;
+
+            if (string.IsNullOrWhiteSpace(sourceFilePath) || !File.Exists(sourceFilePath))
+            {
+                error = "The selected prompt file could not be found.";
+                return false;
+            }
+            if (!IsSupportedPromptFileExtension(sourceFilePath))
+            {
+                error = "Select a plain text (.txt) or Markdown (.md) prompt file.";
+                return false;
+            }
+            if (string.IsNullOrWhiteSpace(userPromptsDir))
+            {
+                error = "User prompts folder is unavailable.";
+                return false;
+            }
+
+            string rawText;
+            try
+            {
+                var info = new FileInfo(sourceFilePath);
+                if (info.Length == 0)
+                {
+                    error = "The selected prompt file is empty.";
+                    return false;
+                }
+                if (info.Length > MaxPromptFileBytes)
+                {
+                    error = $"Prompt files must be {MaxPromptFileBytes / 1024} KB or smaller.";
+                    return false;
+                }
+                byte[] rawBytes = File.ReadAllBytes(sourceFilePath);
+                bool hasUtf16Bom = rawBytes.Length >= 2 &&
+                    ((rawBytes[0] == 0xFF && rawBytes[1] == 0xFE) || (rawBytes[0] == 0xFE && rawBytes[1] == 0xFF));
+                if (!hasUtf16Bom)
+                {
+                    for (int i = 0; i < rawBytes.Length; i++)
+                    {
+                        if (rawBytes[i] == 0)
+                        {
+                            error = "The selected file appears to contain binary data rather than plain text or Markdown.";
+                            return false;
+                        }
+                    }
+                }
+                using (var reader = new StreamReader(sourceFilePath, Encoding.UTF8, detectEncodingFromByteOrderMarks: true))
+                {
+                    rawText = reader.ReadToEnd();
+                }
+                if (rawText.IndexOf('\0') >= 0)
+                {
+                    error = "The selected file appears to contain binary data rather than plain text or Markdown.";
+                    return false;
+                }
+            }
+            catch (Exception ex)
+            {
+                error = "Could not read prompt file: " + ex.Message;
+                return false;
+            }
+
+            if (string.IsNullOrWhiteSpace(rawText))
+            {
+                error = "The selected prompt file contains only whitespace.";
+                return false;
+            }
+
+            string ext = Path.GetExtension(sourceFilePath).ToLowerInvariant();
+            string altExt = ext == ".md" ? ".txt" : ".md";
+            string stem = GetTemplateStem(kind);
+            string targetPath = Path.Combine(userPromptsDir, stem + ext);
+            string altPath = Path.Combine(userPromptsDir, stem + altExt);
+
+            try
+            {
+                Directory.CreateDirectory(userPromptsDir);
+                string fullSrc = Path.GetFullPath(sourceFilePath);
+                string fullDst = Path.GetFullPath(targetPath);
+                if (!string.Equals(fullSrc, fullDst, StringComparison.OrdinalIgnoreCase))
+                {
+                    string tempPath = Path.Combine(userPromptsDir, stem + "." + Guid.NewGuid().ToString("N") + ".tmp");
+                    try
+                    {
+                        File.WriteAllText(tempPath, rawText, new UTF8Encoding(false));
+                        if (File.Exists(targetPath))
+                        {
+                            File.Replace(tempPath, targetPath, null);
+                        }
+                        else
+                        {
+                            File.Move(tempPath, targetPath);
+                        }
+                    }
+                    finally
+                    {
+                        try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+                    }
+                }
+                if (File.Exists(altPath))
+                {
+                    try { File.Delete(altPath); } catch { }
+                }
+
+                savedPath = targetPath;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = "Could not save prompt file: " + ex.Message;
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Removes any custom .txt or .md prompt override for <paramref name="kind"/> in <paramref name="userPromptsDir"/>
+        /// so Outlook falls back to the built-in default prompt.
+        /// </summary>
+        public static bool ResetPromptToDefault(PromptExportKind kind, string userPromptsDir)
+        {
+            if (string.IsNullOrWhiteSpace(userPromptsDir)) return false;
+            string stem = GetTemplateStem(kind);
+            bool removed = false;
+            foreach (string ext in new[] { ".md", ".txt" })
+            {
+                string path = Path.Combine(userPromptsDir, stem + ext);
+                try
+                {
+                    if (File.Exists(path))
+                    {
+                        File.Delete(path);
+                        removed = true;
+                    }
+                }
+                catch { }
+            }
+            return removed;
+        }
+
+        public static PromptSlotStatus GetPromptSlotStatus(
+            PromptExportKind kind,
+            string userPromptsDir,
+            string preferredDisplayName = null)
+        {
+            if (TryFindPromptFileInDirectory(kind, userPromptsDir, out string customPath))
+            {
+                string fileName = Path.GetFileName(customPath);
+                string ext = Path.GetExtension(customPath);
+                string display = !string.IsNullOrWhiteSpace(preferredDisplayName) &&
+                                 string.Equals(Path.GetExtension(preferredDisplayName), ext, StringComparison.OrdinalIgnoreCase)
+                    ? Path.GetFileName(preferredDisplayName.Trim())
+                    : fileName;
+                return new PromptSlotStatus
+                {
+                    Kind = kind,
+                    IsCustom = true,
+                    DisplayName = display,
+                    FilePath = customPath
+                };
+            }
+            return new PromptSlotStatus
+            {
+                Kind = kind,
+                IsCustom = false,
+                DisplayName = "Built-in default",
+                FilePath = null
+            };
+        }
+
+        private static bool IsReadableNonEmptyTextFile(string path)
+        {
+            try
+            {
+                if (!File.Exists(path)) return false;
+                var info = new FileInfo(path);
+                if (info.Length == 0 || info.Length > MaxPromptFileBytes) return false;
+                string raw = File.ReadAllText(path, Encoding.UTF8);
+                return !string.IsNullOrWhiteSpace(raw);
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         public static string GetDefaultPromptText(PromptExportKind kind)

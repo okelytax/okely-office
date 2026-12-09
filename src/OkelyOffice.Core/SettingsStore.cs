@@ -11,6 +11,9 @@ namespace OkelyOffice.Core
         public bool ExcelReplaceMatchingFormats { get; set; } = false;
         public bool ExcelReplaceAllSheets { get; set; } = false;
         public bool OutlookZuluUtc { get; set; } = false;
+        public string OutlookRespondPromptLabel { get; set; } = string.Empty;
+        public string OutlookReviewDraftPromptLabel { get; set; } = string.Empty;
+        public string OutlookChangeDraftPromptLabel { get; set; } = string.Empty;
         public string ProfilePath { get; set; } = string.Empty;
     }
 

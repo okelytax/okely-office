@@ -387,5 +387,80 @@ namespace OkelyOffice.Tests
             };
             Assert.AreEqual(MailGuardDecision.Allow, MailOutboxGuard.Evaluate(rxInInbox).Decision);
         }
+
+        [Test]
+        public static void CustomPromptImportSupportsTxtAndMdReplacesAlternateExtensionRejectsInvalidAndResetsToDefault()
+        {
+            string tempRoot = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "OkelyPromptImportTest_" + Guid.NewGuid().ToString("N"));
+            string srcDir = System.IO.Path.Combine(tempRoot, "src");
+            string userPromptsDir = System.IO.Path.Combine(tempRoot, "Prompts");
+            System.IO.Directory.CreateDirectory(srcDir);
+            try
+            {
+                // Default status before any import
+                PromptSlotStatus initial = PromptTemplates.GetPromptSlotStatus(PromptExportKind.Respond, userPromptsDir);
+                Assert.IsFalse(initial.IsCustom);
+                Assert.AreEqual("Built-in default", initial.DisplayName);
+                Assert.AreEqual(PromptTemplates.GetDefaultPromptText(PromptExportKind.Respond),
+                    PromptTemplates.LoadPromptText(PromptExportKind.Respond, userPromptsDir));
+
+                // Import a .md prompt for Respond
+                string mdSrc = System.IO.Path.Combine(srcDir, "MyReplyPrompt.md");
+                System.IO.File.WriteAllText(mdSrc, "# Reply Instructions\r\n- Keep concise and clear.");
+                Assert.IsTrue(PromptTemplates.ImportPromptFile(PromptExportKind.Respond, mdSrc, userPromptsDir, out string savedMd, out string err1));
+                Assert.IsTrue(string.IsNullOrEmpty(err1));
+                Assert.IsTrue(savedMd.EndsWith("Prompt_Email.md", StringComparison.OrdinalIgnoreCase));
+                Assert.Contains("# Reply Instructions", PromptTemplates.LoadPromptText(PromptExportKind.Respond, userPromptsDir));
+
+                PromptSlotStatus afterMd = PromptTemplates.GetPromptSlotStatus(PromptExportKind.Respond, userPromptsDir, "MyReplyPrompt.md");
+                Assert.IsTrue(afterMd.IsCustom);
+                Assert.AreEqual("MyReplyPrompt.md", afterMd.DisplayName);
+
+                // Replace with a .txt prompt: removes sibling .md so only the newly loaded .txt is active
+                string txtSrc = System.IO.Path.Combine(srcDir, "ReplyV2.txt");
+                System.IO.File.WriteAllText(txtSrc, "TASK: Plain text reply override.");
+                Assert.IsTrue(PromptTemplates.ImportPromptFile(PromptExportKind.Respond, txtSrc, userPromptsDir, out string savedTxt, out string err2));
+                Assert.IsTrue(string.IsNullOrEmpty(err2));
+                Assert.IsTrue(savedTxt.EndsWith("Prompt_Email.txt", StringComparison.OrdinalIgnoreCase));
+                Assert.IsFalse(System.IO.File.Exists(savedMd));
+                Assert.AreEqual("TASK: Plain text reply override.", PromptTemplates.LoadPromptText(PromptExportKind.Respond, userPromptsDir));
+
+                // UTF-16 BOM Notepad .txt file imports cleanly for ReviewDraft
+                string utf16Src = System.IO.Path.Combine(srcDir, "ReviewUnicode.txt");
+                System.IO.File.WriteAllText(utf16Src, "TASK: Review draft with UTF-16 encoding.", System.Text.Encoding.Unicode);
+                Assert.IsTrue(PromptTemplates.ImportPromptFile(PromptExportKind.ReviewDraft, utf16Src, userPromptsDir, out _, out string errUtf16));
+                Assert.IsTrue(string.IsNullOrEmpty(errUtf16));
+                Assert.AreEqual("TASK: Review draft with UTF-16 encoding.", PromptTemplates.LoadPromptText(PromptExportKind.ReviewDraft, userPromptsDir));
+
+                // Invalid extension, whitespace-only, and binary files are rejected without clobbering active prompt
+                string badExt = System.IO.Path.Combine(srcDir, "notes.docx");
+                System.IO.File.WriteAllText(badExt, "Not allowed");
+                Assert.IsFalse(PromptTemplates.ImportPromptFile(PromptExportKind.Respond, badExt, userPromptsDir, out _, out string errBadExt));
+                Assert.Contains(".txt", errBadExt);
+
+                string blankTxt = System.IO.Path.Combine(srcDir, "blank.txt");
+                System.IO.File.WriteAllText(blankTxt, "   \r\n  ");
+                Assert.IsFalse(PromptTemplates.ImportPromptFile(PromptExportKind.Respond, blankTxt, userPromptsDir, out _, out _));
+
+                string binTxt = System.IO.Path.Combine(srcDir, "binary.txt");
+                System.IO.File.WriteAllBytes(binTxt, new byte[] { 0x4D, 0x5A, 0x00, 0x01, 0x02 });
+                Assert.IsFalse(PromptTemplates.ImportPromptFile(PromptExportKind.Respond, binTxt, userPromptsDir, out _, out _));
+
+                // Active Respond prompt remains intact after rejected imports
+                Assert.AreEqual("TASK: Plain text reply override.", PromptTemplates.LoadPromptText(PromptExportKind.Respond, userPromptsDir));
+
+                // Reset removes custom override and falls back cleanly to built-in default
+                Assert.IsTrue(PromptTemplates.ResetPromptToDefault(PromptExportKind.Respond, userPromptsDir));
+                PromptSlotStatus afterReset = PromptTemplates.GetPromptSlotStatus(PromptExportKind.Respond, userPromptsDir, "ReplyV2.txt");
+                Assert.IsFalse(afterReset.IsCustom);
+                Assert.AreEqual("Built-in default", afterReset.DisplayName);
+                Assert.AreEqual(PromptTemplates.GetDefaultPromptText(PromptExportKind.Respond),
+                    PromptTemplates.LoadPromptText(PromptExportKind.Respond, userPromptsDir));
+            }
+            finally
+            {
+                try { System.IO.Directory.Delete(tempRoot, true); } catch { }
+            }
+        }
     }
 }

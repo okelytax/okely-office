@@ -54,6 +54,9 @@ namespace OkelyOffice.Outlook
                 case "ChangeDraft":
                     RunPromptExport(PromptExportKind.ChangeDraft, context);
                     break;
+                case "ManagePrompts":
+                    _ctrl.ShowManagePromptsDialog();
+                    break;
                 case "SaveEmail":
                     RunSaveEmail(context, promptSubject: false);
                     break;
@@ -525,12 +528,12 @@ namespace OkelyOffice.Outlook
             }
         }
 
-        private string LoadExternalOrDefaultPrompt(PromptExportKind kind)
+        internal string LoadExternalOrDefaultPrompt(PromptExportKind kind)
         {
             string loc = typeof(OutlookExportAndApprovalCommands).Assembly.Location;
             string dllDir = string.IsNullOrEmpty(loc) ? string.Empty : (Path.GetDirectoryName(loc) ?? string.Empty);
             string promptsSubDir = string.IsNullOrEmpty(dllDir) ? string.Empty : Path.Combine(dllDir, "Prompts");
-            string userPromptsDir = Path.Combine(SettingsStore.GetDefaultDataDirectory(), "Prompts");
+            string userPromptsDir = _ctrl.GetUserPromptsDirectory();
             return PromptTemplates.LoadPromptText(kind, userPromptsDir, dllDir, promptsSubDir);
         }
 

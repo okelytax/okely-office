@@ -74,6 +74,7 @@ namespace OkelyOffice.IntegrationTests
                 Check(ctx, "Outlook", "Case F wrong window, non-mail, sent/plain-text editing restrictions, and read-only exports preserved", CaseF_WrongWindowNonMailRestrictionsAndReadOnlyExports);
                 Check(ctx, "Outlook", "Case G Explorer Outbox folder guard blocks without accessing Selection or ActiveInlineResponse", CaseG_ExplorerOutboxNeverTouchesSelectionOrInline);
                 Check(ctx, "Outlook", "Case H state change between initial validation and mutation/export stops safely", CaseH_StateChangeBeforeMutationOrExportStopsSafely);
+                Check(ctx, "Outlook", "Custom .txt and .md prompt loading via OutlookController updates tooltip, exports, and resets cleanly to defaults", OutlookCustomPromptImportAndReset);
                 if (directOffice)
                 {
                     if (hosts == "all" || hosts.Contains("excel")) ExcelIntegrationTests.Run(ctx);
@@ -211,7 +212,9 @@ namespace OkelyOffice.IntegrationTests
             Require(!xml.Contains("FullRightClick"));
 
             // Verify disabled Build indicators are absent across Word, PowerPoint, and Outlook ribbons,
-            // Approval is broken out into its own group (separate from Prompts), and Save Email uses a compact 3-row small stack
+            // Approval is broken out in Reading and Explorer (and omitted from Compose drafting),
+            // Load Prompts appears on Okely Office tabs + Compose Message tab (NOT Explorer Home tab),
+            // and Save Email uses a compact 3-row small stack across all mail surfaces.
             string wordXml = (string)Call(Create("Word", "WordAddIn"), "GetRibbonXml");
             string pptXml = (string)Call(Create("PowerPoint", "PowerPointAddIn"), "GetRibbonXml");
             object olAddIn = Create("Outlook", "OutlookAddIn");
@@ -227,22 +230,76 @@ namespace OkelyOffice.IntegrationTests
                 IntegrationContext.ValidateRibbonXml(olXml);
                 Require(!olXml.Contains("MailForward"));
                 var olDoc = XDocument.Parse(olXml);
-                var approvalBtns = olDoc.Descendants(ns + "button").Where(b => (string)b.Attribute("tag") == "Approval").ToList();
-                Require(approvalBtns.Count == 2);
-                foreach (var appBtn in approvalBtns)
-                {
-                    var grp = appBtn.Parent;
-                    Require(grp != null && grp.Name == ns + "group");
-                    // Approval must be broken out in its own group, never mixed inside Prompts
-                    Require(grp.Elements(ns + "button").Count() == 1);
-                    Require(((string)grp.Attribute("label") ?? "").IndexOf("Prompt", StringComparison.OrdinalIgnoreCase) < 0);
-                }
                 var saveBtns = olDoc.Descendants(ns + "button").Where(b =>
                     (string)b.Attribute("tag") == "SaveEmail" ||
                     (string)b.Attribute("tag") == "SaveEmailSubject" ||
                     (string)b.Attribute("tag") == "SaveFolder").ToList();
                 Require(saveBtns.Count == 6 && saveBtns.All(b => (string)b.Attribute("size") != "large"));
             }
+
+            // Explorer: Approval in own group on both TabMail and Okely Office; Load Prompts ONLY on Okely Office tab (not TabMail Home)
+            var expDoc = XDocument.Parse(olExpXml);
+            var expHomeTab = expDoc.Descendants(ns + "tab").Single(t => (string)t.Attribute("idMso") == "TabMail");
+            var expOkelyTab = expDoc.Descendants(ns + "tab").Single(t => (string)t.Attribute("id") == "okelyOlExplorerTab");
+            var expApprovals = expDoc.Descendants(ns + "button").Where(b => (string)b.Attribute("tag") == "Approval").ToList();
+            Require(expApprovals.Count == 2 && expApprovals.All(b => b.Parent.Elements(ns + "button").Count() == 1 &&
+                ((string)b.Parent.Attribute("label") ?? "").IndexOf("Prompt", StringComparison.OrdinalIgnoreCase) < 0));
+            Require(!expHomeTab.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "ManagePrompts"));
+            Require(expOkelyTab.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "ManagePrompts"));
+
+            // Compose (Drafting): NO Approval button; Load Prompts present on BOTH TabNewMailMessage and okelyOlComposeTab
+            var cmpDoc = XDocument.Parse(olCmpXml);
+            var cmpMsgTab = cmpDoc.Descendants(ns + "tab").Single(t => (string)t.Attribute("idMso") == "TabNewMailMessage");
+            var cmpOkelyTab = cmpDoc.Descendants(ns + "tab").Single(t => (string)t.Attribute("id") == "okelyOlComposeTab");
+            Require(!cmpDoc.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "Approval"));
+            Require(cmpMsgTab.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "ManagePrompts"));
+            Require(cmpOkelyTab.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "ManagePrompts"));
+
+            // Reading: Approval in own group on both TabReadMessage and okelyOlReadTab; Load Prompts on okelyOlReadTab (not TabReadMessage)
+            var readDoc = XDocument.Parse(olReadXml);
+            var readMsgTab = readDoc.Descendants(ns + "tab").Single(t => (string)t.Attribute("idMso") == "TabReadMessage");
+            var readOkelyTab = readDoc.Descendants(ns + "tab").Single(t => (string)t.Attribute("id") == "okelyOlReadTab");
+            var readApprovals = readDoc.Descendants(ns + "button").Where(b => (string)b.Attribute("tag") == "Approval").ToList();
+            Require(readApprovals.Count == 2 && readApprovals.All(b => b.Parent.Elements(ns + "button").Count() == 1 &&
+                ((string)b.Parent.Attribute("label") ?? "").IndexOf("Prompt", StringComparison.OrdinalIgnoreCase) < 0));
+            Require(!readMsgTab.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "ManagePrompts"));
+            Require(readOkelyTab.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "ManagePrompts"));
+        }
+
+        private static void OutlookCustomPromptImportAndReset()
+        {
+            string tempDir = Path.Combine(Path.GetDirectoryName(_payload), "ol_prompts_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            string mdFile = Path.Combine(tempDir, "TeamRespond.md");
+            string txtFile = Path.Combine(tempDir, "ChangeTone.txt");
+            string badFile = Path.Combine(tempDir, "unsupported.pdf");
+            File.WriteAllText(mdFile, "# Team Reply\r\nDraft a crisp response.");
+            File.WriteAllText(txtFile, "TASK: Tighten draft phrasing.");
+            File.WriteAllText(badFile, "not a prompt");
+
+            object olAddIn = Create("Outlook", "OutlookAddIn");
+            // Default text is returned before any custom file is loaded
+            string defaultRespond = (string)Call(olAddIn, "InvokeCommand", "GetPromptText", "Respond", null);
+            Require(defaultRespond.Contains("Draft a clear, concise reply"));
+
+            // Load .md for Respond and .txt for ChangeDraft via the real OutlookAddIn/OutlookController adapter
+            Require((string)Call(olAddIn, "InvokeCommand", "ImportPrompt", "Respond|" + mdFile, null) == "OK");
+            Require((string)Call(olAddIn, "InvokeCommand", "ImportPrompt", "ChangeDraft|" + txtFile, null) == "OK");
+            Require(((string)Call(olAddIn, "InvokeCommand", "ImportPrompt", "Respond|" + badFile, null)).StartsWith("ERROR:", StringComparison.Ordinal));
+
+            string customRespond = (string)Call(olAddIn, "InvokeCommand", "GetPromptText", "Respond", null);
+            string customChange = (string)Call(olAddIn, "InvokeCommand", "GetPromptText", "ChangeDraft", null);
+            string defaultReview = (string)Call(olAddIn, "InvokeCommand", "GetPromptText", "ReviewDraft", null);
+            string tip = (string)Call(olAddIn, "GetManagePromptsSupertip", new object[] { null });
+            Require(customRespond.Contains("# Team Reply") && customChange.Contains("Tighten draft phrasing") && defaultReview.Contains("light-touch"));
+            Require(tip.Contains("Custom (TeamRespond.md)") && tip.Contains("Custom (ChangeTone.txt)") && tip.Contains("Review draft: Default"));
+
+            // Reset both back to built-in defaults
+            Require((string)Call(olAddIn, "InvokeCommand", "ResetPrompt", "Respond", null) == "OK");
+            Require((string)Call(olAddIn, "InvokeCommand", "ResetPrompt", "ChangeDraft", null) == "OK");
+            string afterReset = (string)Call(olAddIn, "InvokeCommand", "GetPromptText", "Respond", null);
+            string tipAfterReset = (string)Call(olAddIn, "GetManagePromptsSupertip", new object[] { null });
+            Require(afterReset.Contains("Draft a clear, concise reply") && !tipAfterReset.Contains("TeamRespond.md"));
         }
 
         private static void SetupProfileImport(Assembly setupAssembly)

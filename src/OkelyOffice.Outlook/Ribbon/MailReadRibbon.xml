@@ -30,6 +30,7 @@
         </group>
         <group id="grpReadPrompts" label="Prompts">
           <button id="btnReadRespond" label="Respond" size="large" imageMso="Reply" onAction="OnExportAction" tag="Respond" />
+          <button id="btnReadManagePrompts" label="Load Prompts" size="large" imageMso="FileOpen" onAction="OnExportAction" tag="ManagePrompts" screentip="Load custom prompts" getSupertip="GetManagePromptsSupertip" />
         </group>
         <group id="grpReadSave" label="Save Email">
           <button id="btnReadSaveEmail" label="Save Email" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" />

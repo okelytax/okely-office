@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 using OkelyOffice.Core;
 using OkelyOffice.Core.Excel;
+using OkelyOffice.Core.Outlook;
 
 namespace OkelyOffice.ComInterop.Dialogs
 {
@@ -639,6 +642,196 @@ namespace OkelyOffice.ComInterop.Dialogs
                 form.CancelButton = btnCancel;
                 form.ShowDialog();
                 return choice;
+            }
+        }
+
+        public static void ShowManagePromptsDialog(
+            string userPromptsDir,
+            Func<PromptExportKind, PromptSlotStatus> getStatus,
+            Func<PromptExportKind, string, Tuple<bool, string>> onImport,
+            Func<PromptExportKind, bool> onReset)
+        {
+            if (AutomationHook != null || IsHeadlessAutomation)
+            {
+                return;
+            }
+
+            using (var form = new Form())
+            using (var boldFont = new Font(SystemFonts.MessageBoxFont, FontStyle.Bold))
+            {
+                form.Text = "Okely Office - Load Outlook Prompts";
+                form.ClientSize = new Size(610, 310);
+                form.FormBorderStyle = FormBorderStyle.FixedDialog;
+                form.StartPosition = FormStartPosition.CenterScreen;
+                form.MaximizeBox = false;
+                form.MinimizeBox = false;
+                form.Font = SystemFonts.MessageBoxFont;
+
+                var intro = new Label
+                {
+                    Text = "Choose a custom .txt or .md prompt file for Respond, Review draft, or Change draft.\n" +
+                           "Loaded files are copied locally into your Okely Office Prompts folder and survive updates.\n" +
+                           "If no custom file is loaded for a slot, Okely Office uses its built-in default prompt.",
+                    Left = 16,
+                    Top = 14,
+                    Width = 578,
+                    Height = 52
+                };
+                form.Controls.Add(intro);
+
+                var slots = new[]
+                {
+                    Tuple.Create(PromptExportKind.Respond, "Respond", "Draft a reply to a received email"),
+                    Tuple.Create(PromptExportKind.ReviewDraft, "Review draft", "Light-touch review of a working draft"),
+                    Tuple.Create(PromptExportKind.ChangeDraft, "Change draft", "Revise a working draft into a replacement")
+                };
+
+                int rowTop = 78;
+                foreach (var slot in slots)
+                {
+                    PromptExportKind kind = slot.Item1;
+                    string titleText = slot.Item2;
+                    string subtitleText = slot.Item3;
+
+                    var lblTitle = new Label
+                    {
+                        Text = titleText,
+                        Font = boldFont,
+                        Left = 16,
+                        Top = rowTop,
+                        Width = 110,
+                        Height = 20
+                    };
+                    var lblSub = new Label
+                    {
+                        Text = subtitleText,
+                        ForeColor = Color.DimGray,
+                        Left = 16,
+                        Top = rowTop + 20,
+                        Width = 220,
+                        Height = 18
+                    };
+                    var lblStatus = new Label
+                    {
+                        Left = 242,
+                        Top = rowTop + 8,
+                        Width = 175,
+                        Height = 24,
+                        AutoEllipsis = true
+                    };
+                    var btnLoad = new Button
+                    {
+                        Text = "Load .txt / .md...",
+                        Left = 422,
+                        Top = rowTop + 4,
+                        Width = 108,
+                        Height = 28
+                    };
+                    var btnReset = new Button
+                    {
+                        Text = "Reset",
+                        Left = 536,
+                        Top = rowTop + 4,
+                        Width = 58,
+                        Height = 28
+                    };
+
+                    Action refreshRow = () =>
+                    {
+                        PromptSlotStatus st = getStatus(kind);
+                        if (st != null && st.IsCustom)
+                        {
+                            lblStatus.Text = "Custom: " + st.DisplayName;
+                            lblStatus.ForeColor = Color.FromArgb(22, 101, 52);
+                            btnReset.Enabled = true;
+                        }
+                        else
+                        {
+                            lblStatus.Text = "Built-in default";
+                            lblStatus.ForeColor = Color.DimGray;
+                            btnReset.Enabled = false;
+                        }
+                    };
+                    refreshRow();
+
+                    btnLoad.Click += (s, e) =>
+                    {
+                        using (var ofd = new OpenFileDialog())
+                        {
+                            ofd.Title = $"Select .txt or .md prompt file for {titleText}";
+                            ofd.Filter = "Prompt files (*.txt;*.md)|*.txt;*.md|Text files (*.txt)|*.txt|Markdown files (*.md)|*.md";
+                            ofd.CheckFileExists = true;
+                            ofd.Multiselect = false;
+                            if (ofd.ShowDialog(form) == DialogResult.OK && !string.IsNullOrWhiteSpace(ofd.FileName))
+                            {
+                                Tuple<bool, string> res = onImport(kind, ofd.FileName);
+                                if (res == null || !res.Item1)
+                                {
+                                    MessageBox.Show(form, res?.Item2 ?? "Could not load prompt file.",
+                                        "Okely Office - Load Prompt", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                                }
+                                refreshRow();
+                            }
+                        }
+                    };
+
+                    btnReset.Click += (s, e) =>
+                    {
+                        onReset(kind);
+                        refreshRow();
+                    };
+
+                    form.Controls.AddRange(new Control[] { lblTitle, lblSub, lblStatus, btnLoad, btnReset });
+                    rowTop += 58;
+                }
+
+                var sep = new Label
+                {
+                    BorderStyle = BorderStyle.Fixed3D,
+                    Left = 16,
+                    Top = 254,
+                    Width = 578,
+                    Height = 2
+                };
+                var btnOpenFolder = new Button
+                {
+                    Text = "Open Prompts Folder",
+                    Left = 16,
+                    Top = 266,
+                    Width = 152,
+                    Height = 30
+                };
+                var btnClose = new Button
+                {
+                    Text = "Close",
+                    Left = 508,
+                    Top = 266,
+                    Width = 86,
+                    Height = 30,
+                    DialogResult = DialogResult.Cancel
+                };
+
+                btnOpenFolder.Click += (s, e) =>
+                {
+                    try
+                    {
+                        if (!string.IsNullOrWhiteSpace(userPromptsDir))
+                        {
+                            Directory.CreateDirectory(userPromptsDir);
+                            Process.Start(new ProcessStartInfo("explorer.exe", "\"" + userPromptsDir + "\"") { UseShellExecute = true });
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(form, "Could not open prompts folder: " + ex.Message,
+                            "Okely Office - Prompts Folder", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                };
+
+                form.Controls.AddRange(new Control[] { sep, btnOpenFolder, btnClose });
+                form.AcceptButton = btnClose;
+                form.CancelButton = btnClose;
+                form.ShowDialog();
             }
         }
     }

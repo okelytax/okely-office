@@ -90,6 +90,7 @@
           <button id="btnExpRespond" label="Respond" imageMso="Reply" onAction="OnExportAction" tag="Respond" />
           <button id="btnExpReviewDraft" label="Review draft" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="ReviewDraft" />
           <button id="btnExpChangeDraft" label="Change draft" imageMso="ReviewRejectChange" onAction="OnExportAction" tag="ChangeDraft" />
+          <button id="btnExpManagePrompts" label="Load Prompts" size="large" imageMso="FileOpen" onAction="OnExportAction" tag="ManagePrompts" screentip="Load custom prompts" getSupertip="GetManagePromptsSupertip" />
         </group>
 
         <!-- Save Email (compact stack of three) -->

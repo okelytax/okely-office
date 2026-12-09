@@ -8,13 +8,11 @@
           <button id="btnComposeHomePasteFmt" label="Paste &amp;&amp; Format" size="large" imageMso="Paste" onAction="OnDraftAction" tag="PasteFormat" getEnabled="GetDraftFormatEnabled" supertip="Paste onto a blank line and format text and tables." />
           <button id="btnComposeHomeFormatSel" label="Format Selection" imageMso="FormatPainter" onAction="OnDraftAction" tag="FormatSelection" getEnabled="GetDraftFormatEnabled" supertip="Format selected draft text or the table at the cursor." />
         </group>
-        <group id="grpComposeHomeApproval" label="Okely Approval">
-          <button id="btnComposeHomeApproval" label="Approval" size="large" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="Approval" screentip="Approval draft" supertip="Prepare a separate unsent approval draft with proposed To/Cc in the body. Nothing is sent automatically." />
-        </group>
         <group id="grpComposeHomePrompts" label="Okely Prompts">
           <button id="btnComposeHomeRespond" label="Respond" imageMso="Reply" onAction="OnExportAction" tag="Respond" />
           <button id="btnComposeHomeReview" label="Review draft" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="ReviewDraft" />
           <button id="btnComposeHomeChange" label="Change draft" imageMso="ReviewRejectChange" onAction="OnExportAction" tag="ChangeDraft" />
+          <button id="btnComposeHomeManagePrompts" label="Load Prompts" size="large" imageMso="FileOpen" onAction="OnExportAction" tag="ManagePrompts" screentip="Load custom prompts" getSupertip="GetManagePromptsSupertip" />
         </group>
         <group id="grpComposeHomeSave" label="Okely Save Email">
           <button id="btnComposeHomeSaveEmail" label="Save Email" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" />
@@ -126,15 +124,12 @@
           <button id="btnOlInspect" label="Inspect" imageMso="Info" onAction="OnEditorAction" tag="Inspect" />
         </group>
 
-        <!-- Approval, Prompts, and Save Email -->
-        <group id="grpOlComposeApproval" label="Approval">
-          <button id="btnOlApproval" label="Approval" size="large" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="Approval" screentip="Approval draft" supertip="Prepare a separate unsent approval draft with proposed To/Cc in the body. Nothing is sent automatically." />
-        </group>
-
+        <!-- Prompts and Save Email (Approval lives on Reading and Explorer windows) -->
         <group id="grpOlComposePrompts" label="Prompts">
           <button id="btnOlRespond" label="Respond" imageMso="Reply" onAction="OnExportAction" tag="Respond" />
           <button id="btnOlReviewDraft" label="Review draft" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="ReviewDraft" />
           <button id="btnOlChangeDraft" label="Change draft" imageMso="ReviewRejectChange" onAction="OnExportAction" tag="ChangeDraft" />
+          <button id="btnOlManagePrompts" label="Load Prompts" size="large" imageMso="FileOpen" onAction="OnExportAction" tag="ManagePrompts" screentip="Load custom prompts" getSupertip="GetManagePromptsSupertip" />
         </group>
 
         <group id="grpOlComposeSave" label="Save Email">

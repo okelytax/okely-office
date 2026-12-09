@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Runtime.InteropServices;
 using OkelyOffice.ComInterop;
 using OkelyOffice.ComInterop.Dialogs;
@@ -75,6 +76,88 @@ namespace OkelyOffice.Outlook
         public string GetSaveFolderSupertip()
         {
             return $"Current folder: {SessionExportFolder}. Applies to MSG and prompt exports for this session only; resets to Downloads when Outlook restarts.";
+        }
+
+        public string GetUserPromptsDirectory()
+        {
+            string dataDir = Path.GetDirectoryName(_settingsStore.SettingsFilePath);
+            if (string.IsNullOrWhiteSpace(dataDir))
+            {
+                dataDir = SettingsStore.GetDefaultDataDirectory();
+            }
+            return Path.Combine(dataDir, "Prompts");
+        }
+
+        private string GetStoredPromptLabel(PromptExportKind kind)
+        {
+            switch (kind)
+            {
+                case PromptExportKind.Respond: return _settings.OutlookRespondPromptLabel;
+                case PromptExportKind.ReviewDraft: return _settings.OutlookReviewDraftPromptLabel;
+                case PromptExportKind.ChangeDraft: return _settings.OutlookChangeDraftPromptLabel;
+                default: return string.Empty;
+            }
+        }
+
+        private void SetStoredPromptLabel(PromptExportKind kind, string label)
+        {
+            string clean = label ?? string.Empty;
+            switch (kind)
+            {
+                case PromptExportKind.Respond: _settings.OutlookRespondPromptLabel = clean; break;
+                case PromptExportKind.ReviewDraft: _settings.OutlookReviewDraftPromptLabel = clean; break;
+                case PromptExportKind.ChangeDraft: _settings.OutlookChangeDraftPromptLabel = clean; break;
+            }
+            _settingsStore.Save(_settings);
+        }
+
+        public PromptSlotStatus GetPromptSlotStatus(PromptExportKind kind)
+        {
+            return PromptTemplates.GetPromptSlotStatus(kind, GetUserPromptsDirectory(), GetStoredPromptLabel(kind));
+        }
+
+        public bool ImportCustomPrompt(PromptExportKind kind, string sourceFilePath, out string error)
+        {
+            if (!PromptTemplates.ImportPromptFile(kind, sourceFilePath, GetUserPromptsDirectory(), out _, out error))
+            {
+                return false;
+            }
+            SetStoredPromptLabel(kind, Path.GetFileName(sourceFilePath));
+            InvalidateAllRibbons();
+            return true;
+        }
+
+        public bool ResetCustomPrompt(PromptExportKind kind)
+        {
+            bool removed = PromptTemplates.ResetPromptToDefault(kind, GetUserPromptsDirectory());
+            SetStoredPromptLabel(kind, string.Empty);
+            InvalidateAllRibbons();
+            return removed;
+        }
+
+        public string GetManagePromptsSupertip()
+        {
+            PromptSlotStatus r = GetPromptSlotStatus(PromptExportKind.Respond);
+            PromptSlotStatus rv = GetPromptSlotStatus(PromptExportKind.ReviewDraft);
+            PromptSlotStatus ch = GetPromptSlotStatus(PromptExportKind.ChangeDraft);
+            return
+                "Load custom .txt or .md prompt files for Respond, Review draft, or Change draft (or reset to built-in defaults).\n" +
+                $"Respond: {(r.IsCustom ? "Custom (" + r.DisplayName + ")" : "Default")} | " +
+                $"Review draft: {(rv.IsCustom ? "Custom (" + rv.DisplayName + ")" : "Default")} | " +
+                $"Change draft: {(ch.IsCustom ? "Custom (" + ch.DisplayName + ")" : "Default")}";
+        }
+
+        public void ShowManagePromptsDialog()
+        {
+            UiPrompts.ShowManagePromptsDialog(
+                GetUserPromptsDirectory(),
+                GetPromptSlotStatus,
+                (kind, path) =>
+                {
+                    bool ok = ImportCustomPrompt(kind, path, out string err);
+                    return Tuple.Create(ok, err);
+                },
+                ResetCustomPrompt);
         }
 
         public void InitializeHostHooks()
@@ -800,7 +883,11 @@ namespace OkelyOffice.Outlook
         {
             try
             {
-                object ctx = contextObj ?? (object)_app.ActiveInspector() ?? (object)_app.ActiveExplorer();
+                object ctx = contextObj;
+                if (ctx == null && _app != null)
+                {
+                    try { ctx = (object)_app.ActiveInspector() ?? (object)_app.ActiveExplorer(); } catch { }
+                }
                 switch (commandId)
                 {
                     case "Draft": ExecuteDraftAction(arg, ctx); return "OK";
@@ -818,6 +905,25 @@ namespace OkelyOffice.Outlook
                     case "CopyDetail": ExecuteCopyDetailAction(arg, ctx); return "OK";
                     case "SetZulu": SetZuluUtc(bool.Parse(arg)); return "OK";
                     case "SetSessionFolder": SessionExportFolder = arg; return "OK";
+                    case "ImportPrompt":
+                        {
+                            int sep = (arg ?? string.Empty).IndexOf('|');
+                            if (sep <= 0) return "ERROR:Expected Kind|FilePath";
+                            var kind = (PromptExportKind)Enum.Parse(typeof(PromptExportKind), arg.Substring(0, sep), true);
+                            string filePath = arg.Substring(sep + 1);
+                            return ImportCustomPrompt(kind, filePath, out string err) ? "OK" : "ERROR:" + err;
+                        }
+                    case "ResetPrompt":
+                        {
+                            var kind = (PromptExportKind)Enum.Parse(typeof(PromptExportKind), arg, true);
+                            ResetCustomPrompt(kind);
+                            return "OK";
+                        }
+                    case "GetPromptText":
+                        {
+                            var kind = (PromptExportKind)Enum.Parse(typeof(PromptExportKind), arg, true);
+                            return _exportCommands.LoadExternalOrDefaultPrompt(kind);
+                        }
                     case "Time": ExecuteTimeOrAboutAction(arg); return "OK";
                     default: return "UNKNOWN:" + commandId;
                 }
