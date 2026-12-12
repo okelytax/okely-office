@@ -75,6 +75,7 @@ namespace OkelyOffice.IntegrationTests
                 Check(ctx, "Outlook", "Case G Explorer Outbox folder guard blocks without accessing Selection or ActiveInlineResponse", CaseG_ExplorerOutboxNeverTouchesSelectionOrInline);
                 Check(ctx, "Outlook", "Case H state change between initial validation and mutation/export stops safely", CaseH_StateChangeBeforeMutationOrExportStopsSafely);
                 Check(ctx, "Outlook", "Custom .txt and .md prompt loading via OutlookController updates tooltip, exports, and resets cleanly to defaults", OutlookCustomPromptImportAndReset);
+                Check(ctx, "Outlook", "Approval removes current Outlook user from proposed Cc on received mail", ApprovalRemovesCurrentUserFromCc);
                 if (directOffice)
                 {
                     if (hosts == "all" || hosts.Contains("excel")) ExcelIntegrationTests.Run(ctx);
@@ -300,6 +301,87 @@ namespace OkelyOffice.IntegrationTests
             string afterReset = (string)Call(olAddIn, "InvokeCommand", "GetPromptText", "Respond", null);
             string tipAfterReset = (string)Call(olAddIn, "GetManagePromptsSupertip", new object[] { null });
             Require(afterReset.Contains("Draft a clear, concise reply") && !tipAfterReset.Contains("TeamRespond.md"));
+        }
+
+        private static void ApprovalRemovesCurrentUserFromCc()
+        {
+            var store = MakeStore("outbox-self-cc");
+            var inbox = MakeFolder("Inbox", "inbox-self-cc", store);
+
+            var cuExUser = new FakeCom().Value("Name", "Taylor Brooks").Value("PrimarySmtpAddress", "taylor.brooks@example.invalid");
+            var cuEntry = new FakeCom().Value("Type", "EX").Method("GetExchangeUser", _ => cuExUser);
+            var currentUser = new FakeCom().Value("Name", "Brooks, Taylor").Value("AddressEntry", cuEntry);
+            var session = new FakeCom().Value("CurrentUser", currentUser);
+
+            var rSelfTo = new FakeCom().Value("Type", 1).Value("Name", "Taylor Brooks").Value("Address", "taylor.brooks@example.invalid");
+            var rColleagueTo = new FakeCom().Value("Type", 1).Value("Name", "Jordan Chen").Value("Address", "jordan.chen@example.invalid");
+            var rSelfCc = new FakeCom().Value("Type", 2).Value("Name", "Brooks, Taylor").Value("Address", "taylor.brooks@example.invalid");
+            var rColleagueCc = new FakeCom().Value("Type", 2).Value("Name", "Sam Lee").Value("Address", "sam.lee@example.invalid");
+
+            var targetRecipsList = new List<FakeCom>();
+            var targetRecips = new FakeCom
+            {
+                OnGet = n => n == "Count" ? (object)targetRecipsList.Count : null,
+                OnIndex = args => targetRecipsList[Convert.ToInt32(args[0]) - 1]
+            };
+            targetRecips.Method("Add", args =>
+            {
+                var r = new FakeCom().Value("Address", Convert.ToString(args[0])).Value("Type", 1);
+                targetRecipsList.Add(r);
+                return r;
+            });
+            targetRecips.Method("Remove", args =>
+            {
+                targetRecipsList.RemoveAt(Convert.ToInt32(args[0]) - 1);
+                return null;
+            });
+
+            string insertedHeading = null;
+            var targetRange = new FakeCom()
+                .Method("InsertBefore", args => { insertedHeading = Convert.ToString(args[0]); return null; })
+                .Method("Select", _ => null)
+                .Value("Font", new FakeCom().Value("Color", 0).Value("Bold", 0))
+                .Value("ParagraphFormat", new FakeCom().Value("SpaceBefore", 0f).Value("SpaceAfter", 0f));
+            var targetDoc = new FakeCom().Method("Range", _ => targetRange);
+            var targetInspector = new FakeCom().Value("WordEditor", targetDoc);
+            var targetUserProps = new FakeCom().Method("Add", _ => new FakeCom().Value("Value", false));
+            var forwarded = new FakeCom()
+                .Value("Class", 43)
+                .Value("BodyFormat", 2)
+                .Value("Subject", "Original Subject")
+                .Value("Body", "Original email body")
+                .Value("Recipients", targetRecips)
+                .Value("GetInspector", targetInspector)
+                .Value("UserProperties", targetUserProps)
+                .Method("Display", _ => null)
+                .Method("Save", _ => null)
+                .Method("Close", _ => null);
+
+            var source = new FakeCom()
+                .Value("Class", 43)
+                .Value("EntryID", "rx-self-cc-1")
+                .Value("Sent", true)
+                .Value("Submitted", false)
+                .Value("Parent", inbox)
+                .Value("Subject", "Project Update")
+                .Value("SenderName", "Alex Rivera")
+                .Value("SenderEmailType", "SMTP")
+                .Value("SenderEmailAddress", "alex.rivera@example.invalid")
+                .Value("Recipients", new FakeList(rSelfTo, rColleagueTo, rSelfCc, rColleagueCc))
+                .Value("Attachments", new FakeList())
+                .Method("Forward", _ => forwarded);
+
+            var readInspector = new FakeCom().Value("Class", 35).Value("CurrentItem", source);
+            var app = new FakeCom().Value("Session", session);
+            object controller = Create("Outlook", "OutlookController", app);
+            object commands = Create("Outlook", "OutlookExportAndApprovalCommands", controller);
+            Call(commands, "Execute", "Approval", readInspector);
+
+            Require(!string.IsNullOrEmpty(insertedHeading));
+            Require(insertedHeading.Contains("To: Alex Rivera <alex.rivera@example.invalid>"));
+            Require(insertedHeading.Contains("Cc: Jordan Chen <jordan.chen@example.invalid>; Sam Lee <sam.lee@example.invalid>"));
+            Require(!insertedHeading.Contains("Taylor Brooks") && !insertedHeading.Contains("taylor.brooks@example.invalid"));
+            Require(targetRecipsList.Any(r => Convert.ToInt32(r.Values["Type"]) == 3 && Convert.ToString(r.Values["Address"]) == "do-not-send-test"));
         }
 
         private static void SetupProfileImport(Assembly setupAssembly)

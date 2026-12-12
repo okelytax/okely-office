@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Text;
@@ -11,6 +12,12 @@ namespace OkelyOffice.Core.Outlook
         Respond,
         ReviewDraft,
         ChangeDraft
+    }
+
+    public sealed class ApprovalRecipient
+    {
+        public string DisplayName { get; set; }
+        public string SmtpAddress { get; set; }
     }
 
     public sealed class PromptSlotStatus
@@ -439,6 +446,226 @@ namespace OkelyOffice.Core.Outlook
         {
             string stripped = ApprovalPrefixStripRegex.Replace(originalSubject ?? string.Empty, string.Empty).TrimStart();
             return ApprovalSubjectPrefix + stripped;
+        }
+
+        public static string FormatApprovalRecipient(ApprovalRecipient recipient)
+        {
+            if (recipient == null) return string.Empty;
+            string name = CleanRecipientName(recipient.DisplayName);
+            string smtp = (recipient.SmtpAddress ?? string.Empty).Trim();
+            if (name.Length == 0) return smtp;
+            if (smtp.Length == 0 || string.Equals(name, smtp, StringComparison.OrdinalIgnoreCase)) return name;
+            return $"{name} <{smtp}>";
+        }
+
+        public static List<ApprovalRecipient> ParseRecipientString(string rawList)
+        {
+            var result = new List<ApprovalRecipient>();
+            if (string.IsNullOrWhiteSpace(rawList)) return result;
+
+            var parts = new List<string>();
+            var current = new StringBuilder();
+            bool inQuotes = false;
+            int angleDepth = 0;
+            for (int i = 0; i < rawList.Length; i++)
+            {
+                char ch = rawList[i];
+                if (ch == '"') { inQuotes = !inQuotes; current.Append(ch); continue; }
+                if (!inQuotes)
+                {
+                    if (ch == '<') angleDepth++;
+                    else if (ch == '>' && angleDepth > 0) angleDepth--;
+                    else if (ch == ';' && angleDepth == 0)
+                    {
+                        parts.Add(current.ToString());
+                        current.Clear();
+                        continue;
+                    }
+                }
+                current.Append(ch);
+            }
+            if (current.Length > 0) parts.Add(current.ToString());
+
+            foreach (string rawPart in parts)
+            {
+                string trimmed = rawPart.Trim();
+                if (trimmed.Length == 0) continue;
+                int lt = trimmed.LastIndexOf('<');
+                int gt = trimmed.LastIndexOf('>');
+                if (lt >= 0 && gt > lt)
+                {
+                    string name = CleanRecipientName(trimmed.Substring(0, lt));
+                    string addr = trimmed.Substring(lt + 1, gt - lt - 1).Trim();
+                    result.Add(new ApprovalRecipient
+                    {
+                        DisplayName = name,
+                        SmtpAddress = addr.IndexOf('@') > 0 ? addr : string.Empty
+                    });
+                }
+                else if (trimmed.IndexOf('@') > 0 && trimmed.IndexOf(' ') < 0)
+                {
+                    result.Add(new ApprovalRecipient { DisplayName = string.Empty, SmtpAddress = trimmed });
+                }
+                else
+                {
+                    result.Add(new ApprovalRecipient { DisplayName = CleanRecipientName(trimmed), SmtpAddress = string.Empty });
+                }
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// Builds the proposed To and Cc display strings for an Approval draft:
+        /// - For received/sent mail, proposes replying to the sender with original To + Cc in Cc.
+        /// - Removes the current Outlook user's identity from proposed Cc (never listing yourself in Cc).
+        /// - Deduplicates recipients and removes anyone already in proposed To from proposed Cc.
+        /// </summary>
+        public static void BuildProposedApprovalRecipients(
+            bool isSentMail,
+            ApprovalRecipient sender,
+            IEnumerable<ApprovalRecipient> originalTo,
+            IEnumerable<ApprovalRecipient> originalCc,
+            IEnumerable<ApprovalRecipient> currentUserIdentities,
+            out string proposedTo,
+            out string proposedCc)
+        {
+            var selfList = new List<ApprovalRecipient>();
+            if (currentUserIdentities != null)
+            {
+                foreach (var id in currentUserIdentities)
+                {
+                    if (id != null && (!string.IsNullOrWhiteSpace(id.DisplayName) || !string.IsNullOrWhiteSpace(id.SmtpAddress)))
+                    {
+                        selfList.Add(id);
+                    }
+                }
+            }
+
+            var toList = new List<ApprovalRecipient>();
+            var ccCandidates = new List<ApprovalRecipient>();
+
+            if (isSentMail)
+            {
+                if (sender != null && (!string.IsNullOrWhiteSpace(sender.DisplayName) || !string.IsNullOrWhiteSpace(sender.SmtpAddress)))
+                {
+                    toList.Add(sender);
+                }
+                if (originalTo != null) ccCandidates.AddRange(originalTo);
+                if (originalCc != null) ccCandidates.AddRange(originalCc);
+            }
+            else
+            {
+                if (originalTo != null)
+                {
+                    foreach (var r in originalTo)
+                    {
+                        if (r == null) continue;
+                        if (string.IsNullOrWhiteSpace(r.DisplayName) && string.IsNullOrWhiteSpace(r.SmtpAddress)) continue;
+                        if (!ContainsMatchingRecipient(toList, r)) toList.Add(r);
+                    }
+                }
+                if (originalCc != null) ccCandidates.AddRange(originalCc);
+            }
+
+            var ccList = new List<ApprovalRecipient>();
+            foreach (var r in ccCandidates)
+            {
+                if (r == null) continue;
+                if (string.IsNullOrWhiteSpace(r.DisplayName) && string.IsNullOrWhiteSpace(r.SmtpAddress)) continue;
+                if (ContainsMatchingRecipient(selfList, r)) continue;
+                if (ContainsMatchingRecipient(toList, r)) continue;
+                if (ContainsMatchingRecipient(ccList, r)) continue;
+                ccList.Add(r);
+            }
+
+            var formattedTo = new List<string>();
+            foreach (var r in toList)
+            {
+                string f = FormatApprovalRecipient(r);
+                if (!string.IsNullOrWhiteSpace(f)) formattedTo.Add(f);
+            }
+
+            var formattedCc = new List<string>();
+            foreach (var r in ccList)
+            {
+                string f = FormatApprovalRecipient(r);
+                if (!string.IsNullOrWhiteSpace(f)) formattedCc.Add(f);
+            }
+
+            proposedTo = string.Join("; ", formattedTo);
+            proposedCc = string.Join("; ", formattedCc);
+        }
+
+        public static bool RecipientsMatch(ApprovalRecipient a, ApprovalRecipient b)
+        {
+            if (a == null || b == null) return false;
+            string smtpA = (a.SmtpAddress ?? string.Empty).Trim();
+            string smtpB = (b.SmtpAddress ?? string.Empty).Trim();
+            bool hasSmtpA = smtpA.IndexOf('@') > 0;
+            bool hasSmtpB = smtpB.IndexOf('@') > 0;
+
+            if (hasSmtpA && hasSmtpB)
+            {
+                return string.Equals(smtpA, smtpB, StringComparison.OrdinalIgnoreCase);
+            }
+
+            string normA = NormalizeRecipientNameForComparison(a.DisplayName);
+            string normB = NormalizeRecipientNameForComparison(b.DisplayName);
+            if (normA.Length > 0 && normB.Length > 0 &&
+                string.Equals(normA, normB, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            // Also handle an entry where display name itself holds an email address
+            if (hasSmtpA && !hasSmtpB && normB.Length > 0 &&
+                string.Equals(smtpA, normB, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+            if (hasSmtpB && !hasSmtpA && normA.Length > 0 &&
+                string.Equals(smtpB, normA, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+            return false;
+        }
+
+        private static bool ContainsMatchingRecipient(List<ApprovalRecipient> list, ApprovalRecipient candidate)
+        {
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (RecipientsMatch(list[i], candidate)) return true;
+            }
+            return false;
+        }
+
+        private static string CleanRecipientName(string name)
+        {
+            string s = (name ?? string.Empty).Trim();
+            if (s.Length >= 2 && ((s[0] == '"' && s[s.Length - 1] == '"') || (s[0] == '\'' && s[s.Length - 1] == '\'')))
+            {
+                s = s.Substring(1, s.Length - 2).Trim();
+            }
+            return s;
+        }
+
+        private static string NormalizeRecipientNameForComparison(string name)
+        {
+            string cleaned = CleanRecipientName(name);
+            if (cleaned.Length == 0) return string.Empty;
+            cleaned = Regex.Replace(cleaned, @"\s+", " ");
+            int comma = cleaned.IndexOf(',');
+            if (comma > 0 && comma == cleaned.LastIndexOf(','))
+            {
+                string last = cleaned.Substring(0, comma).Trim();
+                string first = cleaned.Substring(comma + 1).Trim();
+                if (first.Length > 0 && last.Length > 0)
+                {
+                    cleaned = first + " " + last;
+                }
+            }
+            return cleaned;
         }
 
         /// <summary>

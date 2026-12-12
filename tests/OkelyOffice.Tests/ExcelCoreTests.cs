@@ -195,6 +195,20 @@ namespace OkelyOffice.Tests
             Assert.Contains("FORECAST.ETS.CONFINT", departs.Formula);
             Assert.Contains("FORECAST.ETS.CONFINT", within.Formula);
             Assert.Contains("\"TEXT\"", DefinedNameCatalog.FindByName("Okely_Check").Formula);
+            Assert.Contains("ROUND(ABS(second_amount-first_amount),-round_power)=0", DefinedNameCatalog.FindByName("Okely_Check").Formula);
+
+            // Formula audit hygiene: all parameters are readable snake_case and never collide with A1/R1C1 addresses
+            var a1CellRx = new System.Text.RegularExpressions.Regex("^[A-Za-z]{1,3}[0-9]+$");
+            foreach (var spec in DefinedNameCatalog.AllIncludingTaxReview)
+            {
+                foreach (string param in spec.Parameters)
+                {
+                    Assert.IsFalse(a1CellRx.IsMatch(param), $"Parameter '{param}' on {spec.Name} looks like an A1 cell address.");
+                    Assert.IsFalse(string.Equals(param, "r", StringComparison.OrdinalIgnoreCase) || string.Equals(param, "c", StringComparison.OrdinalIgnoreCase),
+                        $"Parameter '{param}' on {spec.Name} collides with reserved R1C1 name.");
+                    Assert.IsTrue(param == param.ToLowerInvariant(), $"Parameter '{param}' on {spec.Name} should use snake_case.");
+                }
+            }
 
             // Q25: Okely_Narrative_Analysis defaults to ALL/ANY and calls Okely_Percent_Change; Okely_Narrative_Movement accepts label
             var narrAnalysis = DefinedNameCatalog.FindByName("Okely_Narrative_Analysis");
@@ -217,7 +231,7 @@ namespace OkelyOffice.Tests
             // _xlfn. / _xlpm. COM normalization
             string comFormula = DefinedNameCatalog.ToExcelComRefersTo(DefinedNameCatalog.FindByName("Okely_SafeDivide").Formula);
             Assert.Contains("_xlfn.LAMBDA(", comFormula);
-            Assert.Contains("_xlpm.num", comFormula);
+            Assert.Contains("_xlpm.numerator", comFormula);
             Assert.Contains("_xlfn.ISOMITTED(", comFormula);
         }
 
@@ -242,7 +256,7 @@ namespace OkelyOffice.Tests
             var inlined = FormulaTransformer.TryInlineLibraryCalls("=Okely_SafeDivide(A1,B1,0)", installed);
             Assert.IsTrue(inlined.Success);
             Assert.DoesNotContain("Okely_SafeDivide", inlined.InlinedFormula);
-            Assert.Contains("LAMBDA(num,den,[fallback]", inlined.InlinedFormula);
+            Assert.Contains("LAMBDA(numerator,denominator,[fallback]", inlined.InlinedFormula);
 
             // Q29: Structured reference involving library name is rejected
             var badStruct = FormulaTransformer.TryInlineLibraryCalls("=SUM(Table1[Okely_SafeDivide])", installed);

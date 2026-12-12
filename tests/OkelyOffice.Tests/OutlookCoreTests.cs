@@ -462,5 +462,54 @@ namespace OkelyOffice.Tests
                 try { System.IO.Directory.Delete(tempRoot, true); } catch { }
             }
         }
+
+        [Test]
+        public static void ApprovalRecipientsRemoveCurrentUserFromCcDeduplicateAndPreserveOtherRecipients()
+        {
+            var self = new[]
+            {
+                new ApprovalRecipient { DisplayName = "Brooks, Taylor", SmtpAddress = "taylor.brooks@example.invalid" }
+            };
+            var sender = new ApprovalRecipient { DisplayName = "Alex Rivera", SmtpAddress = "alex.rivera@example.invalid" };
+            var origTo = new[]
+            {
+                new ApprovalRecipient { DisplayName = "Taylor Brooks", SmtpAddress = "taylor.brooks@example.invalid" },
+                new ApprovalRecipient { DisplayName = "Jordan Chen", SmtpAddress = "jordan.chen@example.invalid" }
+            };
+            var origCc = new[]
+            {
+                new ApprovalRecipient { DisplayName = "Brooks, Taylor", SmtpAddress = "TAYLOR.BROOKS@EXAMPLE.INVALID" },
+                new ApprovalRecipient { DisplayName = "Sam Lee", SmtpAddress = "sam.lee@example.invalid" },
+                new ApprovalRecipient { DisplayName = "Alex Rivera", SmtpAddress = "alex.rivera@example.invalid" },
+                new ApprovalRecipient { DisplayName = "Jordan Chen", SmtpAddress = "jordan.chen@example.invalid" }
+            };
+
+            // Received mail: sender moves to To; current user, sender, and duplicates are removed from Cc
+            PromptTemplates.BuildProposedApprovalRecipients(true, sender, origTo, origCc, self, out string proposedTo, out string proposedCc);
+            Assert.AreEqual("Alex Rivera <alex.rivera@example.invalid>", proposedTo);
+            Assert.AreEqual("Jordan Chen <jordan.chen@example.invalid>; Sam Lee <sam.lee@example.invalid>", proposedCc);
+
+            // Name-only matching handles "Last, First" vs "First Last" when SMTP is unavailable
+            var nameOnlySelf = new[] { new ApprovalRecipient { DisplayName = "Brooks, Taylor" } };
+            var parsedCc = PromptTemplates.ParseRecipientString("\"Taylor Brooks\"; \"Chen, Jordan\" <jordan.chen@example.invalid>; taylor.brooks@example.invalid");
+            PromptTemplates.BuildProposedApprovalRecipients(
+                isSentMail: false,
+                sender: null,
+                originalTo: new[] { new ApprovalRecipient { DisplayName = "Alex Rivera", SmtpAddress = "alex.rivera@example.invalid" } },
+                originalCc: parsedCc,
+                currentUserIdentities: new[] { nameOnlySelf[0], self[0] },
+                out string draftTo,
+                out string draftCc);
+            Assert.AreEqual("Alex Rivera <alex.rivera@example.invalid>", draftTo);
+            Assert.AreEqual("Chen, Jordan <jordan.chen@example.invalid>", draftCc);
+
+            // Different person sharing the same display name with a distinct SMTP address is NOT removed
+            var sameNameOtherPerson = new[]
+            {
+                new ApprovalRecipient { DisplayName = "Taylor Brooks", SmtpAddress = "other.taylor@example.invalid" }
+            };
+            PromptTemplates.BuildProposedApprovalRecipients(true, sender, sameNameOtherPerson, null, self, out _, out string keptOtherCc);
+            Assert.AreEqual("Taylor Brooks <other.taylor@example.invalid>", keptOtherCc);
+        }
     }
 }

@@ -119,19 +119,25 @@ namespace OkelyOffice.Outlook
                     }
                 }
 
-                string proposedTo = GetRecipientDisplayList(source, OlTo);
-                string proposedCc = GetRecipientDisplayList(source, OlCC);
-                if (isSentMail)
-                {
-                    // For a sent/received email, propose replying to its sender with original To+Cc in Cc
-                    var ccParts = new List<string>();
-                    if (!string.IsNullOrWhiteSpace(proposedTo)) ccParts.Add(proposedTo);
-                    if (!string.IsNullOrWhiteSpace(proposedCc)) ccParts.Add(proposedCc);
-                    proposedCc = string.Join("; ", ccParts);
-                    proposedTo = FormatDisplayAddress(
-                        SafeGetString(() => Convert.ToString(source.SenderName)),
-                        OutlookCopyDetailsCommands.ResolveSenderSmtpAddress(source));
-                }
+                var originalTo = GetRecipientEntries(source, OlTo);
+                var originalCc = GetRecipientEntries(source, OlCC);
+                var currentUserIdentities = CollectCurrentUserIdentities(source);
+                ApprovalRecipient senderRecip = isSentMail
+                    ? new ApprovalRecipient
+                    {
+                        DisplayName = SafeGetString(() => Convert.ToString(source.SenderName)),
+                        SmtpAddress = OutlookCopyDetailsCommands.ResolveSenderSmtpAddress(source)
+                    }
+                    : null;
+
+                PromptTemplates.BuildProposedApprovalRecipients(
+                    isSentMail,
+                    senderRecip,
+                    originalTo,
+                    originalCc,
+                    currentUserIdentities,
+                    out string proposedTo,
+                    out string proposedCc);
 
                 int expectedAttachments = GetAttachmentCountReleased(source);
 
@@ -1050,9 +1056,173 @@ namespace OkelyOffice.Outlook
             }
         }
 
-        private static string GetRecipientDisplayList(dynamic mail, int recipientType)
+        private const string PrSmtpAddress = "http://schemas.microsoft.com/mapi/proptag/0x39FE001E";
+
+        private List<ApprovalRecipient> CollectCurrentUserIdentities(dynamic source)
         {
-            var parts = new List<string>();
+            var identities = new List<ApprovalRecipient>();
+
+            // 1. Primary MAPI Session.CurrentUser (Exchange GAL display name + PrimarySmtpAddress)
+            dynamic session = null;
+            dynamic currentUser = null;
+            try
+            {
+                session = _ctrl.App?.Session;
+                if (session != null)
+                {
+                    currentUser = session.CurrentUser;
+                    if (currentUser != null)
+                    {
+                        string cuName = SafeGetString(() => Convert.ToString(currentUser.Name));
+                        string cuSmtp = ResolveAddressEntryIdentity(currentUser, out string exName);
+                        if (string.IsNullOrWhiteSpace(cuSmtp))
+                        {
+                            string rawAddr = SafeGetString(() => Convert.ToString(currentUser.Address));
+                            if (rawAddr.IndexOf('@') > 0) cuSmtp = rawAddr;
+                        }
+                        if (!string.IsNullOrWhiteSpace(cuName) || !string.IsNullOrWhiteSpace(cuSmtp))
+                        {
+                            identities.Add(new ApprovalRecipient { DisplayName = cuName, SmtpAddress = cuSmtp });
+                        }
+                        if (!string.IsNullOrWhiteSpace(exName) && !string.Equals(exName, cuName, StringComparison.OrdinalIgnoreCase))
+                        {
+                            identities.Add(new ApprovalRecipient { DisplayName = exName, SmtpAddress = cuSmtp });
+                        }
+                    }
+                }
+            }
+            catch { }
+            finally
+            {
+                ComHelper.SafeRelease((object)currentUser);
+                ComHelper.SafeRelease((object)session);
+            }
+
+            // 2. Active SendUsingAccount on the item (handles multi-account or non-Exchange profiles)
+            dynamic sendAccount = null;
+            try
+            {
+                sendAccount = source.SendUsingAccount;
+                if (sendAccount != null)
+                {
+                    string accSmtp = SafeGetString(() => Convert.ToString(sendAccount.SmtpAddress));
+                    string accUserName = SafeGetString(() => Convert.ToString(sendAccount.UserName));
+                    string accDisplay = SafeGetString(() => Convert.ToString(sendAccount.DisplayName));
+                    if (!string.IsNullOrWhiteSpace(accSmtp) || !string.IsNullOrWhiteSpace(accUserName))
+                    {
+                        identities.Add(new ApprovalRecipient
+                        {
+                            DisplayName = !string.IsNullOrWhiteSpace(accUserName) ? accUserName : accDisplay,
+                            SmtpAddress = accSmtp
+                        });
+                    }
+                }
+            }
+            catch { }
+            finally
+            {
+                ComHelper.SafeRelease((object)sendAccount);
+            }
+
+            // 3. Fallback to Session.Accounts when CurrentUser had no SMTP (e.g. IMAP/POP3 profile)
+            if (identities.Count == 0)
+            {
+                dynamic accSession = null;
+                dynamic accounts = null;
+                try
+                {
+                    accSession = _ctrl.App?.Session;
+                    accounts = accSession?.Accounts;
+                    if (accounts != null)
+                    {
+                        int count = Convert.ToInt32(accounts.Count);
+                        for (int i = 1; i <= count; i++)
+                        {
+                            dynamic acc = null;
+                            try
+                            {
+                                acc = accounts[i];
+                                string accSmtp = SafeGetString(() => Convert.ToString(acc.SmtpAddress));
+                                string accUserName = SafeGetString(() => Convert.ToString(acc.UserName));
+                                if (!string.IsNullOrWhiteSpace(accSmtp) || !string.IsNullOrWhiteSpace(accUserName))
+                                {
+                                    identities.Add(new ApprovalRecipient { DisplayName = accUserName, SmtpAddress = accSmtp });
+                                }
+                            }
+                            finally
+                            {
+                                ComHelper.SafeRelease((object)acc);
+                            }
+                        }
+                    }
+                }
+                catch { }
+                finally
+                {
+                    ComHelper.SafeRelease((object)accounts);
+                    ComHelper.SafeRelease((object)accSession);
+                }
+            }
+
+            return identities;
+        }
+
+        private static string ResolveAddressEntryIdentity(dynamic recipientOrUser, out string exchangeName)
+        {
+            exchangeName = string.Empty;
+            dynamic entry = null;
+            dynamic exUser = null;
+            try
+            {
+                entry = recipientOrUser.AddressEntry;
+                if (entry == null) return string.Empty;
+
+                if (string.Equals(SafeGetString(() => Convert.ToString(entry.Type)), "EX", StringComparison.OrdinalIgnoreCase))
+                {
+                    try
+                    {
+                        exUser = entry.GetExchangeUser();
+                        if (exUser != null)
+                        {
+                            exchangeName = SafeGetString(() => Convert.ToString(exUser.Name));
+                            string smtp = SafeGetString(() => Convert.ToString(exUser.PrimarySmtpAddress));
+                            if (!string.IsNullOrWhiteSpace(smtp)) return smtp;
+                        }
+                    }
+                    catch { }
+                }
+
+                dynamic pa = null;
+                try
+                {
+                    pa = entry.PropertyAccessor;
+                    if (pa != null)
+                    {
+                        string smtp = SafeGetString(() => Convert.ToString(pa.GetProperty(PrSmtpAddress)));
+                        if (smtp.IndexOf('@') > 0) return smtp;
+                    }
+                }
+                catch { }
+                finally
+                {
+                    ComHelper.SafeRelease((object)pa);
+                }
+
+                string raw = SafeGetString(() => Convert.ToString(entry.Address));
+                if (raw.IndexOf('@') > 0) return raw;
+            }
+            catch { }
+            finally
+            {
+                ComHelper.SafeRelease((object)exUser);
+                ComHelper.SafeRelease((object)entry);
+            }
+            return string.Empty;
+        }
+
+        private static List<ApprovalRecipient> GetRecipientEntries(dynamic mail, int recipientType)
+        {
+            var entries = new List<ApprovalRecipient>();
             dynamic recips = null;
             try
             {
@@ -1067,8 +1237,10 @@ namespace OkelyOffice.Outlook
                         if (Convert.ToInt32(r.Type) != recipientType) continue;
                         string name = SafeGetString(() => Convert.ToString(r.Name));
                         string addr = ResolveRecipientSmtp(r);
-                        string formatted = FormatDisplayAddress(name, addr);
-                        if (!string.IsNullOrWhiteSpace(formatted)) parts.Add(formatted);
+                        if (!string.IsNullOrWhiteSpace(name) || !string.IsNullOrWhiteSpace(addr))
+                        {
+                            entries.Add(new ApprovalRecipient { DisplayName = name, SmtpAddress = addr });
+                        }
                     }
                     finally
                     {
@@ -1082,10 +1254,11 @@ namespace OkelyOffice.Outlook
                 ComHelper.SafeRelease((object)recips);
             }
 
-            if (parts.Count > 0) return string.Join("; ", parts);
-            return recipientType == OlTo
+            if (entries.Count > 0) return entries;
+            string rawFallback = recipientType == OlTo
                 ? SafeGetString(() => Convert.ToString(mail.To))
                 : SafeGetString(() => Convert.ToString(mail.CC));
+            return PromptTemplates.ParseRecipientString(rawFallback);
         }
 
         private static string ResolveRecipientSmtp(dynamic recipient)
@@ -1141,15 +1314,6 @@ namespace OkelyOffice.Outlook
             }
             string fallback = SafeGetString(() => Convert.ToString(recipient.Address));
             return fallback.IndexOf('@') > 0 ? fallback : string.Empty;
-        }
-
-        private static string FormatDisplayAddress(string name, string smtp)
-        {
-            string n = (name ?? string.Empty).Trim();
-            string a = (smtp ?? string.Empty).Trim();
-            if (n.Length == 0) return a;
-            if (a.Length == 0 || string.Equals(n, a, StringComparison.OrdinalIgnoreCase)) return n;
-            return $"{n} <{a}>";
         }
 
         private static string ReadLiveText(dynamic mail, dynamic wordEditor)

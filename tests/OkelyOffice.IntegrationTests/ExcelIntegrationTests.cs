@@ -551,7 +551,14 @@ namespace OkelyOffice.IntegrationTests
                 new[] { "NarrativeMovement from zero", "=ISNUMBER(SEARCH(\"Review: from zero\",Okely_Narrative_Movement(\"Amount\",100,0,500,0.1,\"DIFF\",\"PERCENT\")))" },
                 new[] { "TaxReview invalid basis", "=ISNUMBER(SEARCH(\"Invalid AmountBasis\",Okely_Tax_Analysis_SearchTerms(\"lease\",,,,,,,\"INVALID\")))" },
                 new[] { "TaxReview invalid mode", "=ISNUMBER(SEARCH(\"Invalid ThresholdBasis\",Okely_Tax_Analysis_SearchTerms(\"lease\",,,,,,,\"DIFF\",\"INVALID\")))" },
-                new[] { "TaxReview incomplete secondary description", "=ISNUMBER(SEARCH(\"Incomplete description\",Okely_Tax_Analysis_SearchTerms(\"lease\",NA())))" }
+                new[] { "TaxReview incomplete secondary description", "=ISNUMBER(SEARCH(\"Incomplete description\",Okely_Tax_Analysis_SearchTerms(\"lease\",NA())))" },
+                new[] { "Audit: Check symmetric tolerance", "=AND(Okely_Check(100.49,100.51,0)=TRUE,ABS(Okely_Check(99.51,100.49,0)-0.98)<0.000001)" },
+                new[] { "Audit: SearchContains empty text returns #N/A", "=ISNA(Okely_SearchContains(\"\",{\"alpha\";\"beta\"},{1;2}))" },
+                new[] { "Audit: Rolling rejects fractional, zero, or text window", "=AND(ISNA(Okely_Rolling_Average({1,2,3},2.5)),ISNA(Okely_Rolling_Sum({1,2,3},0)),ISNA(Okely_Rolling_Average({1,2,3},\"bad\")))" },
+                new[] { "Audit: Movement functions propagate #N/A instead of Review from zero", "=AND(ISNA(Okely_SignificantMovement(NA(),100,50,0.1)),ISNA(Okely_Narrative_Analysis(NA(),100,50,0.1)),ISNA(Okely_Narrative_Movement(\"Rev\",NA(),100,50,0.1)))" },
+                new[] { "Audit: Margin/Markup/TaxEffect return TEXT on text inputs", "=AND(Okely_Finance_MarginOnSellingPrice(\"bad\",80)=\"TEXT\",Okely_Finance_MarkupOnCost(100,\"bad\")=\"TEXT\",Okely_Tax_Effect(100,0.3,\"bad\")=\"TEXT\")" },
+                new[] { "Audit: TaxReview trims whitespace on basis/mode and handles invalid threshold inputs", "=AND(ISNUMBER(SEARCH(\"Lease\",Okely_Tax_Analysis_SearchTerms(\"lease\",,,500,100,50,0.1,\" either \",\" any \"))),ISNUMBER(SEARCH(\"Invalid option\",Okely_Tax_Analysis_SearchTerms(\"lease\",,,500,100,\"bad\",0.1))),ISNUMBER(SEARCH(\"Invalid option\",Okely_Tax_Analysis_SearchTerms(\"lease\",,,500,100,1/0,0.1))))" },
+                new[] { "Audit: RemoveBlankRowsCols preserves zeros and errors", "=AND(ROWS(Okely_Format_RemoveBlankRowsCols({1,\"\";0,\"\";\"\",\"\"}))=2,ISNA(INDEX(Okely_Format_RemoveBlankRowsCols({#N/A,\"\";\"\",\"\"}),1,1)))" }
             };
             foreach (var sample in cases)
             {
