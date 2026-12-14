@@ -30,6 +30,7 @@
     <Compile Include="ComEventSink.cs" />
     <Compile Include="ClipboardHelper.cs" />
     <Compile Include="KnownFolderHelper.cs" />
+    <Compile Include="Dialogs\WindowsFolderPicker.cs" />
     <Compile Include="Dialogs\UiPrompts.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

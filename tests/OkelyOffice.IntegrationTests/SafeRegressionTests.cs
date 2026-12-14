@@ -77,6 +77,7 @@ namespace OkelyOffice.IntegrationTests
                 Check(ctx, "Outlook", "Custom .txt and .md prompt loading via OutlookController updates tooltip, exports, and resets cleanly to defaults", OutlookCustomPromptImportAndReset);
                 Check(ctx, "Outlook", "Approval removes current Outlook user from proposed Cc on received mail", ApprovalRemovesCurrentUserFromCc);
                 Check(ctx, "Outlook", "Prompt MSG writer enforces UTF-8, flushes detached copy before SaveAs, verifies read-back, and deletes corrupt exports", PromptMsgWriterSyncsUtf8SavesDetachedCopyAndVerifiesReadBack);
+                Check(ctx, "Outlook", "Session export folder uses Windows IFileOpenDialog folder picker, opens at current folder, preserves cancel, and supports Reset to Downloads", OutlookSaveFolderUsesModernWindowsFolderPickerAndPreservesCancelAndReset);
                 UiPrompts.ClearLastNotification();
                 if (directOffice)
                 {
@@ -1106,6 +1107,101 @@ namespace OkelyOffice.IntegrationTests
             }
         }
 
+        private static void OutlookSaveFolderUsesModernWindowsFolderPickerAndPreservesCancelAndReset()
+        {
+            // 1. Verify ResolveExistingInitialFolder ancestor walk & fallback logic
+            string tempRoot = CreateTempExportDir();
+            string oneDriveLike = Path.Combine(tempRoot, "OneDrive - Sample Org", "FY26 — Tax Exports");
+            string fallbackDir = Path.Combine(tempRoot, "DownloadsFallback");
+            Directory.CreateDirectory(oneDriveLike);
+            Directory.CreateDirectory(fallbackDir);
+
+            Require(string.Equals(
+                WindowsFolderPicker.ResolveExistingInitialFolder(oneDriveLike, fallbackDir),
+                Path.GetFullPath(oneDriveLike),
+                StringComparison.OrdinalIgnoreCase));
+            string missingChild = Path.Combine(oneDriveLike, "DeletedSubfolder", "Deep");
+            Require(string.Equals(
+                WindowsFolderPicker.ResolveExistingInitialFolder(missingChild, fallbackDir),
+                Path.GetFullPath(oneDriveLike),
+                StringComparison.OrdinalIgnoreCase));
+            Require(string.Equals(
+                WindowsFolderPicker.ResolveExistingInitialFolder(@"Z:\NonExistent_Okely_Path_99999", fallbackDir),
+                Path.GetFullPath(fallbackDir),
+                StringComparison.OrdinalIgnoreCase));
+
+            // 2. Verify REAL Windows Common Item Dialog (IFileOpenDialog) COM instantiation, options, and SetFolder binding on STA thread
+            MethodInfo inspectMethod = typeof(WindowsFolderPicker).GetMethod("InspectConfiguredDialog", BindingFlags.Static | BindingFlags.NonPublic);
+            Require(inspectMethod != null);
+
+            object[] inspectArgs = { oneDriveLike, fallbackDir, "Select export folder for this Outlook session", 0u, null };
+            inspectMethod.Invoke(null, inspectArgs);
+            uint options = (uint)inspectArgs[3];
+            string dialogFolder = (string)inspectArgs[4];
+            Require((options & 0x00000020u) != 0); // FOS_PICKFOLDERS
+            Require((options & 0x00000040u) != 0); // FOS_FORCEFILESYSTEM
+            Require((options & 0x00000800u) != 0); // FOS_PATHMUSTEXIST
+            Require((options & 0x00000008u) != 0); // FOS_NOCHANGEDIR
+            Require(string.Equals(Path.GetFullPath(dialogFolder), Path.GetFullPath(oneDriveLike), StringComparison.OrdinalIgnoreCase));
+
+            // Missing initial folder walks up to nearest existing parent inside real IFileOpenDialog
+            object[] missingArgs = { missingChild, fallbackDir, "Select export folder for this Outlook session", 0u, null };
+            inspectMethod.Invoke(null, missingArgs);
+            Require(string.Equals(Path.GetFullPath((string)missingArgs[4]), Path.GetFullPath(oneDriveLike), StringComparison.OrdinalIgnoreCase));
+
+            // Completely unavailable path falls back to default Downloads folder inside real IFileOpenDialog
+            object[] fallbackArgs = { @"Z:\NonExistent_Okely_Path_99999", fallbackDir, "Select export folder for this Outlook session", 0u, null };
+            inspectMethod.Invoke(null, fallbackArgs);
+            Require(string.Equals(Path.GetFullPath((string)fallbackArgs[4]), Path.GetFullPath(fallbackDir), StringComparison.OrdinalIgnoreCase));
+
+            // 3. Verify OutlookController + SaveFolder command: default Downloads, select OneDrive folder, cancel keeps unchanged, blank selection keeps unchanged, Reset restores Downloads
+            string defaultDownloads = OkelyOffice.ComInterop.KnownFolderHelper.GetDownloadsFolder();
+            object controller = Create("Outlook", "OutlookController", new FakeCom());
+            PropertyInfo sessionProp = controller.GetType().GetProperty("SessionExportFolder");
+            Require(string.Equals((string)sessionProp.GetValue(controller), defaultDownloads, StringComparison.OrdinalIgnoreCase));
+
+            string observedCurrent = null;
+            string observedDefault = null;
+            Func<string, string, SaveFolderChoice> nextChoice = null;
+            UiPrompts.AutomationHook = new SaveFolderHook((cur, def) =>
+            {
+                observedCurrent = cur;
+                observedDefault = def;
+                return nextChoice(cur, def);
+            });
+            try
+            {
+                // Pick new OneDrive-style folder
+                nextChoice = (cur, def) => new SaveFolderChoice { Cancelled = false, SelectedFolder = oneDriveLike };
+                Call(controller, "ExecuteExportOrApprovalAction", "SaveFolder", null);
+                Require(string.Equals(observedCurrent, defaultDownloads, StringComparison.OrdinalIgnoreCase));
+                Require(string.Equals(observedDefault, defaultDownloads, StringComparison.OrdinalIgnoreCase));
+                Require(string.Equals((string)sessionProp.GetValue(controller), oneDriveLike, StringComparison.OrdinalIgnoreCase));
+                Require(((string)Call(controller, "GetSaveFolderSupertip")).Contains(oneDriveLike));
+
+                // Cancel leaves current folder unchanged and opened with the updated current folder
+                nextChoice = (cur, def) => new SaveFolderChoice { Cancelled = true };
+                Call(controller, "ExecuteExportOrApprovalAction", "SaveFolder", null);
+                Require(string.Equals(observedCurrent, oneDriveLike, StringComparison.OrdinalIgnoreCase));
+                Require(string.Equals((string)sessionProp.GetValue(controller), oneDriveLike, StringComparison.OrdinalIgnoreCase));
+
+                // Defensive: empty SelectedFolder without ResetToDownloads also leaves current folder unchanged
+                nextChoice = (cur, def) => new SaveFolderChoice { Cancelled = false, ResetToDownloads = false, SelectedFolder = "   " };
+                Call(controller, "ExecuteExportOrApprovalAction", "SaveFolder", null);
+                Require(string.Equals((string)sessionProp.GetValue(controller), oneDriveLike, StringComparison.OrdinalIgnoreCase));
+
+                // Reset to Downloads restores the real default Downloads folder
+                nextChoice = (cur, def) => new SaveFolderChoice { Cancelled = false, ResetToDownloads = true, SelectedFolder = def };
+                Call(controller, "ExecuteExportOrApprovalAction", "SaveFolder", null);
+                Require(string.Equals(observedCurrent, oneDriveLike, StringComparison.OrdinalIgnoreCase));
+                Require(string.Equals((string)sessionProp.GetValue(controller), defaultDownloads, StringComparison.OrdinalIgnoreCase));
+            }
+            finally
+            {
+                UiPrompts.AutomationHook = null;
+            }
+        }
+
         private static string CreateTempExportDir()
         {
             string dir = Path.Combine(Path.GetDirectoryName(_payload), "exp_" + Guid.NewGuid().ToString("N"));
@@ -1672,6 +1768,19 @@ namespace OkelyOffice.IntegrationTests
         public BasisPointsChoice PromptBasisPoints() => BasisPointsChoice.Cancel;
         public List<string> PromptNamePicker(IReadOnlyList<DefinedNameSpec> names) => null;
         public SaveFolderChoice PromptSaveFolder(string currentFolder, string defaultDownloads) => null;
+        public void Notify(string level, string title, string message) { }
+    }
+
+    internal sealed class SaveFolderHook : IUiAutomationHook
+    {
+        private readonly Func<string, string, SaveFolderChoice> _handler;
+        public SaveFolderHook(Func<string, string, SaveFolderChoice> handler) { _handler = handler; }
+        public bool? Confirm(string title, string message) => true;
+        public string PromptText(string title, string prompt, string initial) => initial;
+        public ConvertAmountsOptions PromptConvertAmounts(bool showPlainGeneralOptIn) => null;
+        public BasisPointsChoice PromptBasisPoints() => BasisPointsChoice.Cancel;
+        public List<string> PromptNamePicker(IReadOnlyList<DefinedNameSpec> names) => null;
+        public SaveFolderChoice PromptSaveFolder(string currentFolder, string defaultDownloads) => _handler(currentFolder, defaultDownloads);
         public void Notify(string level, string title, string message) { }
     }
 }

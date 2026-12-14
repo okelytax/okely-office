@@ -609,7 +609,8 @@ namespace OkelyOffice.ComInterop.Dialogs
                     Left = 14,
                     Top = 14,
                     Width = 452,
-                    Height = 90
+                    Height = 90,
+                    AutoEllipsis = true
                 };
 
                 var choice = new SaveFolderChoice { Cancelled = true };
@@ -619,16 +620,17 @@ namespace OkelyOffice.ComInterop.Dialogs
 
                 btnBrowse.Click += (s, e) =>
                 {
-                    using (var fbd = new FolderBrowserDialog())
+                    if (WindowsFolderPicker.TryPickFolder(
+                        form.Handle,
+                        currentFolder,
+                        defaultDownloads,
+                        "Select export folder for this Outlook session",
+                        out string selectedPath) &&
+                        !string.IsNullOrWhiteSpace(selectedPath))
                     {
-                        fbd.SelectedPath = currentFolder;
-                        fbd.Description = "Select export folder for this Outlook session";
-                        if (fbd.ShowDialog() == DialogResult.OK && !string.IsNullOrWhiteSpace(fbd.SelectedPath))
-                        {
-                            choice = new SaveFolderChoice { Cancelled = false, SelectedFolder = fbd.SelectedPath };
-                            form.DialogResult = DialogResult.OK;
-                            form.Close();
-                        }
+                        choice = new SaveFolderChoice { Cancelled = false, SelectedFolder = selectedPath };
+                        form.DialogResult = DialogResult.OK;
+                        form.Close();
                     }
                 };
                 btnReset.Click += (s, e) =>

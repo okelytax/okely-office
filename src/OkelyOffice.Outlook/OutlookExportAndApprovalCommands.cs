@@ -76,7 +76,18 @@ namespace OkelyOffice.Outlook
             string defaultDownloads = KnownFolderHelper.GetDownloadsFolder();
             SaveFolderChoice choice = UiPrompts.PromptSaveFolder(_ctrl.SessionExportFolder, defaultDownloads);
             if (choice == null || choice.Cancelled) return;
-            _ctrl.SessionExportFolder = choice.ResetToDownloads ? defaultDownloads : choice.SelectedFolder;
+            if (choice.ResetToDownloads)
+            {
+                _ctrl.SessionExportFolder = defaultDownloads;
+            }
+            else if (!string.IsNullOrWhiteSpace(choice.SelectedFolder))
+            {
+                _ctrl.SessionExportFolder = choice.SelectedFolder;
+            }
+            else
+            {
+                return;
+            }
             _ctrl.InvalidateAllRibbons();
         }
 

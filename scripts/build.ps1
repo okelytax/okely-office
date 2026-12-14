@@ -2,7 +2,7 @@
 param(
     [ValidateSet('Release', 'Debug')]
     [string]$Configuration = 'Release',
-    [string]$Version = '2026-12-11',
+    [string]$Version = '2026-12-14',
     [string]$BuildDate = ([TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTimeOffset]::UtcNow, 'W. Australia Standard Time').ToString('yyyy-MM-dd')),
     [string]$DotNetPath = ''
 )
