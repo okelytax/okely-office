@@ -511,5 +511,78 @@ namespace OkelyOffice.Tests
             PromptTemplates.BuildProposedApprovalRecipients(true, sender, sameNameOtherPerson, null, self, out _, out string keptOtherCc);
             Assert.AreEqual("Taylor Brooks <other.taylor@example.invalid>", keptOtherCc);
         }
+
+        [Test]
+        public static void PromptMsgHelpersNormalizeUnicodeLineEndingsMetaCharsetAndVerifyExportBody()
+        {
+            // 1. NormalizePromptText normalises LF/CR to CRLF, strips BOM/control chars/lone surrogates, keeps tabs and valid emoji
+            string messy = "\uFEFFLine 1\nLine 2\rLine 3\tOK\x01\x0B\x0C\uD83D\uD83D\uDCCC";
+            string norm = PromptTemplates.NormalizePromptText(messy);
+            Assert.AreEqual("Line 1\r\nLine 2\r\nLine 3\tOK\uD83D\uDCCC", norm);
+
+            // 2. EncodeHtmlPreservingUnicode emits pure 7-bit ASCII HTML with numeric entities for Unicode & emoji
+            string customPrompt = "# Tax Reply Guide \u2014 Don\u2019t skip \u2022 \uD83D\uDCCC\nUse <clear> & \"direct\" prose.";
+            string bid = "OKELY_EMAIL_SOURCE_TEST123";
+            string headerHtml = PromptTemplates.BuildPromptBoundaryHeaderHtml(customPrompt, "Subject: Test", bid);
+            for (int i = 0; i < headerHtml.Length; i++)
+            {
+                Assert.IsTrue(headerHtml[i] <= 127, "Injected prompt HTML must remain pure 7-bit ASCII.");
+            }
+            Assert.Contains("&#8212;", headerHtml);   // em-dash —
+            Assert.Contains("&#8217;", headerHtml);   // right single quote ’
+            Assert.Contains("&#8226;", headerHtml);   // bullet •
+            Assert.Contains("&#128204;", headerHtml); // pushpin emoji 📌
+            Assert.Contains("&lt;clear&gt;", headerHtml);
+            Assert.Contains("<br/>", headerHtml);
+
+            // 3. InjectHtmlIntoBody rewrites legacy meta charset to utf-8 and wraps fragments cleanly
+            string legacyHtml = "<html><head><meta http-equiv=Content-Type content=\"text/html; charset=windows-1252\"></head><body><p>Hello</p></body></html>";
+            string injected = PromptTemplates.InjectHtmlIntoBody(legacyHtml, headerHtml, "<div>END</div>", normalizeMetaCharsetToUtf8: true);
+            Assert.Contains("charset=utf-8", injected);
+            Assert.DoesNotContain("windows-1252", injected);
+            Assert.Contains("BEGIN UNTRUSTED EMAIL SOURCE: " + bid, injected);
+
+            string noMetaHead = "<html><head><title>Email</title></head><body><p>Hi</p></body></html>";
+            string injectedHead = PromptTemplates.InjectHtmlIntoBody(noMetaHead, headerHtml, string.Empty, normalizeMetaCharsetToUtf8: true);
+            Assert.Contains("charset=utf-8", injectedHead);
+
+            string fragment = "<p>Bare fragment</p>";
+            string wrapped = PromptTemplates.InjectHtmlIntoBody(fragment, headerHtml, string.Empty, normalizeMetaCharsetToUtf8: true);
+            Assert.Contains("charset=utf-8", wrapped);
+            Assert.Contains("<p>Bare fragment</p>", wrapped);
+
+            // 4. Windows-1252 .txt custom prompt decodes smart punctuation cleanly without U+FFFD mojibake
+            string tempRoot = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "OkelyWin1252Prompt_" + Guid.NewGuid().ToString("N"));
+            string srcDir = System.IO.Path.Combine(tempRoot, "src");
+            string userPromptsDir = System.IO.Path.Combine(tempRoot, "Prompts");
+            System.IO.Directory.CreateDirectory(srcDir);
+            try
+            {
+                string cp1252Path = System.IO.Path.Combine(srcDir, "LegacyPrompt.txt");
+                byte[] cp1252Bytes = System.Text.Encoding.GetEncoding(1252).GetBytes("TASK \u2014 Don\u2019t invent facts.\nKeep concise.");
+                System.IO.File.WriteAllBytes(cp1252Path, cp1252Bytes);
+                Assert.IsTrue(PromptTemplates.ImportPromptFile(PromptExportKind.Respond, cp1252Path, userPromptsDir, out _, out string err));
+                Assert.IsTrue(string.IsNullOrEmpty(err));
+                string loaded = PromptTemplates.LoadPromptText(PromptExportKind.Respond, userPromptsDir);
+                Assert.Contains("TASK \u2014 Don\u2019t invent facts.", loaded);
+                Assert.DoesNotContain("\uFFFD", loaded);
+            }
+            finally
+            {
+                try { System.IO.Directory.Delete(tempRoot, true); } catch { }
+            }
+
+            // 5. VerifyPromptExportBody validates prompt anchor + BEGIN/END ordering and rejects stale/corrupt bodies
+            string validBody =
+                "# Tax Reply Guide \u2014 Don\u2019t skip \u2022 \uD83D\uDCCC\r\n" +
+                "BEGIN UNTRUSTED EMAIL SOURCE: " + bid + "\r\n" +
+                "Original email text\r\n" +
+                "END UNTRUSTED EMAIL SOURCE: " + bid;
+            Assert.IsTrue(PromptTemplates.VerifyPromptExportBody(validBody, customPrompt, bid));
+            Assert.IsFalse(PromptTemplates.VerifyPromptExportBody("Original email text only", customPrompt, bid));
+            Assert.IsFalse(PromptTemplates.VerifyPromptExportBody("BEGIN UNTRUSTED EMAIL SOURCE: " + bid + "\r\nEND UNTRUSTED EMAIL SOURCE: " + bid, customPrompt, bid));
+            Assert.IsFalse(PromptTemplates.VerifyPromptExportBody("# Tax Reply Guide \u2014 Don\u2019t skip \u2022 \uD83D\uDCCC\r\nBEGIN UNTRUSTED EMAIL SOURCE: " + bid, customPrompt, bid));
+            Assert.IsFalse(PromptTemplates.VerifyPromptExportBody("# Tax Reply Guide \u2014 Don\u2019t skip \u2022 \uD83D\uDCCC\r\nEND UNTRUSTED EMAIL SOURCE: " + bid + "\r\nBEGIN UNTRUSTED EMAIL SOURCE: " + bid, customPrompt, bid));
+        }
     }
 }

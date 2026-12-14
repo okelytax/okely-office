@@ -47,6 +47,22 @@ namespace OkelyOffice.Core.Outlook
             @"^\s*(?:(?:\[\s*FOR\s+REVIEW\s*\]|\[\s*\]|(?:RE|FW|FWD)\s*:)\s*)+",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
+        private static readonly Regex MetaCharsetRegex = new Regex(
+            @"(<meta\b[^>]*\bcharset\s*=\s*[""']?)([A-Za-z0-9._-]+)",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+        private static readonly Regex HeadOpenRegex = new Regex(
+            @"<head\b[^>]*>",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+        private static readonly Regex BodyOpenRegex = new Regex(
+            @"<body\b[^>]*>",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+        private static readonly Regex WhitespaceRunRegex = new Regex(
+            @"\s+",
+            RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
         public const int MaxPromptFileBytes = 256 * 1024;
 
         public static string GetTemplateStem(PromptExportKind kind)
@@ -147,10 +163,10 @@ namespace OkelyOffice.Core.Outlook
                     {
                         if (TryFindPromptFileInDirectory(kind, dir, out string path))
                         {
-                            string raw = File.ReadAllText(path, Encoding.UTF8);
+                            string raw = ReadPromptFileText(path, rejectBinaryNulls: false);
                             if (!string.IsNullOrWhiteSpace(raw))
                             {
-                                return raw.Trim();
+                                return NormalizePromptText(raw).Trim();
                             }
                         }
                     }
@@ -209,28 +225,12 @@ namespace OkelyOffice.Core.Outlook
                     return false;
                 }
                 byte[] rawBytes = File.ReadAllBytes(sourceFilePath);
-                bool hasUtf16Bom = rawBytes.Length >= 2 &&
-                    ((rawBytes[0] == 0xFF && rawBytes[1] == 0xFE) || (rawBytes[0] == 0xFE && rawBytes[1] == 0xFF));
-                if (!hasUtf16Bom)
-                {
-                    for (int i = 0; i < rawBytes.Length; i++)
-                    {
-                        if (rawBytes[i] == 0)
-                        {
-                            error = "The selected file appears to contain binary data rather than plain text or Markdown.";
-                            return false;
-                        }
-                    }
-                }
-                using (var reader = new StreamReader(sourceFilePath, Encoding.UTF8, detectEncodingFromByteOrderMarks: true))
-                {
-                    rawText = reader.ReadToEnd();
-                }
-                if (rawText.IndexOf('\0') >= 0)
+                if (!TryDecodePromptBytes(rawBytes, rejectBinaryNulls: true, out rawText))
                 {
                     error = "The selected file appears to contain binary data rather than plain text or Markdown.";
                     return false;
                 }
+                rawText = NormalizePromptText(rawText);
             }
             catch (Exception ex)
             {
@@ -352,13 +352,266 @@ namespace OkelyOffice.Core.Outlook
                 if (!File.Exists(path)) return false;
                 var info = new FileInfo(path);
                 if (info.Length == 0 || info.Length > MaxPromptFileBytes) return false;
-                string raw = File.ReadAllText(path, Encoding.UTF8);
+                string raw = ReadPromptFileText(path, rejectBinaryNulls: false);
                 return !string.IsNullOrWhiteSpace(raw);
             }
             catch
             {
                 return false;
             }
+        }
+
+        private static string ReadPromptFileText(string path, bool rejectBinaryNulls)
+        {
+            byte[] rawBytes = File.ReadAllBytes(path);
+            return TryDecodePromptBytes(rawBytes, rejectBinaryNulls, out string decoded) ? decoded : string.Empty;
+        }
+
+        internal static bool TryDecodePromptBytes(byte[] rawBytes, bool rejectBinaryNulls, out string text)
+        {
+            text = string.Empty;
+            if (rawBytes == null || rawBytes.Length == 0) return true;
+
+            Encoding detected = null;
+            int offset = 0;
+            if (rawBytes.Length >= 4 && rawBytes[0] == 0xFF && rawBytes[1] == 0xFE && rawBytes[2] == 0x00 && rawBytes[3] == 0x00)
+            {
+                detected = new UTF32Encoding(bigEndian: false, byteOrderMark: true, throwOnInvalidCharacters: false);
+                offset = 4;
+            }
+            else if (rawBytes.Length >= 4 && rawBytes[0] == 0x00 && rawBytes[1] == 0x00 && rawBytes[2] == 0xFE && rawBytes[3] == 0xFF)
+            {
+                detected = new UTF32Encoding(bigEndian: true, byteOrderMark: true, throwOnInvalidCharacters: false);
+                offset = 4;
+            }
+            else if (rawBytes.Length >= 2 && rawBytes[0] == 0xFF && rawBytes[1] == 0xFE)
+            {
+                detected = Encoding.Unicode;
+                offset = 2;
+            }
+            else if (rawBytes.Length >= 2 && rawBytes[0] == 0xFE && rawBytes[1] == 0xFF)
+            {
+                detected = Encoding.BigEndianUnicode;
+                offset = 2;
+            }
+            else if (rawBytes.Length >= 3 && rawBytes[0] == 0xEF && rawBytes[1] == 0xBB && rawBytes[2] == 0xBF)
+            {
+                detected = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+                offset = 3;
+            }
+
+            if (detected == null)
+            {
+                if (rejectBinaryNulls)
+                {
+                    for (int i = 0; i < rawBytes.Length; i++)
+                    {
+                        if (rawBytes[i] == 0) return false;
+                    }
+                }
+                try
+                {
+                    var strictUtf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+                    text = strictUtf8.GetString(rawBytes);
+                }
+                catch (DecoderFallbackException)
+                {
+                    text = Encoding.GetEncoding(1252).GetString(rawBytes);
+                }
+            }
+            else
+            {
+                try
+                {
+                    text = detected.GetString(rawBytes, offset, rawBytes.Length - offset);
+                }
+                catch (DecoderFallbackException)
+                {
+                    text = Encoding.GetEncoding(1252).GetString(rawBytes, offset, rawBytes.Length - offset);
+                }
+            }
+
+            if (rejectBinaryNulls && text.IndexOf('\0') >= 0)
+            {
+                text = string.Empty;
+                return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Normalises line endings to CRLF and strips BOM/disallowed control characters and lone surrogates
+        /// so custom .txt/.md prompts write cleanly into Outlook WordEditor, HTMLBody, and Unicode MSG streams.
+        /// </summary>
+        public static string NormalizePromptText(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return string.Empty;
+            string s = text;
+            if (s[0] == '\uFEFF') s = s.Substring(1);
+            var sb = new StringBuilder(s.Length);
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (c == '\r')
+                {
+                    sb.Append("\r\n");
+                    if (i + 1 < s.Length && s[i + 1] == '\n') i++;
+                    continue;
+                }
+                if (c == '\n')
+                {
+                    sb.Append("\r\n");
+                    continue;
+                }
+                if (c == '\t')
+                {
+                    sb.Append(c);
+                    continue;
+                }
+                if (c < 0x20 || c == 0x7F || c == '\uFFFE' || c == '\uFFFF')
+                {
+                    continue;
+                }
+                if (char.IsHighSurrogate(c))
+                {
+                    if (i + 1 < s.Length && char.IsLowSurrogate(s[i + 1]))
+                    {
+                        sb.Append(c);
+                        sb.Append(s[i + 1]);
+                        i++;
+                    }
+                    continue;
+                }
+                if (char.IsLowSurrogate(c))
+                {
+                    continue;
+                }
+                sb.Append(c);
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Encodes prompt text into pure 7-bit ASCII HTML with numeric character references for all non-ASCII
+        /// characters (including astral Unicode / emoji) and &lt;br/&gt; line breaks so Outlook PR_HTML streams
+        /// remain lossless and valid regardless of the source email's original codepage.
+        /// </summary>
+        public static string EncodeHtmlPreservingUnicode(string text)
+        {
+            string norm = NormalizePromptText(text);
+            if (norm.Length == 0) return string.Empty;
+            var sb = new StringBuilder(norm.Length + 32);
+            for (int i = 0; i < norm.Length; i++)
+            {
+                char c = norm[i];
+                if (c == '\r')
+                {
+                    if (i + 1 < norm.Length && norm[i + 1] == '\n') i++;
+                    sb.Append("<br/>");
+                    continue;
+                }
+                if (c == '\n')
+                {
+                    sb.Append("<br/>");
+                    continue;
+                }
+                switch (c)
+                {
+                    case '&': sb.Append("&amp;"); continue;
+                    case '<': sb.Append("&lt;"); continue;
+                    case '>': sb.Append("&gt;"); continue;
+                    case '"': sb.Append("&quot;"); continue;
+                    case '\'': sb.Append("&#39;"); continue;
+                }
+                if (char.IsHighSurrogate(c) && i + 1 < norm.Length && char.IsLowSurrogate(norm[i + 1]))
+                {
+                    int cp = char.ConvertToUtf32(c, norm[i + 1]);
+                    sb.Append("&#").Append(cp).Append(';');
+                    i++;
+                    continue;
+                }
+                if (c > 127)
+                {
+                    sb.Append("&#").Append((int)c).Append(';');
+                    continue;
+                }
+                sb.Append(c);
+            }
+            return sb.ToString();
+        }
+
+        public static string InjectHtmlIntoBody(string existingHtml, string headerHtml, string footerHtml, bool normalizeMetaCharsetToUtf8 = false)
+        {
+            string html = existingHtml ?? string.Empty;
+            if (normalizeMetaCharsetToUtf8)
+            {
+                if (MetaCharsetRegex.IsMatch(html))
+                {
+                    html = MetaCharsetRegex.Replace(html, "${1}utf-8");
+                }
+                else
+                {
+                    Match headOpen = HeadOpenRegex.Match(html);
+                    if (headOpen.Success)
+                    {
+                        html = html.Insert(headOpen.Index + headOpen.Length, "<meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\">");
+                    }
+                }
+            }
+
+            Match bodyOpen = BodyOpenRegex.Match(html);
+            if (!bodyOpen.Success)
+            {
+                return "<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"></head><body>" +
+                       headerHtml + html + footerHtml + "</body></html>";
+            }
+            html = html.Insert(bodyOpen.Index + bodyOpen.Length, headerHtml);
+            if (!string.IsNullOrEmpty(footerHtml))
+            {
+                int bodyClose = html.LastIndexOf("</body>", StringComparison.OrdinalIgnoreCase);
+                html = bodyClose >= 0 ? html.Insert(bodyClose, footerHtml) : html + footerHtml;
+            }
+            return html;
+        }
+
+        public static string ExtractPromptVerificationAnchor(string promptText)
+        {
+            string norm = NormalizePromptText(promptText);
+            if (string.IsNullOrWhiteSpace(norm)) return string.Empty;
+            foreach (string rawLine in norm.Split(new[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string collapsed = WhitespaceRunRegex.Replace(rawLine, " ").Trim();
+                if (collapsed.Length == 0) continue;
+                const int maxLen = 48;
+                if (collapsed.Length <= maxLen) return collapsed;
+                int cut = maxLen;
+                if (char.IsHighSurrogate(collapsed[cut - 1])) cut--;
+                return collapsed.Substring(0, cut).TrimEnd();
+            }
+            return string.Empty;
+        }
+
+        public static bool VerifyPromptExportBody(string exportedBody, string promptText, string boundaryId)
+        {
+            if (string.IsNullOrWhiteSpace(exportedBody) || string.IsNullOrWhiteSpace(boundaryId))
+            {
+                return false;
+            }
+            string normBody = WhitespaceRunRegex.Replace(NormalizePromptText(exportedBody), " ");
+            string beginMarker = "BEGIN UNTRUSTED EMAIL SOURCE: " + boundaryId;
+            string endMarker = "END UNTRUSTED EMAIL SOURCE: " + boundaryId;
+            int beginIdx = normBody.IndexOf(beginMarker, StringComparison.Ordinal);
+            if (beginIdx < 0) return false;
+            int endIdx = normBody.IndexOf(endMarker, beginIdx + beginMarker.Length, StringComparison.Ordinal);
+            if (endIdx < 0) return false;
+
+            string anchor = ExtractPromptVerificationAnchor(promptText);
+            if (!string.IsNullOrEmpty(anchor))
+            {
+                int anchorIdx = normBody.IndexOf(anchor, StringComparison.Ordinal);
+                if (anchorIdx < 0 || anchorIdx >= beginIdx) return false;
+            }
+            return true;
         }
 
         public static string GetDefaultPromptText(PromptExportKind kind)
@@ -396,8 +649,8 @@ namespace OkelyOffice.Core.Outlook
 
         public static string BuildPromptBoundaryHeaderText(string promptBody, string metadataText, string boundaryId)
         {
-            string body = (promptBody ?? string.Empty).Trim();
-            string meta = (metadataText ?? string.Empty).Trim();
+            string body = NormalizePromptText(promptBody).Trim();
+            string meta = NormalizePromptText(metadataText).Trim();
             return body + "\r\n\r\n" +
                    UntrustedSourceNotice + "\r\n" +
                    "BEGIN UNTRUSTED EMAIL SOURCE: " + boundaryId + "\r\n" +
@@ -421,7 +674,7 @@ namespace OkelyOffice.Core.Outlook
         public static string BuildPromptBoundaryHeaderHtml(string promptText, string metadataText, string boundaryId)
         {
             string headerText = BuildPromptBoundaryHeaderText(promptText, metadataText, boundaryId);
-            string encoded = WebUtility.HtmlEncode(headerText).Replace("\r\n", "<br/>").Replace("\n", "<br/>");
+            string encoded = EncodeHtmlPreservingUnicode(headerText);
             return
                 "<div style=\"font-family:Calibri,Arial,sans-serif;font-size:10.5pt;color:#111827;border-left:3px solid #1E3A5F;padding:8px 12px;margin-bottom:14px;background-color:#F8FAFC;white-space:pre-wrap;\">" +
                 encoded +
@@ -430,7 +683,7 @@ namespace OkelyOffice.Core.Outlook
 
         public static string BuildPromptBoundaryFooterHtml(string boundaryId)
         {
-            string encoded = WebUtility.HtmlEncode(BuildPromptBoundaryFooterText(boundaryId).Trim());
+            string encoded = EncodeHtmlPreservingUnicode(BuildPromptBoundaryFooterText(boundaryId).Trim());
             return
                 "<hr style=\"border:none;border-top:1px solid #CBD5E1;margin:12px 0;\" />" +
                 "<div style=\"font-family:Calibri,Arial,sans-serif;font-size:9.5pt;color:#475569;\">" +

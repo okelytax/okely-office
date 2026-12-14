@@ -4,7 +4,6 @@ using System.Drawing;
 using System.IO;
 using System.Reflection;
 using System.Text;
-using System.Text.RegularExpressions;
 using OkelyOffice.ComInterop;
 using OkelyOffice.ComInterop.Dialogs;
 using OkelyOffice.Core;
@@ -22,6 +21,7 @@ namespace OkelyOffice.Outlook
     {
         private const int OlTemplate = 2;
         private const int OlMsgUnicode = 9;
+        private const int Utf8Codepage = 65001;
         private const int OlFolderDrafts = 16;
         private const int OlTo = 1;
         private const int OlCC = 2;
@@ -252,7 +252,7 @@ namespace OkelyOffice.Outlook
                 else if (bodyFormat == OlFormatHtml)
                 {
                     string headerHtml = PromptTemplates.BuildApprovalHeaderHtml(proposedTo, proposedCc, string.Empty, SafeGetString(() => Convert.ToString(source.Subject)));
-                    target.HTMLBody = InjectHtmlIntoBody(SafeGetString(() => Convert.ToString(target.HTMLBody)), headerHtml, string.Empty);
+                    target.HTMLBody = PromptTemplates.InjectHtmlIntoBody(SafeGetString(() => Convert.ToString(target.HTMLBody)), headerHtml, string.Empty);
                 }
                 else
                 {
@@ -468,6 +468,14 @@ namespace OkelyOffice.Outlook
                 string footerText = PromptTemplates.BuildPromptBoundaryFooterText(boundaryId);
 
                 int bodyFmt = OutlookController.GetMailBodyFormat((object)copy);
+                bool utf8CodepageSet = false;
+                try
+                {
+                    copy.InternetCodepage = Utf8Codepage;
+                    utf8CodepageSet = true;
+                }
+                catch { }
+
                 if (srcWordDoc != null || bodyFmt == OlFormatRichText)
                 {
                     copy.Display(false);
@@ -488,25 +496,56 @@ namespace OkelyOffice.Outlook
                         }
                     }
 
-                    dynamic startRange = copyDoc.Range(0, 0);
-                    startRange.InsertBefore(headerText);
+                    dynamic startRange = null;
+                    dynamic endRange = null;
+                    try
+                    {
+                        string wordHeader = headerText.Replace("\r\n", "\r");
+                        string wordFooter = footerText.Replace("\r\n", "\r");
+                        startRange = copyDoc.Range(0, 0);
+                        startRange.InsertBefore(wordHeader);
+                        ComHelper.SafeRelease((object)copyContent);
+                        copyContent = copyDoc.Content;
+                        int endPos = Math.Max(0, Convert.ToInt32(copyContent.End) - 1);
+                        endRange = copyDoc.Range(endPos, endPos);
+                        endRange.InsertAfter(wordFooter);
+                    }
+                    finally
+                    {
+                        ComHelper.SafeRelease((object)endRange);
+                        ComHelper.SafeRelease((object)startRange);
+                    }
+
                     ComHelper.SafeRelease((object)copyContent);
-                    copyContent = copyDoc.Content;
-                    int endPos = Math.Max(0, Convert.ToInt32(copyContent.End) - 1);
-                    dynamic endRange = copyDoc.Range(endPos, endPos);
-                    endRange.InsertAfter(footerText);
-                    ComHelper.SafeRelease((object)startRange);
-                    ComHelper.SafeRelease((object)endRange);
+                    copyContent = null;
+                    ComHelper.SafeRelease((object)copyDoc);
+                    copyDoc = null;
                 }
                 else if (bodyFmt == OlFormatHtml)
                 {
                     string beforeHtml = PromptTemplates.BuildPromptBoundaryHeaderHtml(promptText, metadata, boundaryId);
                     string afterHtml = PromptTemplates.BuildPromptBoundaryFooterHtml(boundaryId);
-                    copy.HTMLBody = InjectHtmlIntoBody(SafeGetString(() => Convert.ToString(copy.HTMLBody)), beforeHtml, afterHtml);
+                    copy.HTMLBody = PromptTemplates.InjectHtmlIntoBody(
+                        SafeGetString(() => Convert.ToString(copy.HTMLBody)),
+                        beforeHtml,
+                        afterHtml,
+                        normalizeMetaCharsetToUtf8: utf8CodepageSet);
                 }
                 else
                 {
                     copy.Body = headerText + SafeGetString(() => Convert.ToString(copy.Body)) + footerText;
+                }
+
+                // Flush WordEditor and synchronise MAPI PR_BODY_W / PR_HTML / PR_RTF_COMPRESSED on the
+                // detached temp snapshot before SaveAs (never touches the source mailbox item).
+                string detachedSaveError = null;
+                try
+                {
+                    copy.Save();
+                }
+                catch (Exception ex)
+                {
+                    detachedSaveError = ex.Message;
                 }
 
                 int finalAttachments = GetAttachmentCountReleased(copy);
@@ -516,6 +555,19 @@ namespace OkelyOffice.Outlook
                 }
 
                 copy.SaveAs(outputPath, OlMsgUnicode);
+
+                // Close and release the detached working copy before verifying the written .msg file on disk.
+                try { copy.Close(1); } catch { } // olDiscard = 1
+                ComHelper.SafeRelease((object)copyInspector);
+                copyInspector = null;
+                ComHelper.SafeRelease((object)copy);
+                copy = null;
+
+                if (!File.Exists(outputPath) || new FileInfo(outputPath).Length == 0)
+                {
+                    throw new IOException("Exported MSG file is missing or empty.");
+                }
+                VerifyExportedPromptMsg(session, outputPath, promptText, boundaryId, expectedAttachments, detachedSaveError);
                 return finalAttachments;
             }
             finally
@@ -876,6 +928,44 @@ namespace OkelyOffice.Outlook
             finally
             {
                 ComHelper.SafeRelease((object)attachments);
+            }
+        }
+
+        private void VerifyExportedPromptMsg(
+            dynamic session,
+            string file,
+            string promptText,
+            string boundaryId,
+            int expectedAttachments,
+            string detachedSaveError = null)
+        {
+            dynamic detached = null;
+            try
+            {
+                detached = session.OpenSharedItem(file);
+                if (detached == null || !OutlookController.IsMailItem((object)detached))
+                {
+                    throw new InvalidOperationException("The exported prompt MSG could not be reopened for verification.");
+                }
+                string body = SafeGetString(() => Convert.ToString(detached.Body));
+                bool bodyOk = PromptTemplates.VerifyPromptExportBody(body, promptText, boundaryId);
+                int actualAttachments = GetAttachmentCountReleased(detached);
+                if (!bodyOk || actualAttachments != expectedAttachments)
+                {
+                    string detail = string.IsNullOrWhiteSpace(detachedSaveError)
+                        ? string.Empty
+                        : " (Detached save warning: " + detachedSaveError + ")";
+                    throw new InvalidOperationException(
+                        "The exported prompt MSG did not preserve a readable plain-text prompt, security boundary, and attachment count." + detail);
+                }
+            }
+            finally
+            {
+                if (detached != null)
+                {
+                    try { detached.Close(1); } catch { }
+                    ComHelper.SafeRelease((object)detached);
+                }
             }
         }
 
@@ -1328,23 +1418,6 @@ namespace OkelyOffice.Outlook
         private static string NormaliseLineEndings(string text)
         {
             return (text ?? string.Empty).Replace("\r\n", "\n").Replace("\r", "\n").TrimEnd('\n');
-        }
-
-        private static string InjectHtmlIntoBody(string existingHtml, string headerHtml, string footerHtml)
-        {
-            string html = existingHtml ?? string.Empty;
-            Match bodyOpen = Regex.Match(html, "<body\\b[^>]*>", RegexOptions.IgnoreCase);
-            if (!bodyOpen.Success)
-            {
-                return "<html><body>" + headerHtml + html + footerHtml + "</body></html>";
-            }
-            html = html.Insert(bodyOpen.Index + bodyOpen.Length, headerHtml);
-            if (!string.IsNullOrEmpty(footerHtml))
-            {
-                int bodyClose = html.LastIndexOf("</body>", StringComparison.OrdinalIgnoreCase);
-                html = bodyClose >= 0 ? html.Insert(bodyClose, footerHtml) : html + footerHtml;
-            }
-            return html;
         }
 
         private static string SafeGetString(Func<string> getter)

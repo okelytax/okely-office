@@ -76,6 +76,7 @@ namespace OkelyOffice.IntegrationTests
                 Check(ctx, "Outlook", "Case H state change between initial validation and mutation/export stops safely", CaseH_StateChangeBeforeMutationOrExportStopsSafely);
                 Check(ctx, "Outlook", "Custom .txt and .md prompt loading via OutlookController updates tooltip, exports, and resets cleanly to defaults", OutlookCustomPromptImportAndReset);
                 Check(ctx, "Outlook", "Approval removes current Outlook user from proposed Cc on received mail", ApprovalRemovesCurrentUserFromCc);
+                Check(ctx, "Outlook", "Prompt MSG writer enforces UTF-8, flushes detached copy before SaveAs, verifies read-back, and deletes corrupt exports", PromptMsgWriterSyncsUtf8SavesDetachedCopyAndVerifiesReadBack);
                 if (directOffice)
                 {
                     if (hosts == "all" || hosts.Contains("excel")) ExcelIntegrationTests.Run(ctx);
@@ -827,6 +828,14 @@ namespace OkelyOffice.IntegrationTests
             return m;
         }
 
+        private sealed class FakeSavedMsgState
+        {
+            public string Body;
+            public string HtmlBody;
+            public int InternetCodepage;
+            public int AttachmentCount;
+        }
+
         private sealed class FakeOutlookAppHarness
         {
             public FakeCom App;
@@ -835,14 +844,66 @@ namespace OkelyOffice.IntegrationTests
             public int ApprovalTargetSends;
             public readonly List<string> ApprovalBccAdded = new List<string>();
             public int OpenSharedItemCalls;
+            public int DetachedCopySaves;
+            public int DetachedCopyCloses;
+            public int LastInternetCodepage;
+            public string LastSavedHtml;
+            public string LastSavedBody;
+            public string LastWordInsertedHeader;
+            public bool CorruptReadBackBody;
+            public readonly Dictionary<string, FakeSavedMsgState> SavedSnapshots = new Dictionary<string, FakeSavedMsgState>(StringComparer.OrdinalIgnoreCase);
         }
 
-        private static FakeOutlookAppHarness MakeOutlookAppHarness(string expectedBodyText, int expectedAttachments = 0)
+        private static string FakeHtmlToPlainText(string html)
+        {
+            if (string.IsNullOrEmpty(html)) return string.Empty;
+            string s = System.Text.RegularExpressions.Regex.Replace(html, @"<br\s*/?>", "\r\n", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"</(div|p|hr|tr|li)>", "\r\n", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"<[^>]+>", string.Empty);
+            return System.Net.WebUtility.HtmlDecode(s);
+        }
+
+        private static FakeOutlookAppHarness MakeOutlookAppHarness(string expectedBodyText, int expectedAttachments = 0, string initialHtmlBody = null)
         {
             var a = new FakeOutlookAppHarness();
-            FakeCom MakeDetachedTarget(bool isApprovalTarget)
+            string defaultHtml = initialHtmlBody ?? ("<html><body><p>" + expectedBodyText + "</p></body></html>");
+
+            FakeCom MakeDetachedTarget(bool isApprovalTarget, FakeSavedMsgState loadedSnapshot = null)
             {
-                var targetWord = MakeWordHarness(expectedBodyText);
+                string liveBody = loadedSnapshot != null ? loadedSnapshot.Body : expectedBodyText;
+                string liveHtml = loadedSnapshot != null ? loadedSnapshot.HtmlBody : defaultHtml;
+                int liveAttachments = loadedSnapshot != null ? loadedSnapshot.AttachmentCount : expectedAttachments;
+                int liveCodepage = loadedSnapshot != null ? loadedSnapshot.InternetCodepage : 1252;
+                bool wordMutated = false;
+                bool htmlMutated = false;
+                bool bodyMutated = false;
+                bool savedAfterMutation = false;
+
+                var targetWord = MakeWordHarness(liveBody);
+                var wordContent = (FakeCom)targetWord.Document.Values["Content"];
+                var wordRange = (FakeCom)targetWord.Document.Methods["Range"](new object[] { 0, 0 });
+                wordRange.Method("InsertBefore", args =>
+                {
+                    string inserted = Convert.ToString(args[0]) ?? string.Empty;
+                    a.LastWordInsertedHeader = inserted;
+                    liveBody = inserted + liveBody;
+                    wordContent.Values["Text"] = liveBody;
+                    wordContent.Values["End"] = liveBody.Length + 1;
+                    wordMutated = true;
+                    savedAfterMutation = false;
+                    return null;
+                });
+                wordRange.Method("InsertAfter", args =>
+                {
+                    string inserted = Convert.ToString(args[0]) ?? string.Empty;
+                    liveBody = liveBody + inserted;
+                    wordContent.Values["Text"] = liveBody;
+                    wordContent.Values["End"] = liveBody.Length + 1;
+                    wordMutated = true;
+                    savedAfterMutation = false;
+                    return null;
+                });
+
                 var recips = new FakeCom().Value("Count", 0)
                     .Method("Add", args =>
                     {
@@ -860,22 +921,86 @@ namespace OkelyOffice.IntegrationTests
                 var target = new FakeCom()
                     .Value("Class", 43)
                     .Value("BodyFormat", 2)
+                    .Value("InternetCodepage", liveCodepage)
                     .Value("Subject", "")
-                    .Value("Body", expectedBodyText)
-                    .Value("HTMLBody", "<html><body><p>" + expectedBodyText + "</p></body></html>")
+                    .Value("Body", liveBody)
+                    .Value("HTMLBody", liveHtml)
                     .Value("Recipients", recips)
-                    .Value("Attachments", new FakeCom().Value("Count", expectedAttachments))
+                    .Value("Attachments", new FakeCom().Value("Count", liveAttachments))
                     .Value("UserProperties", props)
                     .Method("Display", args => null)
-                    .Method("Save", args => { if (isApprovalTarget) a.ApprovalTargetSaves++; return null; })
                     .Method("Send", args => { if (isApprovalTarget) a.ApprovalTargetSends++; return null; })
-                    .Method("SaveAs", args =>
+                    .Method("Close", args => { if (!isApprovalTarget) a.DetachedCopyCloses++; return null; });
+
+                target.OnSet = (k, v) =>
+                {
+                    if (k == "InternetCodepage")
                     {
-                        string path = Convert.ToString(args[0]);
-                        if (!string.IsNullOrWhiteSpace(path)) File.WriteAllText(path, "Synthetic detached MSG");
-                        return null;
-                    })
-                    .Method("Close", args => null);
+                        liveCodepage = Convert.ToInt32(v);
+                        a.LastInternetCodepage = liveCodepage;
+                    }
+                    else if (k == "HTMLBody")
+                    {
+                        liveHtml = Convert.ToString(v) ?? string.Empty;
+                        htmlMutated = true;
+                        savedAfterMutation = false;
+                    }
+                    else if (k == "Body")
+                    {
+                        liveBody = Convert.ToString(v) ?? string.Empty;
+                        bodyMutated = true;
+                        savedAfterMutation = false;
+                    }
+                };
+
+                target.Method("Save", args =>
+                {
+                    if (isApprovalTarget)
+                    {
+                        a.ApprovalTargetSaves++;
+                    }
+                    else
+                    {
+                        a.DetachedCopySaves++;
+                        if (wordMutated)
+                        {
+                            target.Values["Body"] = liveBody;
+                        }
+                        else if (htmlMutated)
+                        {
+                            liveBody = FakeHtmlToPlainText(liveHtml);
+                            target.Values["Body"] = liveBody;
+                        }
+                        else if (bodyMutated)
+                        {
+                            target.Values["Body"] = liveBody;
+                        }
+                        savedAfterMutation = true;
+                    }
+                    return null;
+                });
+
+                target.Method("SaveAs", args =>
+                {
+                    string path = Convert.ToString(args[0]);
+                    if (!string.IsNullOrWhiteSpace(path))
+                    {
+                        // Simulate Outlook behavior: only flushed MAPI properties (after Save) appear reliably in PR_BODY_W
+                        string savedBody = savedAfterMutation ? Convert.ToString(target.Values["Body"]) : expectedBodyText;
+                        a.LastSavedHtml = liveHtml;
+                        a.LastSavedBody = savedBody;
+                        a.SavedSnapshots[path] = new FakeSavedMsgState
+                        {
+                            Body = savedBody,
+                            HtmlBody = liveHtml,
+                            InternetCodepage = liveCodepage,
+                            AttachmentCount = liveAttachments
+                        };
+                        File.WriteAllText(path, "Synthetic detached MSG");
+                    }
+                    return null;
+                });
+
                 var targetInsp = new FakeCom().Value("Class", 35).Value("CurrentItem", target).Value("EditorType", 4).Value("WordEditor", targetWord.Document);
                 target.Value("GetInspector", targetInsp);
                 return target;
@@ -883,7 +1008,19 @@ namespace OkelyOffice.IntegrationTests
 
             var session = new FakeCom()
                 .Method("GetDefaultFolder", args => new FakeCom().Value("EntryID", "drafts-default").Value("Name", "Drafts"))
-                .Method("OpenSharedItem", args => { a.OpenSharedItemCalls++; return MakeDetachedTarget(isApprovalTarget: false); });
+                .Method("OpenSharedItem", args =>
+                {
+                    a.OpenSharedItemCalls++;
+                    string path = args != null && args.Length > 0 ? Convert.ToString(args[0]) : string.Empty;
+                    if (!string.IsNullOrWhiteSpace(path) && a.SavedSnapshots.TryGetValue(path, out FakeSavedMsgState snap))
+                    {
+                        var readSnap = a.CorruptReadBackBody
+                            ? new FakeSavedMsgState { Body = expectedBodyText, HtmlBody = snap.HtmlBody, InternetCodepage = snap.InternetCodepage, AttachmentCount = snap.AttachmentCount }
+                            : snap;
+                        return MakeDetachedTarget(isApprovalTarget: false, loadedSnapshot: readSnap);
+                    }
+                    return MakeDetachedTarget(isApprovalTarget: false);
+                });
 
             a.App = new FakeCom()
                 .Value("Session", session)
@@ -893,6 +1030,78 @@ namespace OkelyOffice.IntegrationTests
                     return MakeDetachedTarget(isApprovalTarget: true);
                 });
             return a;
+        }
+
+        private static void PromptMsgWriterSyncsUtf8SavesDetachedCopyAndVerifiesReadBack()
+        {
+            var store = MakeStore("outbox-msg");
+            var inbox = MakeFolder("Inbox", "inbox-msg", store);
+            var drafts = MakeFolder("Drafts", "drafts-msg", store);
+
+            // Load a custom Unicode .md prompt (with em-dash, curly quote, bullet, emoji, and Unix LF line endings)
+            string promptWork = CreateTempExportDir();
+            string mdPrompt = Path.Combine(promptWork, "CustomUnicodeRespond.md");
+            File.WriteAllText(mdPrompt, "# Executive Reply \u2014 Don\u2019t miss details \u2022 \uD83D\uDCCC\n- Keep it crisp & accurate.\n- Flag open questions.", new System.Text.UTF8Encoding(false));
+
+            string legacyHtml = "<html><head><meta http-equiv=Content-Type content=\"text/html; charset=windows-1252\"></head><body><p>Original incoming email body.</p></body></html>";
+            var appHarness = MakeOutlookAppHarness("Original incoming email body.", expectedAttachments: 1, initialHtmlBody: legacyHtml);
+            object controller = Create("Outlook", "OutlookController", appHarness.App);
+            string exportDir = CreateTempExportDir();
+            controller.GetType().GetProperty("SessionExportFolder").SetValue(controller, exportDir);
+
+            // Import custom prompt into both Respond and ReviewDraft slots
+            object[] importRespondArgs = { OkelyOffice.Core.Outlook.PromptExportKind.Respond, mdPrompt, null };
+            MethodInfo importMethod = controller.GetType().GetMethod("ImportCustomPrompt");
+            Require((bool)importMethod.Invoke(controller, importRespondArgs));
+            object[] importReviewArgs = { OkelyOffice.Core.Outlook.PromptExportKind.ReviewDraft, mdPrompt, null };
+            Require((bool)importMethod.Invoke(controller, importReviewArgs));
+
+            try
+            {
+                // 1. HTML received email -> Respond: sets UTF-8 codepage, encodes non-ASCII HTML entities, rewrites meta charset, saves detached copy before SaveAs, verifies read-back
+                var received = MakeMailHarness(inbox, entryId: "rx-unicode-1", sent: true, submitted: false, bodyFormat: 2, bodyText: "Original incoming email body.");
+                received.Mail.Values["HTMLBody"] = legacyHtml;
+                received.Mail.Values["Attachments"] = new FakeCom().Value("Count", 1);
+                var explorer = new FakeCom().Value("Class", 34).Value("CurrentFolder", inbox)
+                    .Value("ActiveInlineResponse", null)
+                    .Value("Selection", new FakeList(received.Mail));
+
+                Call(controller, "ExecuteExportOrApprovalAction", "Respond", explorer);
+                string[] respondFiles = Directory.GetFiles(exportDir, "*_respond.msg");
+                Require(respondFiles.Length == 1);
+                Require(appHarness.LastInternetCodepage == 65001);
+                Require(appHarness.DetachedCopySaves == 1);
+                Require(appHarness.OpenSharedItemCalls == 2); // 1 for temp source.msg + 1 for read-back verification of output .msg
+                Require(appHarness.DetachedCopyCloses == 2);
+                Require(appHarness.LastSavedHtml.Contains("charset=utf-8") && !appHarness.LastSavedHtml.Contains("windows-1252"));
+                Require(appHarness.LastSavedHtml.Contains("&#8212;") && appHarness.LastSavedHtml.Contains("&#8217;") && appHarness.LastSavedHtml.Contains("&#128204;"));
+                Require(appHarness.LastSavedBody.Contains("# Executive Reply \u2014 Don\u2019t miss details"));
+                Require(received.SaveCalls == 0 && received.MoveCalls == 0 && received.SendCalls == 0);
+
+                // 2. Unsent draft in Inspector -> ReviewDraft (WordEditor branch): normalises line endings to Word \r, flushes via detached copy Save() before SaveAs, verifies read-back
+                var draft = MakeMailHarness(drafts, entryId: "draft-unicode-1", sent: false, submitted: false, bodyFormat: 2, bodyText: "Original incoming email body.");
+                draft.Mail.Values["Attachments"] = new FakeCom().Value("Count", 1);
+                Call(controller, "ExecuteExportOrApprovalAction", "ReviewDraft", draft.Inspector);
+                string[] reviewFiles = Directory.GetFiles(exportDir, "*_review-draft.msg");
+                Require(reviewFiles.Length == 1);
+                Require(appHarness.DetachedCopySaves == 2);
+                Require(appHarness.LastWordInsertedHeader != null && !appHarness.LastWordInsertedHeader.Contains("\n"));
+                Require(appHarness.LastWordInsertedHeader.Contains("# Executive Reply \u2014 Don\u2019t miss details \u2022 \uD83D\uDCCC\r"));
+                Require(draft.SaveCalls == 0 && draft.MoveCalls == 0 && draft.SendCalls == 0);
+
+                // 3. Corrupt/stale read-back fails verification and removes the broken .msg file from disk
+                string failDir = CreateTempExportDir();
+                controller.GetType().GetProperty("SessionExportFolder").SetValue(controller, failDir);
+                appHarness.CorruptReadBackBody = true;
+                Call(controller, "ExecuteExportOrApprovalAction", "Respond", explorer);
+                Require(Directory.GetFiles(failDir, "*.msg").Length == 0);
+                Require((UiPrompts.LastNotification ?? "").Contains("readable plain-text prompt"));
+            }
+            finally
+            {
+                Call(controller, "ResetCustomPrompt", OkelyOffice.Core.Outlook.PromptExportKind.Respond);
+                Call(controller, "ResetCustomPrompt", OkelyOffice.Core.Outlook.PromptExportKind.ReviewDraft);
+            }
         }
 
         private static string CreateTempExportDir()
