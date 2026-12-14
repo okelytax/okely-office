@@ -79,7 +79,6 @@
           <button id="homeCfColorScale" label="Colour Scale" imageMso="ConditionalFormattingColorScalesGallery" onAction="OnConditionalAction" tag="ColorScale" screentip="Sign colour scale" supertip="Cycle readable 3-colour scales (+Green/-Red, +Green/-Green, +Red/-Red, +Red/-Green, Off) anchored at 0 with white zero/blank cells." />
           <button id="homeCfClearAll" label="Clear All" imageMso="ConditionalFormattingClearMenu" onAction="OnConditionalAction" tag="ClearAll" screentip="Clear conditional formats" supertip="Delete all conditional-formatting rules intersecting the selected areas." />
           <button id="homeAddNames" label="Add Names" imageMso="NameDefine" onAction="OnLambdaAction" tag="AddNames" />
-          <button id="homeTaxReview" label="Tax Review" imageMso="TableInsertExcel" onAction="OnLambdaAction" tag="TaxReview" />
           <button id="homeFinanceStyles" label="Finance" imageMso="AccountingFormat" onAction="OnStyleAction" tag="LoadFinanceStyles" screentip="Load 26 __ finance styles" supertip="Add or update the 26 __ number-format-only workbook styles and set default workbook palette slots." />
           <button id="homePrepareSave" label="Prepare and Save" imageMso="FileSave" onAction="OnToolAction" tag="PrepareAndSave" screentip="Prepare and Save" supertip="Position every worksheet to A1 top-left across open windows and save the workbook." />
           <button id="homeGridlines" label="Gridlines" imageMso="GridlinesExcel" onAction="OnToolAction" tag="Gridlines" />
@@ -238,7 +237,6 @@
         <!-- Lambda Library -->
         <group id="grpLambda" label="Lambda Library">
           <button id="btnAddNames" label="Add Names" imageMso="NameDefine" onAction="OnLambdaAction" tag="AddNames" screentip="Add workbook defined names" supertip="Open the 29-name picker with automatic dependency enforcement and transactional rollback." />
-          <button id="btnTaxReview" label="Tax Review" imageMso="TableInsertExcel" onAction="OnLambdaAction" tag="TaxReview" screentip="Install Tax Review" supertip="Create or verify Okely_Tax_Analysis (tbl_Okely_Tax_Analysis_SearchTerms at B4) and Okely_Tax_Analysis_SearchTerms." />
           <button id="btnShowNames" label="Show Names" imageMso="NameManager" onAction="OnLambdaAction" tag="ShowNames" screentip="Show workbook names" supertip="Create a visible Okely_Defined_Names audit worksheet listing Name, Value, Refers To, Scope, Comment, Installation Status, Usage Status, and Used By." />
           <button id="btnRemoveNames" label="Remove Names" imageMso="NameDelete" onAction="OnLambdaAction" tag="RemoveNames" screentip="Remove unused library names" supertip="Assess usage across formulas, tables, charts, conditional formats, validations, and other names and remove unused approved library names." />
           <button id="btnRemoveOkely" label="Remove &quot;Okely&quot;" imageMso="ReplaceDialog" onAction="OnLambdaAction" tag="RemoveOkely" screentip="Remove Okely_ prefix" supertip="Rename chosen installed workbook names to strip the leading Okely_ prefix with reverse-order rollback." />

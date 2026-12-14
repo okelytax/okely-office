@@ -77,6 +77,7 @@ namespace OkelyOffice.IntegrationTests
                 Check(ctx, "Outlook", "Custom .txt and .md prompt loading via OutlookController updates tooltip, exports, and resets cleanly to defaults", OutlookCustomPromptImportAndReset);
                 Check(ctx, "Outlook", "Approval removes current Outlook user from proposed Cc on received mail", ApprovalRemovesCurrentUserFromCc);
                 Check(ctx, "Outlook", "Prompt MSG writer enforces UTF-8, flushes detached copy before SaveAs, verifies read-back, and deletes corrupt exports", PromptMsgWriterSyncsUtf8SavesDetachedCopyAndVerifiesReadBack);
+                UiPrompts.ClearLastNotification();
                 if (directOffice)
                 {
                     if (hosts == "all" || hosts.Contains("excel")) ExcelIntegrationTests.Run(ctx);
@@ -143,7 +144,7 @@ namespace OkelyOffice.IntegrationTests
             Require(!homeFormats.Elements(ns + "button").Any(e => (string)e.Attribute("tag") == "DateFormat"));
             Require(homeFormats.Descendants(ns + "button").Any(e => (string)e.Attribute("tag") == "DateFormat"));
 
-            foreach (string tag in new[] { "ScaleThousands", "ScaleMillions", "Unscaled", "Decimals", "Negatives", "Currency", "Flags", "ColorScale", "ClearAll", "AddNames", "TaxReview", "LoadFinanceStyles", "PrepareAndSave", "Gridlines" })
+            foreach (string tag in new[] { "ScaleThousands", "ScaleMillions", "Unscaled", "Decimals", "Negatives", "Currency", "Flags", "ColorScale", "ClearAll", "AddNames", "LoadFinanceStyles", "PrepareAndSave", "Gridlines" })
             {
                 // Require a small direct button, rather than a duplicate hidden inside More.
                 var compact = home.Elements(ns + "group").Elements(ns + "button").Single(e => (string)e.Attribute("tag") == tag);
@@ -152,6 +153,7 @@ namespace OkelyOffice.IntegrationTests
                     Require((string)compact.Attribute(attribute) == (string)original.Attribute(attribute));
                 Require((string)compact.Attribute("size") != "large");
             }
+            Require(!doc.Descendants().Any(e => (string)e.Attribute("tag") == "TaxReview"));
 
             // Full Okely Office tab layout checks:
             // Compact Model Styles (Cell Styles large first, then Insert finance styles, Insert model styles, Style Options);

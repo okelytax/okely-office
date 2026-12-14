@@ -202,13 +202,11 @@ namespace OkelyOffice.IntegrationTests
                     Convert.ToString(ws.Range["G3"].NumberFormat).Contains("$") && Convert.ToString(ws.Range["G1"].NumberFormat) == "General",
                     $"G3={ws.Range["G3"].NumberFormat}, Header G1={ws.Range["G1"].NumberFormat}, Note={addInObj.GetLastNotification()}");
 
-                // 7. Install all 29 defined names + Tax Review and evaluate live Excel formulas!
+                // 7. Install all 29 defined names and evaluate live Excel formulas!
                 string rNames = Convert.ToString(addInObj.InvokeCommand("InstallAll29NamesDirect", ""));
                 string noteAfterNames = Convert.ToString(addInObj.GetLastNotification());
-                string rTax = Convert.ToString(addInObj.InvokeCommand("InstallTaxReviewDirect", ""));
-                string noteAfterTax = Convert.ToString(addInObj.GetLastNotification());
-                ctx.Check("Excel", "Install 29 workbook names + separate Tax Review", rNames == "OK" && rTax == "OK" && !noteAfterNames.Contains("[ERROR]") && !noteAfterTax.Contains("[ERROR]"),
-                    $"Names={rNames} ({noteAfterNames}), Tax={rTax} ({noteAfterTax})");
+                ctx.Check("Excel", "Install 29 workbook names", rNames == "OK" && !noteAfterNames.Contains("[ERROR]"),
+                    $"Names={rNames} ({noteAfterNames})");
 
                 // Evaluate key live formulas in Excel's real calculation engine!
                 ws.Range["A10"].Formula2 = "=_BasisPoint";
@@ -220,7 +218,6 @@ namespace OkelyOffice.IntegrationTests
                 ws.Range["A16"].Formula2 = "=Okely_TestThreshold(100, 0, 50, 0.1, \"DIFF\", \"ANY\")"; // Conclusive TRUE via amount test even though pct is from-zero!
                 ws.Range["A17"].Formula2 = "=Okely_TestThreshold(100, 0, 500, 0.1, \"DIFF\", \"BOTH\")"; // Conclusive FALSE via amount test!
                 ws.Range["A18"].Formula2 = "=Okely_SignificantMovement(100, 0, 50, 0.1, \"DIFF\", \"PERCENT\")"; // Indeterminate -> Review: from zero!
-                ws.Range["A19"].Formula2 = "=Okely_Tax_Analysis_SearchTerms(\"AASB 16 lease depreciation adjustment\", , , 500, 100, 50, 0.1)";
                 ws.Range["A20"].Value2 = "Widget * Special";
                 ws.Range["B20"].Value2 = "MatchedLiteralWildcard";
                 ws.Range["A21"].Formula2 = "=Okely_SearchContains(\"*\", A20:A20, B20:B20)"; // Wildcard treated literally!
@@ -249,12 +246,7 @@ namespace OkelyOffice.IntegrationTests
                     Convert.ToString(ws.Range["A21"].Value2) == "MatchedLiteralWildcard",
                     $"A12={ws.Range["A12"].Value2}, A13={ws.Range["A13"].Value2}, A14={ws.Range["A14"].Value2}, A15={ws.Range["A15"].Value2}, A21={ws.Range["A21"].Value2}");
 
-                string taxResult = Convert.ToString(ws.Range["A19"].Value2);
-                dynamic taxWs = wb.Worksheets["Okely_Tax_Analysis"];
-                int taxRuleRows = Convert.ToInt32(taxWs.ListObjects["tbl_Okely_Tax_Analysis_SearchTerms"].ListRows.Count);
-                string taxTitleB2 = Convert.ToString(taxWs.Range["B2"].Value2) ?? string.Empty;
-                string taxHeaderD4 = Convert.ToString(taxWs.Range["D4"].Value2) ?? string.Empty;
-                ctx.Check("Excel", "Live Excel LAMBDA evaluation: Materiality, Narrative, 6-param ETS Forecast, & B4 63-row Tax Review",
+                ctx.Check("Excel", "Live Excel LAMBDA evaluation: Materiality, Narrative, & 6-param ETS Forecast",
                     Convert.ToBoolean(ws.Range["A16"].Value2) == true &&
                     Convert.ToBoolean(ws.Range["A17"].Value2) == false &&
                     Convert.ToString(ws.Range["A18"].Value2) == "Review: from zero" &&
@@ -264,12 +256,8 @@ namespace OkelyOffice.IntegrationTests
                     Convert.ToString(ws.Range["A25"].Value2).Contains("Immaterial: Revenue was unchanged at 100.0") &&
                     Convert.ToString(ws.Range["A26"].Value2) == "TEXT" &&
                     Convert.ToBoolean(ws.Range["A27"].Value2) == true &&
-                    Convert.ToBoolean(ws.Range["A28"].Value2) == true &&
-                    taxRuleRows == 63 &&
-                    taxTitleB2.Contains("Tax Review") &&
-                    taxHeaderD4 == "Recommended REGEX Pattern" &&
-                    taxResult.Contains("Depreciation") && taxResult.Contains("Lease") && taxResult.Contains("AASB 16"),
-                    $"A16={ws.Range["A16"].Value2}, A17={ws.Range["A17"].Value2}, A18={ws.Range["A18"].Value2}, A19={taxResult}, A24={ws.Range["A24"].Value2}, A25={ws.Range["A25"].Value2}, A26={ws.Range["A26"].Value2}, A27={ws.Range["A27"].Value2}, A28={ws.Range["A28"].Value2}, Rows={taxRuleRows}, B2={taxTitleB2}, D4={taxHeaderD4}");
+                    Convert.ToBoolean(ws.Range["A28"].Value2) == true,
+                    $"A16={ws.Range["A16"].Value2}, A17={ws.Range["A17"].Value2}, A18={ws.Range["A18"].Value2}, A24={ws.Range["A24"].Value2}, A25={ws.Range["A25"].Value2}, A26={ws.Range["A26"].Value2}, A27={ws.Range["A27"].Value2}, A28={ws.Range["A28"].Value2}");
 
                 // 7a. Show Names 8-column report & First Sheet navigation
                 RunLibraryContractTests(ctx, app, wb, ws);
@@ -549,15 +537,11 @@ namespace OkelyOffice.IntegrationTests
                 new[] { "SignificantMovement optional basis/mode", "=Okely_SignificantMovement(120,100,10)=\"Significant\"" },
                 new[] { "NarrativeAnalysis default ALL", "=Okely_Narrative_Analysis(120,100,50,0.1)=0.2" },
                 new[] { "NarrativeMovement from zero", "=ISNUMBER(SEARCH(\"Review: from zero\",Okely_Narrative_Movement(\"Amount\",100,0,500,0.1,\"DIFF\",\"PERCENT\")))" },
-                new[] { "TaxReview invalid basis", "=ISNUMBER(SEARCH(\"Invalid AmountBasis\",Okely_Tax_Analysis_SearchTerms(\"lease\",,,,,,,\"INVALID\")))" },
-                new[] { "TaxReview invalid mode", "=ISNUMBER(SEARCH(\"Invalid ThresholdBasis\",Okely_Tax_Analysis_SearchTerms(\"lease\",,,,,,,\"DIFF\",\"INVALID\")))" },
-                new[] { "TaxReview incomplete secondary description", "=ISNUMBER(SEARCH(\"Incomplete description\",Okely_Tax_Analysis_SearchTerms(\"lease\",NA())))" },
                 new[] { "Audit: Check symmetric tolerance", "=AND(Okely_Check(100.49,100.51,0)=TRUE,ABS(Okely_Check(99.51,100.49,0)-0.98)<0.000001)" },
                 new[] { "Audit: SearchContains empty text returns #N/A", "=ISNA(Okely_SearchContains(\"\",{\"alpha\";\"beta\"},{1;2}))" },
                 new[] { "Audit: Rolling rejects fractional, zero, or text window", "=AND(ISNA(Okely_Rolling_Average({1,2,3},2.5)),ISNA(Okely_Rolling_Sum({1,2,3},0)),ISNA(Okely_Rolling_Average({1,2,3},\"bad\")))" },
                 new[] { "Audit: Movement functions propagate #N/A instead of Review from zero", "=AND(ISNA(Okely_SignificantMovement(NA(),100,50,0.1)),ISNA(Okely_Narrative_Analysis(NA(),100,50,0.1)),ISNA(Okely_Narrative_Movement(\"Rev\",NA(),100,50,0.1)))" },
                 new[] { "Audit: Margin/Markup/TaxEffect return TEXT on text inputs", "=AND(Okely_Finance_MarginOnSellingPrice(\"bad\",80)=\"TEXT\",Okely_Finance_MarkupOnCost(100,\"bad\")=\"TEXT\",Okely_Tax_Effect(100,0.3,\"bad\")=\"TEXT\")" },
-                new[] { "Audit: TaxReview trims whitespace on basis/mode and handles invalid threshold inputs", "=AND(ISNUMBER(SEARCH(\"Lease\",Okely_Tax_Analysis_SearchTerms(\"lease\",,,500,100,50,0.1,\" either \",\" any \"))),ISNUMBER(SEARCH(\"Invalid option\",Okely_Tax_Analysis_SearchTerms(\"lease\",,,500,100,\"bad\",0.1))),ISNUMBER(SEARCH(\"Invalid option\",Okely_Tax_Analysis_SearchTerms(\"lease\",,,500,100,1/0,0.1))))" },
                 new[] { "Audit: RemoveBlankRowsCols preserves zeros and errors", "=AND(ROWS(Okely_Format_RemoveBlankRowsCols({1,\"\";0,\"\";\"\",\"\"}))=2,ISNA(INDEX(Okely_Format_RemoveBlankRowsCols({#N/A,\"\";\"\",\"\"}),1,1)))" }
             };
             foreach (var sample in cases)

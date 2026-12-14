@@ -16,7 +16,7 @@ This matrix maps every section and control from the functional specifications (`
 
 ## 2. Excel (`OkelyOffice.Excel`)
 
-The compact Home groups place **Okely Formats** after Number (Thousands, Millions, Unscaled, Decimals, Negatives, Currency, Zeros, Alignment, More — with ISO Date in More and on the full tab), **Profile Colours** after Styles when a brand profile is active, and **Okely Tools** (Flags, Colour Scale, Clear All, Add Names, Tax Review, Finance, Prepare and Save, Gridlines) at the right end of Home. They use the same callbacks and scope rules as the full tab. The full tab appends by default; existing ribbon customisations are preserved. Native Cell Styles orders the suite's 26 `__` financial formats before its 27 `_` model styles, with WCAG 2.1 AA contrast enforcement (≥ 4.5:1 text / ≥ 3.0:1 borders). Legacy `A_`/`Z_` definitions and applied cells are retained; saved model prefixes remain supported. See [Home shortcuts and style ordering](../README.md#excel-home-shortcuts-and-style-ordering).
+The compact Home groups place **Okely Formats** after Number (Thousands, Millions, Unscaled, Decimals, Negatives, Currency, Zeros, Alignment, More — with ISO Date in More and on the full tab), **Profile Colours** after Styles when a brand profile is active, and **Okely Tools** (Flags, Colour Scale, Clear All, Add Names, Finance, Prepare and Save, Gridlines) at the right end of Home. They use the same callbacks and scope rules as the full tab. The full tab appends by default; existing ribbon customisations are preserved. Native Cell Styles orders the suite's 26 `__` financial formats before its 27 `_` model styles, with WCAG 2.1 AA contrast enforcement (≥ 4.5:1 text / ≥ 3.0:1 borders). Legacy `A_`/`Z_` definitions and applied cells are retained; saved model prefixes remain supported. See [Home shortcuts and style ordering](../README.md#excel-home-shortcuts-and-style-ordering).
 
 | Section | Controls / Options | Supported Contexts | Status | Test Coverage |
 |---|---|---|---|---|
@@ -27,7 +27,7 @@ The compact Home groups place **Okely Formats** after Number (Thousands, Million
 | Profile Colours | All 11 controls | `Okely Office` tab + `Home` tab (after `Styles`) | Implemented | `ProfileAndColorTests` |
 | Conditional Formats | `Flags` (5-step numeric sign cycle: `+Green/-Red` → `+Green/-Green` → `+Red/-Red` → `+Red/-Green` → `Off`, flagging all `> 0` and `< 0` values while leaving `0` and blanks unflagged), `Colour Scale` (matching 5-step sign-anchored 3-colour fill cycle with WCAG-readable dark-text fills, white `0`/blank cells, and companion text-movement rules), `Clear All` (direct `FormatConditions.Delete()` per selected area) | `Okely Office` tab + `Home` (`Okely Tools`) | Implemented | `ExcelCoreTests` + `ExcelIntegrationTests` |
 | Tools & Right-Click | `Inspect`, `Prepare and Save`, `Zulu (UTC)`, `Gridlines`, `Breaks`, `Date`, `Time`, `Workbook palette`, `Copy sheet and cell reference`, `Copy sheet and cell reference & link` (snapshots `'Sheet'!Range` into `Win+V` clipboard history, then invokes native OneDrive/SharePoint `CopyLinkToRange` or copies a local `file:///...#SubAddress` URL), `Copy formula reference` (`Advanced` menu), `Build info` | `Okely Office` tab (3×3 `Tools` grid), `Advanced` menu, plus all 9 native RibbonX `<contextMenus>` (`Cell`, `CellLayout`, `Row`, `RowLayout`, `Column`, `ColumnLayout`, `ListRange`, `ListRangeLayout`, `PivotTable`) | Implemented | `ExcelCoreTests` + `ExcelIntegrationTests` |
-| Lambda Library (29 + 1) | `Add Names` (29 public names: 5 constants + 24 `LAMBDA` functions with dependency lock & rollback), `Tax Review` (`Okely_Tax_Analysis` sheet + `Okely_Tax_Analysis_SearchTerms`), `Show Names`, `Remove Names`, `Remove "Okely"` (collision-blocked + rollback), `Embed Names` (preview + `Okely_Embedded_Backup`) | `Okely Office` tab; workbook-local (Microsoft 365 Excel) | Implemented | `ExcelCoreTests` + live Excel formula calculation in `ExcelIntegrationTests` |
+| Lambda Library (29) | `Add Names` (29 public names: 5 constants + 24 `LAMBDA` functions with dependency lock & rollback), `Show Names`, `Remove Names`, `Remove "Okely"` (collision-blocked + rollback), `Embed Names` (preview + `Okely_Embedded_Backup`) *(Australian Tax Review has been split into the standalone `okely-tax-review` companion project)* | `Okely Office` tab; workbook-local (Microsoft 365 Excel) | Implemented | `ExcelCoreTests` + live Excel formula calculation in `ExcelIntegrationTests` |
 
 ## 3. Word (`OkelyOffice.Word` — Application-Level COM Add-in, No `.dotm`)
 
@@ -76,8 +76,8 @@ The compact Home groups place **Okely Formats** after Number (Thousands, Million
 | Delta | Automated checks |
 |---|---|
 | D1 | Safe default integration mode, selected-host process guard, blocked live-install prerequisites |
-| D2 | Failed name replacement included in verified rollback; Tax Review success depends on installation success |
-| D3 | All 29 entries evaluated in Excel, omitted optional arguments, supplied forecast timelines, rolling windows, materiality/error and Tax Review options |
+| D2 | Failed name replacement included in verified rollback |
+| D3 | All 29 entries evaluated in Excel, omitted optional arguments, supplied forecast timelines, rolling windows, and materiality/error options |
 | D4 | Exact coloured DR/CR, arrows, and bidirectional bps strings preserve zero/text sections |
 | D5 | Backup write failure prevents style writes; reset failure retains recovery; underline changes hash; Title/Heading 1 solid fill (`IncludePatterns`); native fresh-default reset; all 27 model fonts and four cell borders |
 | D6 | Calculated Show Names values; quoted sheet names remain intact during embedding |

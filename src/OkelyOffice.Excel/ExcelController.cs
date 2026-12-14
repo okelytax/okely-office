@@ -1410,7 +1410,6 @@ namespace OkelyOffice.Excel
                     case "Conditional": ExecuteConditionalFormat(arg); return "OK";
                     case "Lambda": _lambdaCommands.Execute(arg); return "OK";
                     case "InstallAll29NamesDirect": _lambdaCommands.InstallSelectedNamesDirect(DefinedNameCatalog.PickerNames.Select(n => n.Name).ToList()); return "OK";
-                    case "InstallTaxReviewDirect": _lambdaCommands.InstallTaxReviewDirect(); return "OK";
                     case "Tool": ExecuteToolAction(arg); return "OK";
                     default: return "UNKNOWN:" + commandId;
                 }

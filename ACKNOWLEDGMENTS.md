@@ -35,7 +35,7 @@ Rather than copying third-party source code or bundling Primary Interop Assembli
 | Office Open XML (OOXML) | ECMA-376 / ISO/IEC 29500 `WordprocessingML` Flat OPC style closure parsing and Excel `_xlfn.` / `_xlpm.` future-function formula prefixes | `src/OkelyOffice.Core/WordStyleXml.cs`, `src/OkelyOffice.Core/Excel/DefinedNameCatalog.cs` |
 | Windows Shell & Clipboard Win32 APIs | Microsoft Win32 `SHGetKnownFolderPath` (`FOLDERID_Downloads`), `OpenClipboard` / `EmptyClipboard` / `SetClipboardData` / `CloseClipboard`, and message-only `HWND_MESSAGE` owner window pattern | `src/OkelyOffice.ComInterop/KnownFolderHelper.cs`, `src/OkelyOffice.ComInterop/ClipboardHelper.cs` |
 | Colour Contrast Mathematics | W3C WCAG 2.1 relative luminance & contrast ratio formula and ITU-R BT.601 perceptual luma (`0.299 R + 0.587 G + 0.114 B`) | `src/OkelyOffice.Core/ColorPalette.cs` |
-| Financial Modeling & Australian Tax Conventions | Publicly established financial modeling style conventions (accounting number formats, half-away-from-zero rounding, input/calculation/link visual hierarchy) and public Australian tax law terminology (ITAA 1997, ITAA 1936, AASB 16) | `src/OkelyOffice.Core/Excel/ModelStyleCatalog.cs`, `FinanceStyleCatalog.cs`, `DefinedNameCatalog.cs`, `TaxReviewCatalog.cs` |
+| Financial Modeling & Accounting Conventions | Publicly established financial modeling style conventions (accounting number formats, half-away-from-zero rounding, input/calculation/link visual hierarchy) | `src/OkelyOffice.Core/Excel/ModelStyleCatalog.cs`, `FinanceStyleCatalog.cs`, `DefinedNameCatalog.cs` |
 
 ## 4. Clean-Room & Intellectual Property Boundary
 

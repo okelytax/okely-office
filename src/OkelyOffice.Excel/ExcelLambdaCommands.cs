@@ -10,7 +10,6 @@ namespace OkelyOffice.Excel
 {
     /// <summary>
     /// Implements Excel Lambda Library commands: Add Names (29-name picker with dependency enforcement and rollback),
-    /// Tax Review (Okely_Tax_Analysis sheet + tbl_Okely_Tax_Analysis_SearchTerms at B4 + Okely_Tax_Analysis_SearchTerms),
     /// Show Names (8-column workbook/sheet usage audit capped at 200 locations),
     /// Remove Names (approved 29-name workbook scope, unselected by default, multi-surface check &amp; rollback),
     /// Remove "Okely" (native Excel name renaming with reverse-order rollback),
@@ -32,7 +31,6 @@ namespace OkelyOffice.Excel
             switch (tag)
             {
                 case "AddNames": RunAddNames(); break;
-                case "TaxReview": RunTaxReview(); break;
                 case "ShowNames": RunShowNames(); break;
                 case "RemoveNames": RunRemoveNames(); break;
                 case "RemoveOkely": RunRemoveOkely(); break;
@@ -130,147 +128,6 @@ namespace OkelyOffice.Excel
             }
         }
 
-        public void RunTaxReview()
-        {
-            dynamic wb = GetActiveWorkbookOrWarn();
-            if (wb == null) return;
-            InstallTaxReviewCore(wb, interactive: true);
-        }
-
-        public void InstallTaxReviewDirect()
-        {
-            InstallTaxReviewCore(_ctrl.App.ActiveWorkbook, interactive: false);
-        }
-
-        private static void InstallTaxReviewCore(dynamic wb, bool interactive)
-        {
-            const string sheetName = "Okely_Tax_Analysis";
-            const string tableName = "tbl_Okely_Tax_Analysis_SearchTerms";
-            string[] expectedHeaders =
-            {
-                "Category",
-                "Search Root / Phrase",
-                "Recommended REGEX Pattern",
-                "Why It Flags"
-            };
-
-            dynamic targetSheet = null;
-            foreach (dynamic ws in wb.Worksheets)
-            {
-                if (string.Equals(Convert.ToString(ws.Name), sheetName, StringComparison.OrdinalIgnoreCase))
-                {
-                    targetSheet = ws;
-                    break;
-                }
-            }
-
-            dynamic previousActiveSheet = null;
-            try { previousActiveSheet = wb.ActiveSheet; } catch { }
-
-            if (targetSheet != null)
-            {
-                // Locate existing tbl_Okely_Tax_Analysis_SearchTerms and validate its 4-column schema.
-                // Retain existing rows, order, and edited patterns without auto-appending deleted rows!
-                dynamic existingTable = null;
-                try
-                {
-                    foreach (dynamic lo in targetSheet.ListObjects)
-                    {
-                        if (string.Equals(Convert.ToString(lo.Name), tableName, StringComparison.OrdinalIgnoreCase))
-                        {
-                            existingTable = lo;
-                            break;
-                        }
-                    }
-                }
-                catch { }
-
-                bool schemaValid = false;
-                if (existingTable != null)
-                {
-                    try
-                    {
-                        int colCount = Convert.ToInt32(existingTable.ListColumns.Count);
-                        if (colCount >= expectedHeaders.Length)
-                        {
-                            schemaValid = true;
-                            for (int c = 1; c <= expectedHeaders.Length; c++)
-                            {
-                                string actual = (Convert.ToString(existingTable.ListColumns[c].Name) ?? string.Empty).Trim();
-                                if (!string.Equals(actual, expectedHeaders[c - 1], StringComparison.OrdinalIgnoreCase))
-                                {
-                                    schemaValid = false;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    catch { schemaValid = false; }
-                }
-
-                if (!schemaValid)
-                {
-                    if (interactive)
-                    {
-                        UiPrompts.ShowError("Okely Office - Tax Review Schema Collision",
-                            $"Sheet '{sheetName}' already exists without a valid '{tableName}' table ({string.Join(", ", expectedHeaders)}). " +
-                            "Installation stopped for separate migration review so existing content is preserved.");
-                    }
-                    return;
-                }
-            }
-            else
-            {
-                targetSheet = wb.Worksheets.Add(Type.Missing, wb.Worksheets[wb.Worksheets.Count]);
-                targetSheet.Name = sheetName;
-
-                // Bold 14-point generated title at B2, row 3 blank, table header at B4:E4
-                targetSheet.Range["B2"].Value2 = "Okely Tax Review — Search Terms";
-                targetSheet.Range["B2"].Font.Bold = true;
-                targetSheet.Range["B2"].Font.Size = 14;
-
-                for (int c = 0; c < expectedHeaders.Length; c++)
-                {
-                    targetSheet.Cells[4, 2 + c].Value2 = expectedHeaders[c];
-                    targetSheet.Cells[4, 2 + c].Font.Bold = true;
-                }
-
-                var rows = TaxReviewCatalog.DefaultRows;
-                object[,] grid = new object[rows.Count, 4];
-                for (int i = 0; i < rows.Count; i++)
-                {
-                    grid[i, 0] = rows[i].Category;
-                    grid[i, 1] = rows[i].SearchRoot;
-                    grid[i, 2] = rows[i].RegexPattern;
-                    grid[i, 3] = rows[i].Reason;
-                }
-                int lastRow = 4 + rows.Count;
-                targetSheet.Range[$"B5:E{lastRow}"].Value2 = grid;
-
-                try
-                {
-                    dynamic tblRange = targetSheet.Range[$"B4:E{lastRow}"];
-                    dynamic lo = targetSheet.ListObjects.Add(1, tblRange, Type.Missing, 1); // xlSrcRange=1, xlYes=1
-                    lo.Name = tableName;
-                    targetSheet.Columns["B:E"].AutoFit();
-                }
-                catch { }
-            }
-
-            // Install Okely_TestThreshold (dependency) + Okely_Tax_Analysis_SearchTerms
-            var specs = DefinedNameCatalog.ResolveInstallOrder(new[] { DefinedNameCatalog.TaxReviewFunction.Name });
-            var existingMap = SnapshotExistingWorkbookNames((object)wb);
-            bool installed = InstallWithRollback(wb, specs, existingMap);
-
-            try { previousActiveSheet?.Activate(); } catch { }
-
-            if (interactive && installed)
-            {
-                UiPrompts.ShowInfo("Okely Office - Tax Review",
-                    $"Tax Review sheet '{sheetName}' (table '{tableName}') and function '{DefinedNameCatalog.TaxReviewFunction.Name}' are ready. Outputs serve as review flags for user judgement.");
-            }
-        }
-
         public void RunShowNames()
         {
             dynamic wb = GetActiveWorkbookOrWarn();
@@ -305,7 +162,7 @@ namespace OkelyOffice.Excel
             }
             reportWs.Range["A1:H1"].Font.Bold = true;
 
-            var catalogByName = DefinedNameCatalog.AllIncludingTaxReview
+            var catalogByName = DefinedNameCatalog.PickerNames
                 .ToDictionary(s => s.Name, s => s, StringComparer.OrdinalIgnoreCase);
             List<Tuple<string, string>> surfaceFormulas = CollectAllWorkbookSurfaceFormulas((object)wb);
             var allNameRefers = SnapshotAllNamesWithScope((object)wb);
@@ -530,7 +387,7 @@ namespace OkelyOffice.Excel
             // Build effective name map (sheet-local overrides workbook-scoped)
             var effectiveNameFormulas = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var catalogSet = new HashSet<string>(
-                DefinedNameCatalog.AllIncludingTaxReview.Select(s => s.Name),
+                DefinedNameCatalog.PickerNames.Select(s => s.Name),
                 StringComparer.OrdinalIgnoreCase);
 
             var allNames = SnapshotAllNamesWithScope((object)wb);

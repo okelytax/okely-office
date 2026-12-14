@@ -108,8 +108,8 @@ namespace OkelyOffice.Tests
         [Test]
         public static void AllLibraryDefinitionsHaveBalancedParameterLists()
         {
-            Assert.AreEqual(30, DefinedNameCatalog.AllIncludingTaxReview.Count);
-            foreach (var entry in DefinedNameCatalog.AllIncludingTaxReview)
+            Assert.AreEqual(29, DefinedNameCatalog.PickerNames.Count);
+            foreach (var entry in DefinedNameCatalog.PickerNames)
             {
                 bool quoted = false; int depth = 0;
                 foreach (char ch in entry.Formula)

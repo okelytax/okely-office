@@ -14,12 +14,10 @@ namespace OkelyOffice.Core.Excel
         public string Formula { get; set; }
         public string[] Parameters { get; set; } = new string[0];
         public string[] Dependencies { get; set; } = new string[0];
-        public bool IsSeparateTaxReview { get; set; }
     }
 
     /// <summary>
-    /// Workbook-level defined-name catalogue for all 29 Add Names items (5 constants + 24 LAMBDA functions)
-    /// plus the separate 30th Tax Review function (Okely_Tax_Analysis_SearchTerms).
+    /// Workbook-level defined-name catalogue for all 29 Add Names items (5 constants + 24 LAMBDA functions).
     /// All LAMBDA parameters and LET variables avoid Excel A1 cell addresses and reserved R1C1 names (C, R).
     /// </summary>
     public static class DefinedNameCatalog
@@ -36,13 +34,7 @@ namespace OkelyOffice.Core.Excel
 
         private static readonly List<DefinedNameSpec> AllSpecs = BuildCatalog();
 
-        public static IReadOnlyList<DefinedNameSpec> PickerNames =>
-            AllSpecs.Where(s => !s.IsSeparateTaxReview).ToList();
-
-        public static DefinedNameSpec TaxReviewFunction =>
-            AllSpecs.First(s => s.IsSeparateTaxReview);
-
-        public static IReadOnlyList<DefinedNameSpec> AllIncludingTaxReview => AllSpecs;
+        public static IReadOnlyList<DefinedNameSpec> PickerNames => AllSpecs;
 
         public static DefinedNameSpec FindByName(string name)
         {
@@ -430,20 +422,6 @@ namespace OkelyOffice.Core.Excel
                     Parameters = new[] { "current_amount", "prior_amount", "amount_threshold", "percent_threshold", "amount_basis", "threshold_mode" },
                     Dependencies = new[] { "Okely_TestThreshold", "Okely_Percent_Change" },
                     Formula = "=LAMBDA(current_amount,prior_amount,[amount_threshold],[percent_threshold],[amount_basis],[threshold_mode],IF(ISERROR(current_amount),current_amount,IF(ISERROR(prior_amount),prior_amount,LET(basis,IF(ISOMITTED(amount_basis),\"ALL\",amount_basis),result,Okely_TestThreshold(current_amount,prior_amount,amount_threshold,percent_threshold,basis,threshold_mode),IF(AND(ISNA(result),prior_amount=0,current_amount<>0),\"Review: from zero\",IF(ISERROR(result),result,IF(result=\"NO THRESHOLD\",\"No materiality\",IF(result=\"TEXT\",\"TEXT\",IF(result,Okely_Percent_Change(current_amount,prior_amount),\"Immaterial\")))))))))"
-                },
-
-                // -------------------------
-                // Separate Tax Review function (30th — excluded from 29-name picker)
-                // -------------------------
-                new DefinedNameSpec
-                {
-                    Name = "Okely_Tax_Analysis_SearchTerms",
-                    Category = "Tax Review",
-                    Description = "Case-insensitive regex review against tbl_Okely_Tax_Analysis_SearchTerms combined with materiality finding.",
-                    Parameters = new[] { "description", "description_2", "description_3", "current_amount", "prior_amount", "amount_threshold", "percent_threshold", "amount_basis", "threshold_mode" },
-                    Dependencies = new[] { "Okely_TestThreshold" },
-                    IsSeparateTaxReview = true,
-                    Formula = "=LAMBDA(description,[description_2],[description_3],[current_amount],[prior_amount],[amount_threshold],[percent_threshold],[amount_basis],[threshold_mode],LET(basis_raw,IF(ISOMITTED(amount_basis),\"EITHER\",IF(amount_basis=\"\",\"EITHER\",amount_basis)),mode_raw,IF(ISOMITTED(threshold_mode),\"ANY\",IF(threshold_mode=\"\",\"ANY\",threshold_mode)),IF(ISERROR(basis_raw),\"Invalid AmountBasis\",IF(ISERROR(mode_raw),\"Invalid ThresholdBasis\",LET(basis,UPPER(TRIM(basis_raw&\"\")),mode_key,UPPER(TRIM(mode_raw&\"\")),IF(NOT(OR(basis=\"CY\",basis=\"PY\",basis=\"EITHER\",basis=\"DIFF\",basis=\"ALL\")),\"Invalid AmountBasis: use CY, PY, EITHER, DIFF, or ALL\",IF(NOT(OR(mode_key=\"ANY\",mode_key=\"AMOUNT\",mode_key=\"PERCENT\",mode_key=\"BOTH\")),\"Invalid ThresholdBasis: use ANY, AMOUNT, PERCENT, or BOTH\",LET(desc_bad,OR(ISERROR(description),IF(ISOMITTED(description_2),FALSE,ISERROR(description_2)),IF(ISOMITTED(description_3),FALSE,ISERROR(description_3))),full_desc,IF(desc_bad,\"\",TRIM(TRIM(description&\"\")&\" \"&IF(ISOMITTED(description_2),\"\",TRIM(description_2&\"\"))&\" \"&IF(ISOMITTED(description_3),\"\",TRIM(description_3&\"\")))),match_text,IF(OR(desc_bad,full_desc=\"\"),\"Incomplete description\",LET(roots,CHOOSECOLS(tbl_Okely_Tax_Analysis_SearchTerms[#Data],2),patterns,CHOOSECOLS(tbl_Okely_Tax_Analysis_SearchTerms[#Data],3),hits,MAP(roots,patterns,LAMBDA(root_name,pattern_rx,IF(TRIM(pattern_rx&\"\")=\"\",\"\",IFERROR(IF(REGEXTEST(full_desc,pattern_rx,1),TRIM(root_name&\"\"),\"\"),\"Invalid pattern: \"&pattern_rx)))),matched,FILTER(hits,hits<>\"\",\"\"),IF(INDEX(matched,1)=\"\",\"OK\",\"[\"&TEXTJOIN(\", \",TRUE,UNIQUE(matched))&\"]\"))),has_curr,NOT(ISOMITTED(current_amount)),has_prior,NOT(ISOMITTED(prior_amount)),amt_bad,OR(IF(has_curr,OR(ISERROR(current_amount),ISTEXT(current_amount)),FALSE),IF(has_prior,OR(ISERROR(prior_amount),ISTEXT(prior_amount)),FALSE)),move_text,IF(amt_bad,\"Unusable amount input\",IF(NOT(OR(has_curr,has_prior)),\"\",LET(curr,IF(has_curr,N(current_amount),0),prior,IF(has_prior,N(prior_amount),0),result,Okely_TestThreshold(curr,prior,amount_threshold,percent_threshold,basis,mode_key),detail,\"CY \"&TEXT(curr,\"#,##0.00\")&\", PY \"&TEXT(prior,\"#,##0.00\")&\", Change \"&TEXT(curr-prior,\"+#,##0.00;-#,##0.00;0.00\"),IF(AND(ISNA(result),prior=0,curr<>0),\"Review: from zero (\"&detail&\")\",IF(ISERROR(result),\"Invalid option\",IF(result=\"NO THRESHOLD\",\"Review (\"&detail&\")\",IF(result=\"TEXT\",\"Invalid option\",IF(result,detail,\"Immaterial\")))))))),IF(move_text=\"\",match_text,match_text&\" | \"&move_text)))))))))"
                 }
             };
         }

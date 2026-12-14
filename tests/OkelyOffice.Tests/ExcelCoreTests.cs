@@ -181,11 +181,10 @@ namespace OkelyOffice.Tests
         }
 
         [Test]
-        public static void DefinedNameCatalogHas29PickerNamesPlusSeparateTaxReviewAndQ25Q26Signatures()
+        public static void DefinedNameCatalogHas29PickerNamesAndQ25Q26Signatures()
         {
             Assert.AreEqual(29, DefinedNameCatalog.PickerNames.Count);
             Assert.IsFalse(DefinedNameCatalog.PickerNames.Any(n => n.Name == "Okely_Tax_Analysis_SearchTerms"));
-            Assert.AreEqual("Okely_Tax_Analysis_SearchTerms", DefinedNameCatalog.TaxReviewFunction.Name);
 
             // Q26: 6-parameter ETS forecast functions + Okely_Check text check
             var departs = DefinedNameCatalog.FindByName("Okely_Forecast_DepartsFromETS");
@@ -197,9 +196,13 @@ namespace OkelyOffice.Tests
             Assert.Contains("\"TEXT\"", DefinedNameCatalog.FindByName("Okely_Check").Formula);
             Assert.Contains("ROUND(ABS(second_amount-first_amount),-round_power)=0", DefinedNameCatalog.FindByName("Okely_Check").Formula);
 
+            string pctFormula = DefinedNameCatalog.FindByName("Okely_Percent_Change").Formula;
+            Assert.Contains("Positive from Zero", pctFormula);
+            Assert.Contains("Zero from Positive", pctFormula);
+
             // Formula audit hygiene: all parameters are readable snake_case and never collide with A1/R1C1 addresses
             var a1CellRx = new System.Text.RegularExpressions.Regex("^[A-Za-z]{1,3}[0-9]+$");
-            foreach (var spec in DefinedNameCatalog.AllIncludingTaxReview)
+            foreach (var spec in DefinedNameCatalog.PickerNames)
             {
                 foreach (string param in spec.Parameters)
                 {
@@ -284,42 +287,6 @@ namespace OkelyOffice.Tests
                 threw = true;
             }
             Assert.IsTrue(threw);
-        }
-
-        [Test]
-        public static void TaxReviewCatalogContains63ValidRegexesAndUsesTblSearchTerms()
-        {
-            Assert.AreEqual(63, TaxReviewCatalog.DefaultRows.Count);
-            foreach (var row in TaxReviewCatalog.DefaultRows)
-            {
-                Assert.IsTrue(!string.IsNullOrWhiteSpace(row.Category));
-                Assert.IsTrue(!string.IsNullOrWhiteSpace(row.SearchRoot));
-                Assert.IsTrue(!string.IsNullOrWhiteSpace(row.RegexPattern));
-                Assert.IsTrue(!string.IsNullOrWhiteSpace(row.Reason));
-                var rx = new System.Text.RegularExpressions.Regex(row.RegexPattern, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                Assert.NotNull(rx);
-            }
-
-            string sample = "AASB 16 ROU lease depreciation, FBT meal entertainment, TOFA unrealised FX, and black-hole s40-880 costs";
-            var matchedRoots = TaxReviewCatalog.DefaultRows
-                .Where(r => System.Text.RegularExpressions.Regex.IsMatch(sample, r.RegexPattern, System.Text.RegularExpressions.RegexOptions.IgnoreCase))
-                .Select(r => r.SearchRoot)
-                .ToList();
-
-            Assert.IsTrue(matchedRoots.Contains("AASB 16"));
-            Assert.IsTrue(matchedRoots.Contains("Right of Use"));
-            Assert.IsTrue(matchedRoots.Contains("Depreciation"));
-            Assert.IsTrue(matchedRoots.Contains("Fringe Benefit"));
-            Assert.IsTrue(matchedRoots.Contains("TOFA"));
-            Assert.IsTrue(matchedRoots.Contains("Unrealised"));
-            Assert.IsTrue(matchedRoots.Contains("FX"));
-            Assert.IsTrue(matchedRoots.Contains("Blackhole expenditure / Business Related costs"));
-
-            string pctFormula = DefinedNameCatalog.FindByName("Okely_Percent_Change").Formula;
-            Assert.Contains("Positive from Zero", pctFormula);
-            Assert.Contains("Zero from Positive", pctFormula);
-            string taxFormula = DefinedNameCatalog.TaxReviewFunction.Formula;
-            Assert.Contains("tbl_Okely_Tax_Analysis_SearchTerms[#Data]", taxFormula);
         }
 
         [Test]
