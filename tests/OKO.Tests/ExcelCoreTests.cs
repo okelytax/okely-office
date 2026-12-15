@@ -44,6 +44,59 @@ namespace OKO.Tests
         }
 
         [Test]
+        public static void BillionsScalingCycleTogglesBThenBnThenNoSuffixThenUnscaledWithCaseAndSpacing()
+        {
+            const string start = "#,##0.00_);(#,##0.00);\"-\"_);@_)";
+
+            // Step 1: unscaled -> Billions (b)
+            Assert.AreEqual("Billions (b)", NumberFormatEngine.GetNextScaleLabel(new[] { start }, ScaleUnit.Billions));
+            var t1 = NumberFormatEngine.DetermineNextScaleTransition(new[] { start }, ScaleUnit.Billions);
+            Assert.AreEqual(ScaleUnit.Billions, t1.Unit);
+            Assert.IsTrue(t1.IncludeSuffix && !t1.UseLongBillionsSuffix);
+            var s1 = NumberFormatEngine.ApplyScale(start, t1.Unit, t1.IncludeSuffix, t1.UseLongBillionsSuffix);
+            Assert.AreEqual("#,##0.00,,,\"b\"_);(#,##0.00,,,\"b\");\"-\"_);@_)", s1.OutputFormat);
+
+            // Step 2: Billions (b) -> Billions (bn)
+            Assert.AreEqual("Billions (bn)", NumberFormatEngine.GetNextScaleLabel(new[] { s1.OutputFormat }, ScaleUnit.Billions));
+            var t2 = NumberFormatEngine.DetermineNextScaleTransition(new[] { s1.OutputFormat }, ScaleUnit.Billions);
+            Assert.AreEqual(ScaleUnit.Billions, t2.Unit);
+            Assert.IsTrue(t2.IncludeSuffix && t2.UseLongBillionsSuffix);
+            var s2 = NumberFormatEngine.ApplyScale(s1.OutputFormat, t2.Unit, t2.IncludeSuffix, t2.UseLongBillionsSuffix);
+            Assert.AreEqual("#,##0.00,,,\"bn\"_);(#,##0.00,,,\"bn\");\"-\"_);@_)", s2.OutputFormat);
+
+            // Case & spacing toggles work cleanly on "bn" ("bn" -> "BN" -> " BN") and switching b -> bn preserves case & spacing
+            var upperBn = NumberFormatEngine.ToggleScaleSuffixCase(s2.OutputFormat);
+            Assert.IsTrue(upperBn.Changed);
+            Assert.AreEqual("#,##0.00,,,\"BN\"_);(#,##0.00,,,\"BN\");\"-\"_);@_)", upperBn.OutputFormat);
+            var spacedBn = NumberFormatEngine.ToggleScaleSuffixSpacing(upperBn.OutputFormat);
+            Assert.IsTrue(spacedBn.Changed);
+            Assert.AreEqual("#,##0.00,,,\" BN\"_);(#,##0.00,,,\" BN\");\"-\"_);@_)", spacedBn.OutputFormat);
+
+            string spacedUpperB = "#,##0.00,,,\" B\"_);(#,##0.00,,,\" B\");\"-\"_);@_)";
+            var bToBnPreserved = NumberFormatEngine.ApplyScale(spacedUpperB, ScaleUnit.Billions, includeSuffix: true, useLongBillionsSuffix: true);
+            Assert.AreEqual("#,##0.00,,,\" BN\"_);(#,##0.00,,,\" BN\");\"-\"_);@_)", bToBnPreserved.OutputFormat);
+
+            // Switching from "bn" to Millions cleanly strips "bn" (no leftover 'n')
+            var bnToM = NumberFormatEngine.ApplyScale(s2.OutputFormat, ScaleUnit.Millions, includeSuffix: true);
+            Assert.AreEqual("#,##0.00,,\"m\"_);(#,##0.00,,\"m\");\"-\"_);@_)", bnToM.OutputFormat);
+
+            // Step 3: Billions (bn) -> Billions (no suffix)
+            Assert.AreEqual("Billions (no suffix)", NumberFormatEngine.GetNextScaleLabel(new[] { s2.OutputFormat }, ScaleUnit.Billions));
+            var t3 = NumberFormatEngine.DetermineNextScaleTransition(new[] { s2.OutputFormat }, ScaleUnit.Billions);
+            Assert.AreEqual(ScaleUnit.Billions, t3.Unit);
+            Assert.IsFalse(t3.IncludeSuffix);
+            var s3 = NumberFormatEngine.ApplyScale(s2.OutputFormat, t3.Unit, t3.IncludeSuffix, t3.UseLongBillionsSuffix);
+            Assert.AreEqual("#,##0.00,,,_);(#,##0.00,,,);\"-\"_);@_)", s3.OutputFormat);
+
+            // Step 4: Billions (no suffix) -> Unscaled
+            Assert.AreEqual("Billions (unscaled)", NumberFormatEngine.GetNextScaleLabel(new[] { s3.OutputFormat }, ScaleUnit.Billions));
+            var t4 = NumberFormatEngine.DetermineNextScaleTransition(new[] { s3.OutputFormat }, ScaleUnit.Billions);
+            Assert.AreEqual(ScaleUnit.None, t4.Unit);
+            var s4 = NumberFormatEngine.ApplyScale(s3.OutputFormat, t4.Unit, t4.IncludeSuffix, t4.UseLongBillionsSuffix);
+            Assert.AreEqual(start, s4.OutputFormat);
+        }
+
+        [Test]
         public static void DecimalsCycleAndPreserveCustomSectionsAndColors()
         {
             Assert.AreEqual(1, NumberFormatEngine.GetNextDecimalTarget(new[] { "#,##0" }));

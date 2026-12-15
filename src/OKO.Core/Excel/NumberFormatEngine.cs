@@ -82,7 +82,15 @@ namespace OKO.Core.Excel
     {
         public ScaleUnit Unit { get; set; }
         public bool HasVisibleSuffix { get; set; }
+        public bool UsesLongBillionsSuffix { get; set; }
         public bool Compatible { get; set; }
+    }
+
+    public sealed class ScaleTransition
+    {
+        public ScaleUnit Unit { get; set; }
+        public bool IncludeSuffix { get; set; }
+        public bool UseLongBillionsSuffix { get; set; }
     }
 
     /// <summary>
@@ -103,7 +111,7 @@ namespace OKO.Core.Excel
             @"(?<quoted>""\$\s*""\s*\*\s*|""\$""|""(?:AUD|USD|EUR|GBP|NZD|CAD)\s*""(?:\s*\*\s*)?|""[£€¥]\s*""(?:\s*\*\s*)?)|(?<bare>(?:A|AU|US|NZ)?\$|£|€|¥)(?<barepad>\*\s*)?",
             RegexOptions.Compiled);
         private static readonly Regex ScaleSuffixLiteralRegex = new Regex(
-            @"(?<quote>""(?<space>\s*)(?<letter>[kmbtKMBT])"")",
+            @"(?<quote>""(?<space>\s*)(?<letter>(?:bn|BN|Bn|bN|[kmbtKMBT]))"")",
             RegexOptions.Compiled);
 
         public static List<string> SplitSections(string format)
@@ -432,14 +440,14 @@ namespace OKO.Core.Excel
         // SCALING (k / m / b / t / Unscaled) & SUFFIX CASE / SPACING
         // -------------------------
 
-        public static string GetScaleSuffix(ScaleUnit unit, bool uppercase = false, bool leadingSpace = false)
+        public static string GetScaleSuffix(ScaleUnit unit, bool uppercase = false, bool leadingSpace = false, bool useLongBillionsSuffix = false)
         {
             string s;
             switch (unit)
             {
                 case ScaleUnit.Thousands: s = "k"; break;
                 case ScaleUnit.Millions: s = "m"; break;
-                case ScaleUnit.Billions: s = "b"; break;
+                case ScaleUnit.Billions: s = useLongBillionsSuffix ? "bn" : "b"; break;
                 case ScaleUnit.Trillions: s = "t"; break;
                 default: return string.Empty;
             }
@@ -462,26 +470,48 @@ namespace OKO.Core.Excel
             string pos = sections[0];
             int trailingCommas = CountScalingCommas(pos);
             ScaleUnit unit = trailingCommas >= 1 && trailingCommas <= 4 ? (ScaleUnit)trailingCommas : ScaleUnit.None;
-            bool hasSuffix = HasScaleSuffixLiteral(pos, unit);
+            bool hasSuffix = HasScaleSuffixLiteral(pos, unit, out bool usesLongBn);
             return new ScaleInspection
             {
                 Unit = unit,
                 HasVisibleSuffix = hasSuffix,
+                UsesLongBillionsSuffix = usesLongBn,
                 Compatible = true
             };
         }
 
-        public static Tuple<ScaleUnit, bool> DetermineNextScaleState(IEnumerable<string> formats, ScaleUnit clickedUnit)
+        public static ScaleTransition DetermineNextScaleTransition(IEnumerable<string> formats, ScaleUnit clickedUnit)
         {
             if (clickedUnit == ScaleUnit.None)
             {
-                return Tuple.Create(ScaleUnit.None, false);
+                return new ScaleTransition { Unit = ScaleUnit.None, IncludeSuffix = false };
             }
 
             var inspections = formats.Select(InspectScale).Where(x => x.Compatible).ToList();
             if (inspections.Count == 0)
             {
-                return Tuple.Create(clickedUnit, true);
+                return new ScaleTransition { Unit = clickedUnit, IncludeSuffix = true };
+            }
+
+            if (clickedUnit == ScaleUnit.Billions)
+            {
+                bool allBillionsShortB = inspections.All(x => x.Unit == ScaleUnit.Billions && x.HasVisibleSuffix && !x.UsesLongBillionsSuffix);
+                bool allBillionsLongBn = inspections.All(x => x.Unit == ScaleUnit.Billions && x.HasVisibleSuffix && x.UsesLongBillionsSuffix);
+                bool allBillionsNoSuffix = inspections.All(x => x.Unit == ScaleUnit.Billions && !x.HasVisibleSuffix);
+
+                if (allBillionsShortB)
+                {
+                    return new ScaleTransition { Unit = ScaleUnit.Billions, IncludeSuffix = true, UseLongBillionsSuffix = true }; // Step 2: bn
+                }
+                if (allBillionsLongBn)
+                {
+                    return new ScaleTransition { Unit = ScaleUnit.Billions, IncludeSuffix = false }; // Step 3: no suffix
+                }
+                if (allBillionsNoSuffix)
+                {
+                    return new ScaleTransition { Unit = ScaleUnit.None, IncludeSuffix = false }; // Step 4: unscaled
+                }
+                return new ScaleTransition { Unit = ScaleUnit.Billions, IncludeSuffix = true, UseLongBillionsSuffix = false }; // Step 1: b
             }
 
             bool allSameUnitWithSuffix = inspections.All(x => x.Unit == clickedUnit && x.HasVisibleSuffix);
@@ -489,25 +519,32 @@ namespace OKO.Core.Excel
 
             if (allSameUnitWithSuffix)
             {
-                return Tuple.Create(clickedUnit, false); // Step 2: scaled with no suffix
+                return new ScaleTransition { Unit = clickedUnit, IncludeSuffix = false }; // Step 2: scaled with no suffix
             }
             if (allSameUnitNoSuffix)
             {
-                return Tuple.Create(ScaleUnit.None, false); // Step 3: unscaled
+                return new ScaleTransition { Unit = ScaleUnit.None, IncludeSuffix = false }; // Step 3: unscaled
             }
-            return Tuple.Create(clickedUnit, true); // Step 1: scaled with visible suffix
+            return new ScaleTransition { Unit = clickedUnit, IncludeSuffix = true }; // Step 1: scaled with visible suffix
+        }
+
+        public static Tuple<ScaleUnit, bool> DetermineNextScaleState(IEnumerable<string> formats, ScaleUnit clickedUnit)
+        {
+            ScaleTransition next = DetermineNextScaleTransition(formats, clickedUnit);
+            return Tuple.Create(next.Unit, next.IncludeSuffix);
         }
 
         public static string GetNextScaleLabel(IEnumerable<string> formats, ScaleUnit unit)
         {
             string baseName = unit.ToString();
-            string suffix = GetScaleSuffix(unit);
-            var next = DetermineNextScaleState(formats, unit);
-            if (next.Item1 == ScaleUnit.None) return $"{baseName} (unscaled)";
-            return next.Item2 ? $"{baseName} ({suffix})" : $"{baseName} (no suffix)";
+            ScaleTransition next = DetermineNextScaleTransition(formats, unit);
+            if (next.Unit == ScaleUnit.None) return $"{baseName} (unscaled)";
+            if (!next.IncludeSuffix) return $"{baseName} (no suffix)";
+            string suffix = GetScaleSuffix(next.Unit, useLongBillionsSuffix: next.UseLongBillionsSuffix);
+            return $"{baseName} ({suffix})";
         }
 
-        public static FormatTransformResult ApplyScale(string format, ScaleUnit targetUnit, bool includeSuffix)
+        public static FormatTransformResult ApplyScale(string format, ScaleUnit targetUnit, bool includeSuffix, bool useLongBillionsSuffix = false)
         {
             if (!IsSafeNumericFormat(format, out string skipReason))
             {
@@ -521,7 +558,7 @@ namespace OKO.Core.Excel
                     return new FormatTransformResult { Changed = false, OutputFormat = "General" };
                 }
                 string commas = new string(',', (int)targetUnit);
-                string suf = includeSuffix ? $"\"{GetScaleSuffix(targetUnit)}\"" : string.Empty;
+                string suf = includeSuffix ? $"\"{GetScaleSuffix(targetUnit, useLongBillionsSuffix: useLongBillionsSuffix)}\"" : string.Empty;
                 return new FormatTransformResult
                 {
                     Changed = true,
@@ -532,7 +569,7 @@ namespace OKO.Core.Excel
             var sections = SplitSections(format);
             for (int i = 0; i < Math.Min(2, sections.Count); i++)
             {
-                sections[i] = RewriteSectionScale(sections[i], targetUnit, includeSuffix);
+                sections[i] = RewriteSectionScale(sections[i], targetUnit, includeSuffix, useLongBillionsSuffix);
             }
             string result = JoinSections(sections);
             return new FormatTransformResult
@@ -704,17 +741,25 @@ namespace OKO.Core.Excel
             afterCommasIdx = j;
         }
 
-        private static bool HasScaleSuffixLiteral(string section, ScaleUnit unit)
+        private static bool HasScaleSuffixLiteral(string section, ScaleUnit unit, out bool usesLongBillionsSuffix)
         {
+            usesLongBillionsSuffix = false;
             if (unit == ScaleUnit.None) return false;
             FindNumericCoreBounds(section, out int lastDigitIdx, out int afterCommasIdx);
             if (lastDigitIdx < 0) return false;
             string tail = section.Substring(afterCommasIdx);
+            if (unit == ScaleUnit.Billions)
+            {
+                Match bm = Regex.Match(tail, @"^""\s*(bn|b)""", RegexOptions.IgnoreCase);
+                if (!bm.Success) return false;
+                usesLongBillionsSuffix = string.Equals(bm.Groups[1].Value, "bn", StringComparison.OrdinalIgnoreCase);
+                return true;
+            }
             string suf = GetScaleSuffix(unit);
             return Regex.IsMatch(tail, $"^\"\\s*{suf}\"", RegexOptions.IgnoreCase);
         }
 
-        private static string RewriteSectionScale(string section, ScaleUnit targetUnit, bool includeSuffix)
+        private static string RewriteSectionScale(string section, ScaleUnit targetUnit, bool includeSuffix, bool useLongBillionsSuffix = false)
         {
             FindNumericCoreBounds(section, out int lastDigitIdx, out int afterCommasIdx);
             if (lastDigitIdx < 0) return section;
@@ -735,7 +780,7 @@ namespace OKO.Core.Excel
 
             string commas = targetUnit == ScaleUnit.None ? string.Empty : new string(',', (int)targetUnit);
             string suffix = (targetUnit != ScaleUnit.None && includeSuffix)
-                ? $"\"{GetScaleSuffix(targetUnit, preserveUpper, preserveSpace)}\""
+                ? $"\"{GetScaleSuffix(targetUnit, preserveUpper, preserveSpace, useLongBillionsSuffix)}\""
                 : string.Empty;
 
             return prefix + commas + suffix + tail;

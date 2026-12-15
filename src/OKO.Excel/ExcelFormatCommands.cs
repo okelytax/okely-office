@@ -217,7 +217,7 @@ namespace OKO.Excel
             {
                 case "ScaleThousands": return $"Cycle thousands scaling (k suffix, hidden suffix, unscaled). {scopeDesc}.";
                 case "ScaleMillions": return $"Cycle millions scaling (m suffix, hidden suffix, unscaled). {scopeDesc}.";
-                case "ScaleBillions": return $"Cycle billions scaling (b suffix, hidden suffix, unscaled). {scopeDesc}.";
+                case "ScaleBillions": return $"Cycle billions scaling (b suffix, bn suffix, hidden suffix, unscaled). {scopeDesc}.";
                 case "ScaleTrillions": return $"Cycle trillions scaling (t suffix, hidden suffix, unscaled). {scopeDesc}.";
                 case "Decimals": return $"Cycle 0, 1, and 2 decimal places while preserving currency, scaling, and colours. {scopeDesc}.";
                 case "Negatives": return $"Cycle parentheses, adjacent minus, and left-aligned minus. {scopeDesc}.";
@@ -357,8 +357,8 @@ namespace OKO.Excel
 
         private void RunScaleCycle(ScaleUnit unit, List<string> sampleFormats)
         {
-            var next = NumberFormatEngine.DetermineNextScaleState(sampleFormats, unit);
-            ApplyTransformToScope(f => NumberFormatEngine.ApplyScale(f, next.Item1, next.Item2));
+            ScaleTransition next = NumberFormatEngine.DetermineNextScaleTransition(sampleFormats, unit);
+            ApplyTransformToScope(f => NumberFormatEngine.ApplyScale(f, next.Unit, next.IncludeSuffix, next.UseLongBillionsSuffix));
         }
 
         private void RunNegativeCycle()

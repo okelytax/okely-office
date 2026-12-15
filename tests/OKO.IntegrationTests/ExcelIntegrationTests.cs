@@ -176,6 +176,25 @@ namespace OKO.IntegrationTests
                     fmtM2.Contains(",,") && !fmtM2.Contains("\"M\"") && !fmtM3.Contains(",,"),
                     $"Step1={fmtM1} | Upper={fmtM1Upper} | Spaced={fmtM1Spaced} | Step2={fmtM2} | Step3={fmtM3}");
 
+                // 4b. Billions 4-step cycle (b -> bn -> hidden suffix -> unscaled) + case/spacing on bn
+                ws.Range["C2"].Value2 = 2500000000.0;
+                ws.Range["C2"].NumberFormat = "#,##0.00_);(#,##0.00);\"-\"_);@_)";
+                ws.Range["C2"].Select();
+                addInObj.InvokeCommand("Format", "ScaleBillions");
+                string fmtB1 = Convert.ToString(ws.Range["C2"].NumberFormat);
+                addInObj.InvokeCommand("Format", "ScaleBillions");
+                string fmtB2 = Convert.ToString(ws.Range["C2"].NumberFormat);
+                addInObj.InvokeCommand("Format", "SuffixCase");
+                string fmtB2Upper = Convert.ToString(ws.Range["C2"].NumberFormat);
+                addInObj.InvokeCommand("Format", "ScaleBillions");
+                string fmtB3 = Convert.ToString(ws.Range["C2"].NumberFormat);
+                addInObj.InvokeCommand("Format", "ScaleBillions");
+                string fmtB4 = Convert.ToString(ws.Range["C2"].NumberFormat);
+                ctx.Check("Excel", "Billions scale 4-step cycle (b -> bn -> no suffix -> unscaled) + Suffix Case on bn",
+                    fmtB1.Contains(",,,\"b\"") && fmtB2.Contains(",,,\"bn\"") && fmtB2Upper.Contains(",,,\"BN\"") &&
+                    fmtB3.Contains(",,,") && !fmtB3.Contains("\"BN\"") && !fmtB3.Contains("\"bn\"") && !fmtB4.Contains(",,,"),
+                    $"Step1={fmtB1} | Step2={fmtB2} | Upper={fmtB2Upper} | Step3={fmtB3} | Step4={fmtB4}");
+
                 // 5. Decimals mixed starts at 2 and preserves custom multi-section tokens
                 ws.Range["D2"].Value2 = 123.45;
                 ws.Range["D2"].NumberFormat = "[Blue]$#,##0;[Red]($#,##0);\"nil\";\"Txt: \"@";
