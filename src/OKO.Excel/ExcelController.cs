@@ -150,7 +150,7 @@ namespace OKO.Excel
                 _appEventsSubscription?.Dispose();
                 _appEventsSubscription = null;
                 _appEventsSink = null;
-                ComHelper.SafeRelease(_ribbon);
+                // Do not call Marshal.ReleaseComObject on shared Office IRibbonUI RCWs in the default AppDomain.
                 _ribbon = null;
             }
             catch { }

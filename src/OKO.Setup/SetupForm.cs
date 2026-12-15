@@ -61,7 +61,7 @@ namespace OKO.Setup
             {
                 using (var fbd = new FolderBrowserDialog { SelectedPath = _txtInstallDir.Text })
                 {
-                    if (fbd.ShowDialog() == DialogResult.OK) _txtInstallDir.Text = fbd.SelectedPath;
+                    if (fbd.ShowDialog(this) == DialogResult.OK) _txtInstallDir.Text = fbd.SelectedPath;
                 }
             };
 
@@ -152,17 +152,28 @@ namespace OKO.Setup
                 GetSelectedTimeZoneId(),
                 _txtTimeZoneLabel.Text,
                 applyTimeZone: true));
-            btnUninstall.Click += (s, e) => RunAndDisplay(() => InstallerEngine.Uninstall(_txtInstallDir.Text));
+            btnUninstall.Click += (s, e) =>
+            {
+                if (MessageBox.Show(this,
+                    "Uninstall OKO add-ins and remove installed binaries?\n\nYour personal settings, custom prompts, and brand profile will be kept.",
+                    "OKO Setup — Confirm Uninstall",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question) == DialogResult.Yes)
+                {
+                    RunAndDisplay(() => InstallerEngine.Uninstall(_txtInstallDir.Text));
+                }
+            };
             btnStatus.Click += (s, e) => RunAndDisplay(() => InstallerEngine.GetStatus(_txtInstallDir.Text));
             btnImportProfile.Click += (s, e) =>
             {
                 using (var ofd = new OpenFileDialog
                 {
                     Title = "Select an OKO Brand Profile (profile.json or OfficeProfile.ini)",
-                    Filter = "OKO Brand Profile (*.json;*.ini)|*.json;*.ini|JSON files (*.json)|*.json|INI files (*.ini)|*.ini|All files (*.*)|*.*"
+                    Filter = "OKO Brand Profile (*.json;*.ini)|*.json;*.ini|JSON files (*.json)|*.json|INI files (*.ini)|*.ini|All files (*.*)|*.*",
+                    RestoreDirectory = true
                 })
                 {
-                    if (ofd.ShowDialog() == DialogResult.OK)
+                    if (ofd.ShowDialog(this) == DialogResult.OK)
                     {
                         RunAndDisplay(() => InstallerEngine.ImportProfile(ofd.FileName));
                     }

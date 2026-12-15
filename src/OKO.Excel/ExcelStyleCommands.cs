@@ -174,7 +174,15 @@ namespace OKO.Excel
             }
 
             string prefix = useUnprefixed ? string.Empty : ModelStyleCatalog.DefaultPrefix;
-            _workbookPrefixCache[GetActiveWorkbookKey()] = prefix;
+            string prefixKey = GetActiveWorkbookKey();
+            if (!string.IsNullOrEmpty(prefixKey))
+            {
+                if (_workbookPrefixCache.Count >= 64 && !_workbookPrefixCache.ContainsKey(prefixKey))
+                {
+                    _workbookPrefixCache.Clear();
+                }
+                _workbookPrefixCache[prefixKey] = prefix;
+            }
             SaveWorkbookPrefixProperty(wb, prefix);
         }
 
@@ -1476,13 +1484,23 @@ namespace OKO.Excel
         private void CacheWorkbookFinanceFormatMode(dynamic wb, FinanceFormatSetupMode mode)
         {
             string key = GetWorkbookKey(wb);
-            if (!string.IsNullOrEmpty(key)) _workbookFinanceModeCache[key] = mode;
+            if (string.IsNullOrEmpty(key)) return;
+            if (_workbookFinanceModeCache.Count >= 64 && !_workbookFinanceModeCache.ContainsKey(key))
+            {
+                _workbookFinanceModeCache.Clear();
+            }
+            _workbookFinanceModeCache[key] = mode;
         }
 
         private void MarkWorkbookSilentRegistered(dynamic wb)
         {
             string key = GetWorkbookKey(wb);
-            if (!string.IsNullOrEmpty(key)) _workbookSilentRegistered.Add(key);
+            if (string.IsNullOrEmpty(key)) return;
+            if (_workbookSilentRegistered.Count >= 64 && !_workbookSilentRegistered.Contains(key))
+            {
+                _workbookSilentRegistered.Clear();
+            }
+            _workbookSilentRegistered.Add(key);
         }
 
         private bool IsWorkbookSilentRegistered(dynamic wb)

@@ -18,6 +18,7 @@ namespace OKO.Excel
     {
         private static bool _resolverHooked;
         private object _application;
+        private object _addInInst;
         private object _controllerObj;
 
         static ExcelAddIn()
@@ -69,8 +70,13 @@ namespace OKO.Excel
                 {
                     dynamic addIn = AddInInst;
                     addIn.Object = this;
+                    _addInInst = AddInInst;
                 }
                 catch { }
+            }
+            if (ConnectMode == ext_ConnectMode.ext_cm_AfterStartup)
+            {
+                Controller.InitializeHostHooks();
             }
         }
 
@@ -96,9 +102,17 @@ namespace OKO.Excel
                 ((ExcelController)_controllerObj).CleanupHostHooks();
                 _controllerObj = null;
             }
-            ComHelper.SafeRelease(_application);
+            if (_addInInst != null)
+            {
+                try { ((dynamic)_addInInst).Object = null; } catch { }
+                _addInInst = null;
+            }
+            // Never call Marshal.ReleaseComObject on the shared host Application RCW inside the default AppDomain.
             _application = null;
-            ComHelper.CollectGarbageForComShutdown();
+            if (RemoveMode == ext_DisconnectMode.ext_dm_HostShutdown)
+            {
+                ComHelper.CollectGarbageForComShutdown();
+            }
         }
 
         public string GetCustomUI(string RibbonID)

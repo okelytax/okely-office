@@ -187,11 +187,9 @@ namespace OKO.Outlook
         public void CleanupHostHooks()
         {
             _explorerEvents.Dispose();
-            for (int i = _ribbons.Count - 1; i >= 0; i--)
-            {
-                ComHelper.SafeRelease(_ribbons[i]);
-            }
+            // Do not call Marshal.ReleaseComObject on shared Office IRibbonUI RCWs in the default AppDomain.
             _ribbons.Clear();
+            OutlookExportAndApprovalCommands.SweepStaleTempDirectories();
         }
 
         public bool IsEditableDraftAvailable(object context)
@@ -212,10 +210,20 @@ namespace OKO.Outlook
 
         public void OnRibbonLoad(IRibbonUI ribbon)
         {
-            if (ribbon != null && !_ribbons.Contains(ribbon))
+            if (ribbon == null) return;
+            for (int i = 0; i < _ribbons.Count; i++)
             {
-                _ribbons.Add(ribbon);
+                if (ReferenceEquals(_ribbons[i], ribbon) || ComHelper.SameComIdentity(_ribbons[i], ribbon))
+                {
+                    return;
+                }
             }
+            if (_ribbons.Count >= 64)
+            {
+                // Prune oldest entries if many Inspector windows were opened and closed without an Invalidate sweep.
+                _ribbons.RemoveRange(0, _ribbons.Count - 32);
+            }
+            _ribbons.Add(ribbon);
         }
 
         public void InvalidateAllRibbons()
@@ -227,7 +235,6 @@ namespace OKO.Outlook
                 catch
                 {
                     _ribbons.RemoveAt(i);
-                    ComHelper.SafeRelease(r);
                 }
             }
         }
@@ -565,17 +572,25 @@ namespace OKO.Outlook
             }
 
             object currentFolder = null;
+            FolderOutboxEvidence folderEvidence;
             try
             {
-                dynamic exp = explorerContext;
-                currentFolder = exp.CurrentFolder;
+                try
+                {
+                    dynamic exp = explorerContext;
+                    currentFolder = exp.CurrentFolder;
+                }
+                catch
+                {
+                    currentFolder = null;
+                }
+                folderEvidence = InspectFolderOutbox(currentFolder);
             }
-            catch
+            finally
             {
-                currentFolder = null;
+                ComHelper.SafeRelease(currentFolder);
             }
 
-            FolderOutboxEvidence folderEvidence = InspectFolderOutbox(currentFolder);
             return MailOutboxGuard.CanInspectExplorerItems(
                 folderEvidence,
                 allowArchiveReadOnlyFallback,
@@ -652,17 +667,25 @@ namespace OKO.Outlook
             {
                 ev.WindowKind = InvokingWindowKind.Explorer;
                 object currentFolder = null;
+                FolderOutboxEvidence expFolderEv;
                 try
                 {
-                    dynamic exp = invokingContext;
-                    currentFolder = exp.CurrentFolder;
-                }
-                catch
-                {
-                    currentFolder = null;
-                }
+                    try
+                    {
+                        dynamic exp = invokingContext;
+                        currentFolder = exp.CurrentFolder;
+                    }
+                    catch
+                    {
+                        currentFolder = null;
+                    }
 
-                FolderOutboxEvidence expFolderEv = InspectFolderOutbox(currentFolder);
+                    expFolderEv = InspectFolderOutbox(currentFolder);
+                }
+                finally
+                {
+                    ComHelper.SafeRelease(currentFolder);
+                }
                 ev.ExplorerFolderStatus = MailOutboxGuard.ClassifyFolder(expFolderEv);
                 ev.ExplorerStoreReportsNoOutboxFolder = expFolderEv.StoreReportsNoOutboxFolder;
 
@@ -686,16 +709,24 @@ namespace OKO.Outlook
             }
 
             object parentFolder = null;
+            FolderOutboxEvidence parentEv;
             try
             {
-                parentFolder = m.Parent;
-            }
-            catch
-            {
-                parentFolder = null;
-            }
+                try
+                {
+                    parentFolder = m.Parent;
+                }
+                catch
+                {
+                    parentFolder = null;
+                }
 
-            FolderOutboxEvidence parentEv = InspectFolderOutbox(parentFolder);
+                parentEv = InspectFolderOutbox(parentFolder);
+            }
+            finally
+            {
+                ComHelper.SafeRelease(parentFolder);
+            }
             ev.ParentFolderStatus = MailOutboxGuard.ClassifyFolder(parentEv);
             ev.ParentStoreReportsNoOutboxFolder = parentEv.StoreReportsNoOutboxFolder;
 
@@ -838,19 +869,29 @@ namespace OKO.Outlook
 
         public string GetExplorerCopyLabel(object context, string mailLabel, string calendarLabel)
         {
+            object currentFolder = null;
             try
             {
                 if (IsExplorer(context))
                 {
                     dynamic exp = context;
-                    int defaultType = Convert.ToInt32(exp.CurrentFolder.DefaultItemType);
-                    if (defaultType == 1) // olAppointmentItem = 1
+                    currentFolder = exp.CurrentFolder;
+                    if (currentFolder != null)
                     {
-                        return calendarLabel;
+                        dynamic folder = currentFolder;
+                        int defaultType = Convert.ToInt32(folder.DefaultItemType);
+                        if (defaultType == 1) // olAppointmentItem = 1
+                        {
+                            return calendarLabel;
+                        }
                     }
                 }
             }
             catch { }
+            finally
+            {
+                ComHelper.SafeRelease(currentFolder);
+            }
             return mailLabel;
         }
 

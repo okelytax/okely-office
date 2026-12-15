@@ -66,11 +66,24 @@ namespace OKO.Outlook
         private readonly OutlookExplorerEventManager _manager;
         private readonly OutlookController _controller;
         private ComEventSubscription _subscription;
+        private readonly IntPtr _comIdentityToken;
+        private readonly WeakReference _managedTargetRef;
 
-        public OutlookExplorerSink(OutlookExplorerEventManager manager, OutlookController controller)
+        public OutlookExplorerSink(OutlookExplorerEventManager manager, OutlookController controller, IntPtr comIdentityToken, object managedTarget)
         {
             _manager = manager;
             _controller = controller;
+            _comIdentityToken = comIdentityToken;
+            _managedTargetRef = managedTarget != null ? new WeakReference(managedTarget) : null;
+        }
+
+        public bool MatchesExplorer(IntPtr comIdentityToken, object explorer)
+        {
+            if (comIdentityToken != IntPtr.Zero)
+            {
+                return _comIdentityToken == comIdentityToken;
+            }
+            return _managedTargetRef != null && ReferenceEquals(_managedTargetRef.Target, explorer);
         }
 
         public void Attach(ComEventSubscription subscription) => _subscription = subscription;
@@ -137,14 +150,31 @@ namespace OKO.Outlook
             {
                 dynamic explorers = application.Explorers;
                 if (explorers == null) return;
-                _explorersObj = explorers;
                 _explorersSink = new OutlookExplorersSink(this);
-                _explorersSub = ComEventSubscription.TryAdvise(_explorersObj, OutlookExplorersSink.ExplorersEventsGuid, _explorersSink);
+                _explorersSub = ComEventSubscription.TryAdvise((object)explorers, OutlookExplorersSink.ExplorersEventsGuid, _explorersSink);
+                if (_explorersSub != null)
+                {
+                    _explorersObj = explorers;
+                }
+                else
+                {
+                    _explorersSink = null;
+                }
 
                 int count = Convert.ToInt32(explorers.Count);
                 for (int i = 1; i <= count; i++)
                 {
-                    try { HookExplorer(explorers[i]); } catch { }
+                    object exp = null;
+                    try
+                    {
+                        exp = explorers[i];
+                        HookExplorer(exp);
+                    }
+                    catch { }
+                    finally
+                    {
+                        ComHelper.SafeRelease(exp);
+                    }
                 }
             }
             catch { }
@@ -153,12 +183,41 @@ namespace OKO.Outlook
         public void HookExplorer(object explorer)
         {
             if (explorer == null) return;
-            var sink = new OutlookExplorerSink(this, _controller);
+            IntPtr identityToken = GetComIdentityToken(explorer);
+            for (int i = 0; i < _explorerSinks.Count; i++)
+            {
+                if (_explorerSinks[i].MatchesExplorer(identityToken, explorer))
+                {
+                    return;
+                }
+            }
+
+            object managedTarget = identityToken == IntPtr.Zero ? explorer : null;
+            var sink = new OutlookExplorerSink(this, _controller, identityToken, managedTarget);
             var sub = ComEventSubscription.TryAdvise(explorer, OutlookExplorerSink.ExplorerEvents10Guid, sink);
             if (sub != null)
             {
                 sink.Attach(sub);
                 _explorerSinks.Add(sink);
+            }
+        }
+
+        private static IntPtr GetComIdentityToken(object obj)
+        {
+            if (obj == null || !Marshal.IsComObject(obj)) return IntPtr.Zero;
+            IntPtr unk = IntPtr.Zero;
+            try
+            {
+                unk = Marshal.GetIUnknownForObject(obj);
+                return unk;
+            }
+            catch
+            {
+                return IntPtr.Zero;
+            }
+            finally
+            {
+                if (unk != IntPtr.Zero) Marshal.Release(unk);
             }
         }
 
@@ -177,7 +236,7 @@ namespace OKO.Outlook
             _explorersSub?.Dispose();
             _explorersSub = null;
             _explorersSink = null;
-            ComHelper.SafeRelease(_explorersObj);
+            // Application.Explorers is a shared Outlook host singleton RCW; drop reference without ReleaseComObject.
             _explorersObj = null;
         }
     }

@@ -147,7 +147,7 @@ namespace OKO.Setup
                 {
                     var dict = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(settingsPath));
                     if (dict == null) continue;
-                    var ci = new Dictionary<string, object>(dict, StringComparer.OrdinalIgnoreCase);
+                    var ci = ToCaseInsensitiveDictionary(dict);
                     if (ci.TryGetValue("TimeZoneId", out object tzObj) && tzObj != null)
                         timeZoneId = tzObj.ToString().Trim();
                     if (ci.TryGetValue("TimeZoneLabel", out object lblObj) && lblObj != null)
@@ -337,6 +337,7 @@ namespace OKO.Setup
                 using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Read))
                 {
                     var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    var entryMap = new Dictionary<string, ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);
                     foreach (ZipArchiveEntry rawEntry in archive.Entries)
                     {
                         string fn = rawEntry.FullName;
@@ -348,9 +349,12 @@ namespace OKO.Setup
                         {
                             report.Fail($"Duplicate ZIP entry in Payload.zip: {fn}");
                         }
+                        else
+                        {
+                            entryMap[fn] = rawEntry;
+                        }
                     }
 
-                    var entryMap = archive.Entries.ToDictionary(e => e.Name, StringComparer.OrdinalIgnoreCase);
                     foreach (PayloadFileEntry expected in manifest.Files)
                     {
                         if (!entryMap.TryGetValue(expected.FileName, out ZipArchiveEntry entry))
@@ -451,6 +455,23 @@ namespace OKO.Setup
             }
 
             PackageManifest manifest = LoadEmbeddedManifest();
+
+            if (selectedHosts != null)
+            {
+                if (selectedHosts.Count == 0)
+                {
+                    report.Fail("Select at least one desktop Office app to install (Excel, Word, PowerPoint, or Outlook).");
+                    return report;
+                }
+                var knownHosts = new HashSet<string>(manifest.AddIns.Select(a => a.HostKey), StringComparer.OrdinalIgnoreCase);
+                var unknownHosts = selectedHosts.Where(h => !knownHosts.Contains(h)).ToList();
+                if (unknownHosts.Count > 0)
+                {
+                    report.Fail($"Unknown Office host(s): {string.Join(", ", unknownHosts)}. Valid values: {string.Join(", ", knownHosts)}.");
+                    return report;
+                }
+            }
+
             MutationJournal journal = null;
 
             try
@@ -535,10 +556,8 @@ namespace OKO.Setup
                 ComRegistrar.WriteUninstallEntry(manifest.Version, targetDir, selfDest);
                 report.Log("[OK] Registered per-user Uninstall entry under HKCU.");
 
-                journal.Commit();
-                report.Log("[OK] Mutation journal committed cleanly.");
-
-                // Migrate prior user profile/settings/prompts (non-destructive copy) when installing to standard data dir
+                // Migrate prior user profile/settings/prompts (non-destructive copy) and persist requested time zone
+                // BEFORE committing the journal so any failure triggers a clean atomic rollback.
                 bool customData = !string.IsNullOrWhiteSpace(dataDirOverride) ||
                                   !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OKO_DATA_DIR"));
                 string effectiveDataDir = string.IsNullOrWhiteSpace(dataDirOverride) ? DefaultDataDir : Path.GetFullPath(dataDirOverride);
@@ -553,10 +572,12 @@ namespace OKO.Setup
                     foreach (string line in tzRep.Lines) report.Log(line);
                     if (!tzRep.Success)
                     {
-                        foreach (string err in tzRep.Errors) report.Fail(err);
-                        return report;
+                        throw new InvalidOperationException(string.Join("; ", tzRep.Errors));
                     }
                 }
+
+                journal.Commit();
+                report.Log("[OK] Mutation journal committed cleanly.");
 
                 report.Success = true;
             }
@@ -624,11 +645,31 @@ namespace OKO.Setup
                 if (purgeSettings)
                 {
                     string dataDir = DefaultDataDir;
-                    string settingsPath = Path.Combine(dataDir, "settings.json");
-                    if (File.Exists(settingsPath))
+                    foreach (string fileName in new[] { "settings.json", "table-presets.json", "table-clipboard.json" })
                     {
-                        File.Delete(settingsPath);
-                        report.Log($"[OK] Purged {settingsPath}");
+                        string filePath = Path.Combine(dataDir, fileName);
+                        if (File.Exists(filePath))
+                        {
+                            File.Delete(filePath);
+                            report.Log($"[OK] Purged {filePath}");
+                        }
+                    }
+                    foreach (string subDir in new[] { "Journals", "Temp", "Prompts" })
+                    {
+                        string subPath = Path.Combine(dataDir, subDir);
+                        if (Directory.Exists(subPath))
+                        {
+                            try
+                            {
+                                Directory.Delete(subPath, true);
+                                report.Log($"[OK] Purged {subPath}");
+                            }
+                            catch { }
+                        }
+                    }
+                    if (Directory.Exists(dataDir) && !Directory.EnumerateFileSystemEntries(dataDir).Any())
+                    {
+                        try { Directory.Delete(dataDir); } catch { }
                     }
                 }
 
@@ -838,7 +879,7 @@ namespace OKO.Setup
                     errors.Add("Profile JSON root must be a JSON object ({ ... }).");
                     return;
                 }
-                raw = new Dictionary<string, object>(parsed, StringComparer.OrdinalIgnoreCase);
+                raw = ToCaseInsensitiveDictionary(parsed);
             }
             catch (Exception ex)
             {
@@ -879,7 +920,7 @@ namespace OKO.Setup
 
             if (raw.TryGetValue("bulletPreset", out object bpObj) && bpObj is Dictionary<string, object> bpRaw)
             {
-                var bp = new Dictionary<string, object>(bpRaw, StringComparer.OrdinalIgnoreCase);
+                var bp = ToCaseInsensitiveDictionary(bpRaw);
                 double? m = ReadJsonDouble(bp, "marginToBulletCm");
                 double? g = ReadJsonDouble(bp, "bulletToTextCm");
                 if (!m.HasValue || !g.HasValue || m.Value < 0 || g.Value < 0 || m.Value > 5.0 || g.Value > 5.0)
@@ -900,7 +941,7 @@ namespace OKO.Setup
         private static void ValidateHexDict(Dictionary<string, object> root, string dictKey, string[] keys, Regex hexRegex, List<string> errors)
         {
             if (!root.TryGetValue(dictKey, out object obj) || !(obj is Dictionary<string, object> childRaw)) return;
-            var child = new Dictionary<string, object>(childRaw, StringComparer.OrdinalIgnoreCase);
+            var child = ToCaseInsensitiveDictionary(childRaw);
             foreach (string k in keys)
             {
                 string val = ReadJsonString(child, k);
@@ -909,6 +950,17 @@ namespace OKO.Setup
                     errors.Add($"Invalid hex colour for '{dictKey}.{k}': '{val}'. Expected #RRGGBB.");
                 }
             }
+        }
+
+        private static Dictionary<string, object> ToCaseInsensitiveDictionary(IDictionary<string, object> source)
+        {
+            var result = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+            if (source == null) return result;
+            foreach (KeyValuePair<string, object> kv in source)
+            {
+                result[kv.Key] = kv.Value;
+            }
+            return result;
         }
 
         private static bool HasNonNullJsonKey(Dictionary<string, object> dict, string key)

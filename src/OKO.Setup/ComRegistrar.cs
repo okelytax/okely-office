@@ -97,12 +97,34 @@ namespace OKO.Setup
 
         public static bool IsLegacyAddInPresent(LegacyAddInKeySpec legacy)
         {
-            using (RegistryKey baseKey = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry64))
-            using (RegistryKey addInKey = baseKey.OpenSubKey(legacy.OfficeSubKey, writable: false))
-            using (RegistryKey clsidKey = baseKey.OpenSubKey(@"Software\Classes\CLSID\" + legacy.Clsid, writable: false))
-            using (RegistryKey progKey = baseKey.OpenSubKey(@"Software\Classes\" + legacy.ProgId, writable: false))
+            if (IsComOrOfficeKeyPresentInView(RegistryView.Registry64, legacy.OfficeSubKey, legacy.Clsid, legacy.ProgId))
             {
-                return addInKey != null || clsidKey != null || progKey != null;
+                return true;
+            }
+            if (Environment.Is64BitOperatingSystem &&
+                IsComOrOfficeKeyPresentInView(RegistryView.Registry32, null, legacy.Clsid, legacy.ProgId))
+            {
+                return true;
+            }
+            return false;
+        }
+
+        private static bool IsComOrOfficeKeyPresentInView(RegistryView view, string officeSubKey, string clsid, string progId)
+        {
+            using (RegistryKey baseKey = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, view))
+            {
+                if (!string.IsNullOrEmpty(officeSubKey))
+                {
+                    using (RegistryKey addInKey = baseKey.OpenSubKey(officeSubKey, writable: false))
+                    {
+                        if (addInKey != null) return true;
+                    }
+                }
+                using (RegistryKey clsidKey = baseKey.OpenSubKey(@"Software\Classes\CLSID\" + clsid, writable: false))
+                using (RegistryKey progKey = baseKey.OpenSubKey(@"Software\Classes\" + progId, writable: false))
+                {
+                    return clsidKey != null || progKey != null;
+                }
             }
         }
 
@@ -122,12 +144,26 @@ namespace OKO.Setup
 
         public static bool IsAddInRegistered(AddInRegistrationEntry entry)
         {
+            bool hasOfficeKey;
+            bool hasClsid64;
             using (RegistryKey baseKey = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry64))
             using (RegistryKey addInKey = baseKey.OpenSubKey(entry.OfficeSubKey, writable: false))
             using (RegistryKey clsidKey = baseKey.OpenSubKey(@"Software\Classes\CLSID\" + entry.Clsid, writable: false))
             {
-                return addInKey != null && clsidKey != null;
+                hasOfficeKey = addInKey != null;
+                hasClsid64 = clsidKey != null;
             }
+            if (!hasOfficeKey) return false;
+            if (hasClsid64) return true;
+            if (Environment.Is64BitOperatingSystem)
+            {
+                using (RegistryKey base32 = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry32))
+                using (RegistryKey clsid32 = base32.OpenSubKey(@"Software\Classes\CLSID\" + entry.Clsid, writable: false))
+                {
+                    return clsid32 != null;
+                }
+            }
+            return false;
         }
 
         public static void WriteUninstallEntry(string version, string installDir, string setupExeDestPath)
@@ -139,8 +175,9 @@ namespace OKO.Setup
                 key.SetValue("DisplayVersion", version, RegistryValueKind.String);
                 key.SetValue("Publisher", "OKO", RegistryValueKind.String);
                 key.SetValue("InstallLocation", installDir, RegistryValueKind.String);
-                key.SetValue("UninstallString", $"\"{setupExeDestPath}\" --uninstall", RegistryValueKind.String);
-                key.SetValue("QuietUninstallString", $"\"{setupExeDestPath}\" --uninstall --quiet", RegistryValueKind.String);
+                string installDirArg = string.IsNullOrWhiteSpace(installDir) ? string.Empty : $" --install-dir \"{installDir}\"";
+                key.SetValue("UninstallString", $"\"{setupExeDestPath}\" --uninstall{installDirArg}", RegistryValueKind.String);
+                key.SetValue("QuietUninstallString", $"\"{setupExeDestPath}\" --uninstall{installDirArg} --quiet", RegistryValueKind.String);
                 key.SetValue("NoModify", 1, RegistryValueKind.DWord);
                 key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
             }

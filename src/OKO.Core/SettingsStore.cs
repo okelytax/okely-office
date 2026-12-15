@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Text;
+using System.Threading;
 using System.Web.Script.Serialization;
 
 namespace OKO.Core
@@ -29,6 +31,7 @@ namespace OKO.Core
     {
         private readonly string _settingsFilePath;
         private readonly bool _isCustomDirectory;
+        private readonly string _mutexName;
 
         public SettingsStore(string settingsDirectory = null)
         {
@@ -39,6 +42,7 @@ namespace OKO.Core
                 ? GetDefaultDataDirectory()
                 : settingsDirectory;
             _settingsFilePath = Path.Combine(dir, "settings.json");
+            _mutexName = TablePresetStore.BuildStoreMutexName("OKO_Settings_", dir);
         }
 
         public string SettingsFilePath => _settingsFilePath;
@@ -73,20 +77,28 @@ namespace OKO.Core
 
         public OkoSettings Load()
         {
-            try
+            for (int attempt = 0; attempt < 4; attempt++)
             {
-                if (!File.Exists(_settingsFilePath))
+                try
+                {
+                    if (!File.Exists(_settingsFilePath))
+                    {
+                        return new OkoSettings();
+                    }
+                    string json = File.ReadAllText(_settingsFilePath, Encoding.UTF8);
+                    var serializer = new JavaScriptSerializer();
+                    return serializer.Deserialize<OkoSettings>(json) ?? new OkoSettings();
+                }
+                catch (Exception ex) when ((ex is IOException || ex is UnauthorizedAccessException) && attempt < 3)
+                {
+                    Thread.Sleep(30);
+                }
+                catch
                 {
                     return new OkoSettings();
                 }
-                string json = File.ReadAllText(_settingsFilePath);
-                var serializer = new JavaScriptSerializer();
-                return serializer.Deserialize<OkoSettings>(json) ?? new OkoSettings();
             }
-            catch
-            {
-                return new OkoSettings();
-            }
+            return new OkoSettings();
         }
 
         public void Save(OkoSettings settings)
@@ -102,7 +114,41 @@ namespace OKO.Core
             }
             var serializer = new JavaScriptSerializer();
             string json = serializer.Serialize(settings);
-            File.WriteAllText(_settingsFilePath, json);
+
+            using (var mutex = new Mutex(false, _mutexName))
+            {
+                bool acquired = false;
+                try
+                {
+                    try { acquired = mutex.WaitOne(TimeSpan.FromSeconds(5)); }
+                    catch (AbandonedMutexException) { acquired = true; }
+
+                    string temp = _settingsFilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                    try
+                    {
+                        File.WriteAllText(temp, json, new UTF8Encoding(false));
+                        if (File.Exists(_settingsFilePath))
+                        {
+                            File.Replace(temp, _settingsFilePath, null, ignoreMetadataErrors: true);
+                        }
+                        else
+                        {
+                            File.Move(temp, _settingsFilePath);
+                        }
+                    }
+                    finally
+                    {
+                        try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+                    }
+                }
+                finally
+                {
+                    if (acquired)
+                    {
+                        try { mutex.ReleaseMutex(); } catch { }
+                    }
+                }
+            }
         }
 
         public ProfileConfig LoadActiveProfile(OkoSettings settings = null)

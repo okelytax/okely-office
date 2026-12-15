@@ -139,21 +139,20 @@ namespace OKO.Setup
                     BackupPath = Path.Combine(_state.JournalFolder, Guid.NewGuid().ToString("N") + ".original"),
                     Status = "Intent"
                 };
-                _state.Files.Add(record);
-
                 if (existed)
                 {
                     AssertNotReparsePoint(full);
                     record.OriginalSha256 = InstallerEngine.ComputeSha256Hex(File.ReadAllBytes(full));
-                    Persist();
                     File.Copy(full, record.BackupPath, overwrite: true);
                     string backupHash = InstallerEngine.ComputeSha256Hex(File.ReadAllBytes(record.BackupPath));
                     if (!string.Equals(backupHash, record.OriginalSha256, StringComparison.OrdinalIgnoreCase))
                     {
+                        try { if (File.Exists(record.BackupPath)) File.Delete(record.BackupPath); } catch { }
                         throw new IOException("Backup verification hash mismatch for " + full);
                     }
                     record.BackupReady = true;
                 }
+                _state.Files.Add(record);
                 Persist();
             }
             else if (!string.IsNullOrEmpty(expectedSha256))
@@ -227,17 +226,27 @@ namespace OKO.Setup
             _state.Status = "Committed";
             Persist();
 
-            // Clean up binary backup blobs once commit succeeds so we leave zero stale payload copies behind
-            foreach (JournalFileRecord file in _state.Files)
+            // Clean up the committed run's journal directory and binary backup blobs so Journals\ never accumulates on disk.
+            try
             {
-                try
+                if (!string.IsNullOrEmpty(_state.JournalFolder) && Directory.Exists(_state.JournalFolder))
                 {
-                    if (!string.IsNullOrEmpty(file.BackupPath) && File.Exists(file.BackupPath))
-                    {
-                        File.Delete(file.BackupPath);
-                    }
+                    Directory.Delete(_state.JournalFolder, recursive: true);
                 }
-                catch { }
+            }
+            catch
+            {
+                foreach (JournalFileRecord file in _state.Files)
+                {
+                    try
+                    {
+                        if (!string.IsNullOrEmpty(file.BackupPath) && File.Exists(file.BackupPath))
+                        {
+                            File.Delete(file.BackupPath);
+                        }
+                    }
+                    catch { }
+                }
             }
         }
 
@@ -337,6 +346,20 @@ namespace OKO.Setup
 
             _state.Status = failures.Count == 0 ? "RolledBackAndVerified" : "RollbackIncomplete";
             Persist();
+            if (failures.Count == 0)
+            {
+                foreach (JournalFileRecord file in _state.Files)
+                {
+                    try
+                    {
+                        if (!string.IsNullOrEmpty(file.BackupPath) && File.Exists(file.BackupPath))
+                        {
+                            File.Delete(file.BackupPath);
+                        }
+                    }
+                    catch { }
+                }
+            }
             return failures;
         }
 
@@ -347,7 +370,7 @@ namespace OKO.Setup
             {
                 RegistryValueKind kind = key.GetValueKind(valName);
                 object raw = key.GetValue(valName, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
-                if (kind == RegistryValueKind.Binary && raw is byte[] bytes)
+                if (raw is byte[] bytes)
                 {
                     raw = Convert.ToBase64String(bytes);
                 }

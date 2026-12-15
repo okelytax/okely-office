@@ -65,7 +65,7 @@ namespace OKO.PowerPoint
         public void InvalidateRibbon() { try { _ribbon?.Invalidate(); } catch { } }
         public void CleanupHostHooks()
         {
-            ComHelper.SafeRelease(_ribbon);
+            // Do not call Marshal.ReleaseComObject on shared Office IRibbonUI RCWs in the default AppDomain.
             _ribbon = null;
         }
 

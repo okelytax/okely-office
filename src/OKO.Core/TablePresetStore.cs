@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Web.Script.Serialization;
 
 namespace OKO.Core
@@ -17,6 +19,7 @@ namespace OKO.Core
         private readonly string _dataDirectory;
         private readonly string _libraryPath;
         private readonly string _clipboardPath;
+        private readonly string _mutexName;
 
         public TablePresetStore(string dataDirectory = null)
         {
@@ -25,6 +28,7 @@ namespace OKO.Core
                 : dataDirectory;
             _libraryPath = Path.Combine(_dataDirectory, "table-presets.json");
             _clipboardPath = Path.Combine(_dataDirectory, "table-clipboard.json");
+            _mutexName = BuildStoreMutexName("OKO_TablePresets_", _dataDirectory);
         }
 
         public string DataDirectory => _dataDirectory;
@@ -33,32 +37,59 @@ namespace OKO.Core
 
         public TablePresetLibrary LoadLibrary()
         {
-            try
+            return LoadLibraryCore(throwOnTransientIoError: false);
+        }
+
+        private TablePresetLibrary LoadLibraryCore(bool throwOnTransientIoError)
+        {
+            for (int attempt = 0; attempt < 5; attempt++)
             {
-                if (!File.Exists(_libraryPath))
+                try
+                {
+                    if (!File.Exists(_libraryPath))
+                    {
+                        return new TablePresetLibrary();
+                    }
+                    var info = new FileInfo(_libraryPath);
+                    if (info.Length == 0 || info.Length > 4 * 1024 * 1024)
+                    {
+                        return new TablePresetLibrary();
+                    }
+                    string json = File.ReadAllText(_libraryPath, Encoding.UTF8);
+                    var ser = new JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 };
+                    var lib = ser.Deserialize<TablePresetLibrary>(json) ?? new TablePresetLibrary();
+                    NormalizeLibrary(lib);
+                    return lib;
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    if (attempt < 4)
+                    {
+                        Thread.Sleep(40);
+                        continue;
+                    }
+                    if (throwOnTransientIoError)
+                    {
+                        throw new IOException("Could not read table preset library because it is locked by another process.", ex);
+                    }
+                    return new TablePresetLibrary();
+                }
+                catch
                 {
                     return new TablePresetLibrary();
                 }
-                var info = new FileInfo(_libraryPath);
-                if (info.Length == 0 || info.Length > 4 * 1024 * 1024)
-                {
-                    return new TablePresetLibrary();
-                }
-                string json = File.ReadAllText(_libraryPath, Encoding.UTF8);
-                var ser = new JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 };
-                var lib = ser.Deserialize<TablePresetLibrary>(json) ?? new TablePresetLibrary();
-                NormalizeLibrary(lib);
-                return lib;
             }
-            catch
-            {
-                return new TablePresetLibrary();
-            }
+            return new TablePresetLibrary();
         }
 
         public void SaveLibrary(TablePresetLibrary library)
         {
             if (library == null) throw new ArgumentNullException(nameof(library));
+            WithStoreLock(() => SaveLibraryUnlocked(library));
+        }
+
+        private void SaveLibraryUnlocked(TablePresetLibrary library)
+        {
             NormalizeLibrary(library);
             var ser = new JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 };
             string json = ser.Serialize(library);
@@ -73,41 +104,46 @@ namespace OKO.Core
                 throw new ArgumentException("Preset name cannot be empty.", nameof(preset));
             }
 
-            TablePresetLibrary lib = LoadLibrary();
-            TableFormatPreset copy = preset.Clone();
-            copy.Name = copy.Name.Trim();
-            if (string.IsNullOrWhiteSpace(copy.CapturedUtc))
+            TableFormatPreset saved = null;
+            WithStoreLock(() =>
             {
-                copy.CapturedUtc = DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
-            }
-
-            // Match by existing Id first, or case-insensitive Name
-            int existingIdx = -1;
-            if (!string.IsNullOrWhiteSpace(copy.Id))
-            {
-                existingIdx = lib.Presets.FindIndex(p => string.Equals(p.Id, copy.Id, StringComparison.OrdinalIgnoreCase));
-            }
-            if (existingIdx < 0)
-            {
-                existingIdx = lib.Presets.FindIndex(p => string.Equals(p.Name, copy.Name, StringComparison.OrdinalIgnoreCase));
-            }
-
-            if (existingIdx >= 0)
-            {
-                copy.Id = lib.Presets[existingIdx].Id;
-                lib.Presets[existingIdx] = copy;
-            }
-            else
-            {
-                if (string.IsNullOrWhiteSpace(copy.Id))
+                TablePresetLibrary lib = LoadLibraryCore(throwOnTransientIoError: true);
+                TableFormatPreset copy = preset.Clone();
+                copy.Name = copy.Name.Trim();
+                if (string.IsNullOrWhiteSpace(copy.CapturedUtc))
                 {
-                    copy.Id = BuildPresetId(copy.Name);
+                    copy.CapturedUtc = DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
                 }
-                lib.Presets.Add(copy);
-            }
 
-            SaveLibrary(lib);
-            return copy;
+                // Match by existing Id first, or case-insensitive Name
+                int existingIdx = -1;
+                if (!string.IsNullOrWhiteSpace(copy.Id))
+                {
+                    existingIdx = lib.Presets.FindIndex(p => string.Equals(p.Id, copy.Id, StringComparison.OrdinalIgnoreCase));
+                }
+                if (existingIdx < 0)
+                {
+                    existingIdx = lib.Presets.FindIndex(p => string.Equals(p.Name, copy.Name, StringComparison.OrdinalIgnoreCase));
+                }
+
+                if (existingIdx >= 0)
+                {
+                    copy.Id = lib.Presets[existingIdx].Id;
+                    lib.Presets[existingIdx] = copy;
+                }
+                else
+                {
+                    if (string.IsNullOrWhiteSpace(copy.Id))
+                    {
+                        copy.Id = BuildPresetId(copy.Name);
+                    }
+                    lib.Presets.Add(copy);
+                }
+
+                SaveLibraryUnlocked(lib);
+                saved = copy;
+            });
+            return saved;
         }
 
         public bool RenamePreset(string presetId, string newName, out string error)
@@ -119,40 +155,52 @@ namespace OKO.Core
                 return false;
             }
             string clean = newName.Trim();
-            TablePresetLibrary lib = LoadLibrary();
-            TableFormatPreset target = lib.FindById(presetId);
-            if (target == null)
+            bool renamed = false;
+            string errLocal = null;
+            WithStoreLock(() =>
             {
-                error = "The selected preset no longer exists.";
-                return false;
-            }
-            if (lib.Presets.Exists(p => !string.Equals(p.Id, presetId, StringComparison.OrdinalIgnoreCase) &&
-                                        string.Equals(p.Name, clean, StringComparison.OrdinalIgnoreCase)))
-            {
-                error = $"A preset named '{clean}' already exists.";
-                return false;
-            }
-            target.Name = clean;
-            SaveLibrary(lib);
-            return true;
+                TablePresetLibrary lib = LoadLibraryCore(throwOnTransientIoError: true);
+                TableFormatPreset target = lib.FindById(presetId);
+                if (target == null)
+                {
+                    errLocal = "The selected preset no longer exists.";
+                    return;
+                }
+                if (lib.Presets.Exists(p => !string.Equals(p.Id, presetId, StringComparison.OrdinalIgnoreCase) &&
+                                            string.Equals(p.Name, clean, StringComparison.OrdinalIgnoreCase)))
+                {
+                    errLocal = $"A preset named '{clean}' already exists.";
+                    return;
+                }
+                target.Name = clean;
+                SaveLibraryUnlocked(lib);
+                renamed = true;
+            });
+            error = errLocal;
+            return renamed;
         }
 
         public bool DeletePreset(string presetId)
         {
             if (string.IsNullOrWhiteSpace(presetId)) return false;
-            TablePresetLibrary lib = LoadLibrary();
-            int removed = lib.Presets.RemoveAll(p => string.Equals(p.Id, presetId, StringComparison.OrdinalIgnoreCase));
-            if (removed == 0) return false;
-
-            foreach (TableHostKind host in new[] { TableHostKind.Outlook, TableHostKind.Word, TableHostKind.PowerPoint })
+            bool deleted = false;
+            WithStoreLock(() =>
             {
-                if (string.Equals(lib.GetDefaultId(host), presetId, StringComparison.OrdinalIgnoreCase))
+                TablePresetLibrary lib = LoadLibraryCore(throwOnTransientIoError: true);
+                int removed = lib.Presets.RemoveAll(p => string.Equals(p.Id, presetId, StringComparison.OrdinalIgnoreCase));
+                if (removed == 0) return;
+
+                foreach (TableHostKind host in new[] { TableHostKind.Outlook, TableHostKind.Word, TableHostKind.PowerPoint })
                 {
-                    lib.SetDefaultId(host, string.Empty);
+                    if (string.Equals(lib.GetDefaultId(host), presetId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        lib.SetDefaultId(host, string.Empty);
+                    }
                 }
-            }
-            SaveLibrary(lib);
-            return true;
+                SaveLibraryUnlocked(lib);
+                deleted = true;
+            });
+            return deleted;
         }
 
         public TableFormatPreset GetDefaultPreset(TableHostKind host)
@@ -170,16 +218,19 @@ namespace OKO.Core
 
         public void SetDefaultPreset(string presetId, bool setOutlook, bool setWord, bool setPowerPoint)
         {
-            TablePresetLibrary lib = LoadLibrary();
-            string cleanId = string.IsNullOrWhiteSpace(presetId) ? string.Empty : presetId.Trim();
-            if (cleanId.Length > 0 && lib.FindById(cleanId) == null)
+            WithStoreLock(() =>
             {
-                throw new InvalidOperationException("Selected preset was not found in the preset library.");
-            }
-            if (setOutlook) lib.SetDefaultId(TableHostKind.Outlook, cleanId);
-            if (setWord) lib.SetDefaultId(TableHostKind.Word, cleanId);
-            if (setPowerPoint) lib.SetDefaultId(TableHostKind.PowerPoint, cleanId);
-            SaveLibrary(lib);
+                TablePresetLibrary lib = LoadLibraryCore(throwOnTransientIoError: true);
+                string cleanId = string.IsNullOrWhiteSpace(presetId) ? string.Empty : presetId.Trim();
+                if (cleanId.Length > 0 && lib.FindById(cleanId) == null)
+                {
+                    throw new InvalidOperationException("Selected preset was not found in the preset library.");
+                }
+                if (setOutlook) lib.SetDefaultId(TableHostKind.Outlook, cleanId);
+                if (setWord) lib.SetDefaultId(TableHostKind.Word, cleanId);
+                if (setPowerPoint) lib.SetDefaultId(TableHostKind.PowerPoint, cleanId);
+                SaveLibraryUnlocked(lib);
+            });
         }
 
         public void SaveClipboardPreset(TableFormatPreset preset)
@@ -423,6 +474,51 @@ namespace OKO.Core
             return sb.ToString().Trim();
         }
 
+        private void WithStoreLock(Action action)
+        {
+            using (var mutex = new Mutex(false, _mutexName))
+            {
+                bool acquired = false;
+                try
+                {
+                    try
+                    {
+                        acquired = mutex.WaitOne(TimeSpan.FromSeconds(5));
+                    }
+                    catch (AbandonedMutexException)
+                    {
+                        acquired = true;
+                    }
+                    if (!acquired)
+                    {
+                        throw new TimeoutException("Timed out waiting for concurrent access to the OKO table preset store.");
+                    }
+                    action();
+                }
+                finally
+                {
+                    if (acquired)
+                    {
+                        try { mutex.ReleaseMutex(); } catch { }
+                    }
+                }
+            }
+        }
+
+        internal static string BuildStoreMutexName(string prefix, string directory)
+        {
+            string normalized;
+            try { normalized = Path.GetFullPath(directory ?? string.Empty).TrimEnd('\\').ToUpperInvariant(); }
+            catch { normalized = (directory ?? string.Empty).ToUpperInvariant(); }
+            using (var sha = SHA256.Create())
+            {
+                byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes(normalized));
+                var sb = new StringBuilder(16);
+                for (int i = 0; i < 8; i++) sb.Append(hash[i].ToString("x2"));
+                return @"Local\" + prefix + sb;
+            }
+        }
+
         private static void WriteFileAtomic(string path, string content)
         {
             string dir = Path.GetDirectoryName(path);
@@ -436,7 +532,7 @@ namespace OKO.Core
                 File.WriteAllText(temp, content, new UTF8Encoding(false));
                 if (File.Exists(path))
                 {
-                    File.Replace(temp, path, null);
+                    File.Replace(temp, path, null, ignoreMetadataErrors: true);
                 }
                 else
                 {

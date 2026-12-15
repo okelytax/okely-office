@@ -439,6 +439,7 @@ namespace OKO.Outlook
 
         private dynamic CreateDetachedDraftCopyViaOft(dynamic source)
         {
+            SweepStaleTempDirectories();
             string tempDir = Path.Combine(SettingsStore.GetDefaultDataDirectory(), "Temp", "Approval_" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(tempDir);
             string oftPath = Path.Combine(tempDir, "draft.oft");
@@ -576,6 +577,7 @@ namespace OKO.Outlook
             out bool wroteOutput)
         {
             wroteOutput = false;
+            SweepStaleTempDirectories();
             string tempDir = Path.Combine(SettingsStore.GetDefaultDataDirectory(), "Temp", "Prompt_" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(tempDir);
             string snapshotPath = Path.Combine(tempDir, "source.msg");
@@ -737,6 +739,34 @@ namespace OKO.Outlook
                 try { if (File.Exists(snapshotPath)) File.Delete(snapshotPath); } catch { }
                 try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
             }
+        }
+
+        internal static void SweepStaleTempDirectories()
+        {
+            try
+            {
+                string tempRoot = Path.Combine(SettingsStore.GetDefaultDataDirectory(), "Temp");
+                if (!Directory.Exists(tempRoot)) return;
+                DateTime cutoffUtc = DateTime.UtcNow.AddHours(-24);
+                foreach (string dir in Directory.GetDirectories(tempRoot))
+                {
+                    string name = Path.GetFileName(dir) ?? string.Empty;
+                    if (!name.StartsWith("Approval_", StringComparison.OrdinalIgnoreCase) &&
+                        !name.StartsWith("Prompt_", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    try
+                    {
+                        if (Directory.GetLastWriteTimeUtc(dir) < cutoffUtc)
+                        {
+                            Directory.Delete(dir, true);
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
         }
 
         internal string LoadExternalOrDefaultPrompt(PromptExportKind kind)

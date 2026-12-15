@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
+using System.Threading;
 
 namespace OKO.ComInterop
 {
@@ -13,12 +14,17 @@ namespace OKO.ComInterop
     {
         private IConnectionPoint _connectionPoint;
         private int _cookie;
-        private bool _disposed;
+        private int _disposed;
 
         private ComEventSubscription(IConnectionPoint connectionPoint, int cookie)
         {
             _connectionPoint = connectionPoint;
             _cookie = cookie;
+        }
+
+        ~ComEventSubscription()
+        {
+            DisposeCore();
         }
 
         public static ComEventSubscription TryAdvise(object comSource, Guid eventInterfaceGuid, object sink)
@@ -51,21 +57,28 @@ namespace OKO.ComInterop
 
         public void Dispose()
         {
-            if (_disposed) return;
-            _disposed = true;
+            DisposeCore();
+            GC.SuppressFinalize(this);
+        }
+
+        private void DisposeCore()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            IConnectionPoint cp = _connectionPoint;
+            int cookie = _cookie;
+            _cookie = 0;
+            _connectionPoint = null;
             try
             {
-                if (_connectionPoint != null && _cookie != 0)
+                if (cp != null && cookie != 0)
                 {
-                    _connectionPoint.Unadvise(_cookie);
+                    cp.Unadvise(cookie);
                 }
             }
             catch { }
             finally
             {
-                _cookie = 0;
-                ComHelper.SafeRelease(_connectionPoint);
-                _connectionPoint = null;
+                ComHelper.SafeRelease(cp);
             }
         }
     }

@@ -37,7 +37,8 @@ namespace OKO.ComInterop.Dialogs
             IReadOnlyList<string> existingNames,
             TableHostKind currentHost,
             Func<TableCaptureMode, TableFormatPreset> reSniffCallback = null,
-            bool isEditExisting = false)
+            bool isEditExisting = false,
+            IWin32Window owner = null)
         {
             if (initialPreset == null) return new SaveTablePresetResult { Confirmed = false };
 
@@ -173,6 +174,8 @@ namespace OKO.ComInterop.Dialogs
                     chkFirstCol.Checked = working.HasDistinctFirstColumn && working.Options.ApplyFirstColumn;
                     chkFirstCol.Text = working.HasDistinctFirstColumn ? "Apply detected First Column style" : "Apply First Column style (none detected)";
                     cmbTotalMode.Enabled = working.HasDistinctTotalRow;
+                    cmbTotalMode.SelectedIndex = working.Options.TotalRowMode == TotalRowApplyMode.Always ? 1
+                        : working.Options.TotalRowMode == TotalRowApplyMode.Never ? 2 : 0;
                     lblTotalNote.Text = working.HasDistinctTotalRow
                         ? "Tip: Auto-detect protects non-financial tables during Outlook Paste & Format."
                         : "No distinct Total row was detected on the sampled table.";
@@ -220,9 +223,15 @@ namespace OKO.ComInterop.Dialogs
                         MessageBox.Show(form, "Please enter a name for this table preset.", "OKO - Table Preset", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         return;
                     }
-                    if (!isEditExisting && existingNames != null &&
+                    if (existingNames != null &&
                         existingNames.Any(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase)))
                     {
+                        if (isEditExisting)
+                        {
+                            MessageBox.Show(form, $"Another preset named '{name}' already exists. Choose a different name.",
+                                "OKO - Duplicate Preset Name", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            return;
+                        }
                         if (MessageBox.Show(form, $"A preset named '{name}' already exists. Overwrite it?",
                             "OKO - Overwrite Preset", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
                         {
@@ -260,7 +269,8 @@ namespace OKO.ComInterop.Dialogs
                 });
                 form.AcceptButton = btnSave;
                 form.CancelButton = btnCancel;
-                form.ShowDialog();
+                if (owner != null) form.ShowDialog(owner);
+                else form.ShowDialog();
                 return result;
             }
         }
@@ -268,7 +278,8 @@ namespace OKO.ComInterop.Dialogs
         public static SetDefaultTableResult PromptSetDefaultTable(
             TablePresetLibrary library,
             TableHostKind currentHost,
-            string preselectPresetId = null)
+            string preselectPresetId = null,
+            IWin32Window owner = null)
         {
             TablePresetLibrary lib = library ?? new TablePresetLibrary();
             if (AutomationSetDefaultHandler != null)
@@ -423,7 +434,8 @@ namespace OKO.ComInterop.Dialogs
                 form.Controls.AddRange(new Control[] { lblPick, cmbPreset, txtPreview, grpScope, btnApply, btnCancel });
                 form.AcceptButton = btnApply;
                 form.CancelButton = btnCancel;
-                form.ShowDialog();
+                if (owner != null) form.ShowDialog(owner);
+                else form.ShowDialog();
                 return result;
             }
         }
@@ -504,7 +516,11 @@ namespace OKO.ComInterop.Dialogs
                 {
                     if (list.SelectedIndex < 0 || list.SelectedIndex >= items.Count) return;
                     TableFormatPreset selected = items[list.SelectedIndex];
-                    var res = PromptSaveTablePreset(selected, items.Select(p => p.Name).ToList(), currentHost, reSniffCallback: null, isEditExisting: true);
+                    var otherNames = items
+                        .Where(p => !string.Equals(p.Id, selected.Id, StringComparison.OrdinalIgnoreCase))
+                        .Select(p => p.Name)
+                        .ToList();
+                    var res = PromptSaveTablePreset(selected, otherNames, currentHost, reSniffCallback: null, isEditExisting: true, owner: form);
                     if (res.Confirmed && res.Preset != null)
                     {
                         store.UpsertPreset(res.Preset);
@@ -515,7 +531,7 @@ namespace OKO.ComInterop.Dialogs
                 btnDefault.Click += (s, e) =>
                 {
                     string preId = list.SelectedIndex >= 0 && list.SelectedIndex < items.Count ? items[list.SelectedIndex].Id : null;
-                    var res = PromptSetDefaultTable(store.LoadLibrary(), currentHost, preId);
+                    var res = PromptSetDefaultTable(store.LoadLibrary(), currentHost, preId, owner: form);
                     if (res.Confirmed)
                     {
                         store.SetDefaultPreset(res.SelectedPresetId, res.ApplyToOutlook, res.ApplyToWord, res.ApplyToPowerPoint);

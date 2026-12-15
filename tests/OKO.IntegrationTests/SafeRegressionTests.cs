@@ -60,6 +60,7 @@ namespace OKO.IntegrationTests
                 Check(ctx, "Excel", "D5 failed reset retains recovery metadata", ResetFailure);
                 Check(ctx, "Excel", "D6 Show Names reads safe calculated value and blocks untrusted WEBSERVICE/XLM evaluation", NameValue);
                 Check(ctx, "Security", "Wave 1 security gates block production InvokeCommand/OKO_HEADLESS backdoors, DTDs, and XML 1.0 control-char Ribbon poisoning", Wave1SecurityHardening);
+                Check(ctx, "Lifecycle", "Wave 4 atomic store lock safety, installer host/JSON validation, journal commit cleanup, and AfterStartup add-in lifecycle", () => Wave4LifecycleAndInstallerHardening(setupAssembly));
                 Check(ctx, "Excel", "Finance Silent registers Ctrl+1 formats with zero styles/palette changes and prompts on first OKO Formats click", ExcelFinanceSilentAndFirstClickPrompt);
                 Check(ctx, "Excel", "Remembered OKO Formats setup preference persists across sessions and resets cleanly", ExcelFinancePromptRememberAndReset);
                 Check(ctx, "Word", "Template-free Copy/Paste Table Format works across Word, Outlook, and PowerPoint with custom Total Row, First Column, toolbar presets, and per-program defaults", CrossHostTableFormatCopyPastePresetsAndPerHostDefaults);
@@ -1162,6 +1163,101 @@ namespace OKO.IntegrationTests
 
                 string menuXml = WordTableFormatBridge.BuildTablePresetsMenuXml(store, TableHostKind.Word, "OnTablePresetAction", "secTbl");
                 XDocument.Parse(menuXml); // Must parse cleanly as valid XML 1.0!
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        private static void Wave4LifecycleAndInstallerHardening(Assembly setupAssembly)
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "OKO_W4_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                // 1. TablePresetStore refuses to wipe presets if table-presets.json is locked by another process
+                var presetStore = new TablePresetStore(tempDir);
+                var keep = TableFormatPreset.CreateBuiltInDefault(ProfileConfig.CreateDefault());
+                keep.Name = "ProtectedPreset";
+                keep = presetStore.UpsertPreset(keep);
+                Require(File.Exists(presetStore.LibraryFilePath));
+
+                bool lockedThrew = false;
+                using (var fs = new FileStream(presetStore.LibraryFilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                {
+                    var second = TableFormatPreset.CreateBuiltInDefault(ProfileConfig.CreateDefault());
+                    second.Name = "ShouldFailUnderLock";
+                    try
+                    {
+                        presetStore.UpsertPreset(second);
+                    }
+                    catch (IOException)
+                    {
+                        lockedThrew = true;
+                    }
+                }
+                Require(lockedThrew);
+                var afterLock = presetStore.LoadLibrary();
+                Require(afterLock.Presets.Count == 1 && afterLock.Presets[0].Name == "ProtectedPreset");
+
+                // 2. SettingsStore atomic write leaves zero .tmp files and round-trips cleanly
+                var settingsStore = new SettingsStore(tempDir);
+                var sObj = new OkoSettings { ExcelZuluUtc = true, TimeZoneId = "UTC", TimeZoneLabel = "UTC" };
+                settingsStore.Save(sObj);
+                Require(Directory.GetFiles(tempDir, "*.tmp").Length == 0);
+                var loadedS = settingsStore.Load();
+                Require(loadedS.ExcelZuluUtc && loadedS.TimeZoneId == "UTC");
+
+                // 3. InstallerEngine.Install rejects empty host selection and unknown host names before creating targetDir
+                Type engineType = setupAssembly.GetType("OKO.Setup.InstallerEngine", true);
+                MethodInfo installMethod = engineType.GetMethod("Install", BindingFlags.Public | BindingFlags.Static);
+                string fakeInstallDir = Path.Combine(tempDir, "never-created-bin");
+                object emptyRep = installMethod.Invoke(null, new object[] { fakeInstallDir, new HashSet<string>(StringComparer.OrdinalIgnoreCase), null, null, false, tempDir });
+                Require(!(bool)emptyRep.GetType().GetProperty("Success").GetValue(emptyRep));
+                Require(!Directory.Exists(fakeInstallDir));
+
+                object badHostRep = installMethod.Invoke(null, new object[] { fakeInstallDir, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Exel" }, null, null, false, tempDir });
+                Require(!(bool)badHostRep.GetType().GetProperty("Success").GetValue(badHostRep));
+                Require(!Directory.Exists(fakeInstallDir));
+
+                // 4. InstallerEngine.ImportProfile handles duplicate case-variant JSON keys cleanly without crashing
+                string dupProfilePath = Path.Combine(tempDir, "dup-profile.json");
+                File.WriteAllText(dupProfilePath, "{\"label\":\"A\",\"Label\":\"B\",\"palette\":{\"primary\":\"#112233\",\"Primary\":\"#223344\"}}");
+                string profileDestDir = Path.Combine(tempDir, "profile-dest");
+                MethodInfo importMethod = engineType.GetMethod("ImportProfile", BindingFlags.Public | BindingFlags.Static);
+                object dupRep = importMethod.Invoke(null, new object[] { dupProfilePath, profileDestDir });
+                Require((bool)dupRep.GetType().GetProperty("Success").GetValue(dupRep));
+
+                // 5. MutationJournal.Commit() removes its per-run journal directory cleanly
+                Type journalType = setupAssembly.GetType("OKO.Setup.MutationJournal", true);
+                string targetRoot = Path.Combine(tempDir, "j-target");
+                string journalBase = Path.Combine(tempDir, "j-journals");
+                Directory.CreateDirectory(targetRoot);
+                object journal = Activator.CreateInstance(journalType, new object[] { targetRoot, journalBase });
+                string runFolder = (string)journalType.GetProperty("JournalFolder").GetValue(journal);
+                Require(Directory.Exists(runFolder));
+                journalType.GetMethod("WriteFileWithJournal").Invoke(journal, new object[] { Path.Combine(targetRoot, "a.txt"), System.Text.Encoding.UTF8.GetBytes("hello"), "" });
+                journalType.GetMethod("Commit").Invoke(journal, null);
+                Require(!Directory.Exists(runFolder));
+
+                // 6. ExcelAddIn and OutlookAddIn AfterStartup connection + UserClosed disconnection clear addIn.Object cleanly
+                Array custom = Array.CreateInstance(typeof(object), 0);
+                var xlApp = new FakeCom();
+                var xlAddInInst = new FakeCom().Value("Object", null);
+                object xlAddIn = Create("Excel", "ExcelAddIn");
+                ((IDTExtensibility2)xlAddIn).OnConnection(xlApp, ext_ConnectMode.ext_cm_AfterStartup, xlAddInInst, ref custom);
+                Require(ReferenceEquals(xlAddInInst.Values["Object"], xlAddIn));
+                ((IDTExtensibility2)xlAddIn).OnDisconnection(ext_DisconnectMode.ext_dm_UserClosed, ref custom);
+                Require(xlAddInInst.Values["Object"] == null);
+
+                var olApp = new FakeCom().Value("Explorers", new FakeList());
+                var olAddInInst = new FakeCom().Value("Object", null);
+                object olAddIn = Create("Outlook", "OutlookAddIn");
+                ((IDTExtensibility2)olAddIn).OnConnection(olApp, ext_ConnectMode.ext_cm_AfterStartup, olAddInInst, ref custom);
+                Require(ReferenceEquals(olAddInInst.Values["Object"], olAddIn));
+                ((IDTExtensibility2)olAddIn).OnDisconnection(ext_DisconnectMode.ext_dm_UserClosed, ref custom);
+                Require(olAddInInst.Values["Object"] == null);
             }
             finally
             {
