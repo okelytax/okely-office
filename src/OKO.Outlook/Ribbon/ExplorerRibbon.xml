@@ -112,10 +112,9 @@
           <button id="btnExpPersonTime" getLabel="GetPersonTimeButtonLabel" imageMso="AppointmentColorDialog" onAction="OnCopyDetailAction" tag="PersonTime" />
         </group>
 
-        <!-- Mail Alert (Taskbar & System Tray Envelope Control) -->
-        <group id="grpExpMailAlert" label="Mail Alert">
-          <button id="btnExpClearMailAlert" label="Clear Mail Alert" size="large" imageMso="MarkAsRead" onAction="OnMailAlertAction" tag="ClearMailAlert" screentip="Clear Unread Mail Alert" getSupertip="GetClearMailAlertSupertip" />
-          <checkBox id="chkExpManageMailAlert" label="OKO Tray &amp;&amp; Badge" getPressed="GetManageMailAlertPressed" onAction="OnManageMailAlertToggle" screentip="OKO-managed Mail Alert" supertip="Show OKO's taskbar badge and system tray envelope on new mail so Clear Mail Alert dismisses both until the next email arrives (untick Outlook's built-in envelope in File &gt; Options &gt; Mail to avoid duplicates)." />
+        <!-- On-demand Taskbar Badge Reset (zero background hooks or Outlook setting changes) -->
+        <group id="grpExpTaskbarBadge" label="Taskbar Badge">
+          <button id="btnExpClearTaskbarBadge" label="Clear Taskbar Badge" size="large" imageMso="MarkAsRead" onAction="OnClearTaskbarBadge" tag="ClearTaskbarBadge" screentip="Clear Stuck Taskbar Badge" supertip="Clear a stuck unread-mail envelope badge from the Outlook taskbar button on demand without changing Outlook settings or marking any email as read. Outlook restores the badge normally when the next email arrives." />
         </group>
 
         <!-- Current Time and About -->

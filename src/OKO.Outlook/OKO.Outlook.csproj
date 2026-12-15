@@ -31,7 +31,7 @@
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="OutlookAddIn.cs" />
     <Compile Include="OutlookExplorerEventsSink.cs" />
-    <Compile Include="OutlookMailAlertManager.cs" />
+    <Compile Include="OutlookTaskbarBadgeCleaner.cs" />
     <Compile Include="OutlookController.cs" />
     <Compile Include="OutlookDraftFormatter.cs" />
     <Compile Include="OutlookWordEditorCommands.cs" />

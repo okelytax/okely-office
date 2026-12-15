@@ -48,7 +48,6 @@
     <Compile Include="Outlook\PromptTemplates.cs" />
     <Compile Include="Outlook\ItemTimeFormatter.cs" />
     <Compile Include="Outlook\MailOutboxGuard.cs" />
-    <Compile Include="Outlook\MailAlertState.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
   <Target Name="GenerateOkoBuildConstants" BeforeTargets="CoreCompile">

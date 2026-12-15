@@ -159,10 +159,7 @@ namespace OKO.Outlook
 
         public bool GetZuluPressed(IRibbonControl control) => Controller.ZuluUtc;
         public void OnZuluToggle(IRibbonControl control, bool pressed) => Controller.SetZuluUtc(pressed);
-        public void OnMailAlertAction(IRibbonControl control) => Controller.ExecuteMailAlertAction(control.Tag);
-        public string GetClearMailAlertSupertip(IRibbonControl control) => Controller.GetClearMailAlertSupertip();
-        public bool GetManageMailAlertPressed(IRibbonControl control) => Controller.ManageMailAlertEnabled;
-        public void OnManageMailAlertToggle(IRibbonControl control, bool pressed) => Controller.SetManageMailAlert(pressed);
+        public void OnClearTaskbarBadge(IRibbonControl control) => Controller.ExecuteClearTaskbarBadge(control?.Context);
         public string GetTimeButtonLabel(IRibbonControl control) => Controller.GetTimeButtonLabel();
         public void OnTimeAction(IRibbonControl control) => Controller.ExecuteTimeOrAboutAction(control.Tag);
     }
