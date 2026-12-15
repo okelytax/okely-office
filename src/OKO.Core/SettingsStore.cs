@@ -14,6 +14,7 @@ namespace OKO.Core
         public string TimeZoneId { get; set; } = string.Empty;
         public string TimeZoneLabel { get; set; } = string.Empty;
         public bool OutlookZuluUtc { get; set; } = false;
+        public bool OutlookManageMailAlert { get; set; } = true;
         public string OutlookRespondPromptLabel { get; set; } = string.Empty;
         public string OutlookReviewDraftPromptLabel { get; set; } = string.Empty;
         public string OutlookChangeDraftPromptLabel { get; set; } = string.Empty;

@@ -81,6 +81,7 @@ namespace OKO.IntegrationTests
                 Check(ctx, "Outlook", "Approval removes current Outlook user from proposed Cc on received mail", ApprovalRemovesCurrentUserFromCc);
                 Check(ctx, "Outlook", "Safe Reply All preserves To/Cc recipients, adds non-send Bcc guard, discards on failure, and blocks drafts/Outbox", SafeReplyAllPreservesRecipientsAndAddsBccGuard);
                 Check(ctx, "Outlook", "Paste & Format (Overwrite) replaces selections, formats exact pasted range, preserves blank-line PasteFormat, and enforces guards", PasteFormatOverwriteReplacesSelectionFormatsInsertedRangeAndRespectsGuards);
+                Check(ctx, "Outlook", "Mail Alert shows taskbar badge & tray envelope on NewMailEx, clears both until next mail with zero mailbox writes, and persists toggle", OutlookMailAlertShowsClearsReappearsAndNeverMutatesMailbox);
                 Check(ctx, "Outlook", "Prompt MSG writer enforces UTF-8, flushes detached copy before SaveAs, verifies read-back, and deletes corrupt exports", PromptMsgWriterSyncsUtf8SavesDetachedCopyAndVerifiesReadBack);
                 Check(ctx, "Outlook", "Session export folder uses Windows IFileOpenDialog folder picker, opens at current folder, preserves cancel, and supports Reset to Downloads", OutlookSaveFolderUsesModernWindowsFolderPickerAndPreservesCancelAndReset);
                 UiPrompts.ClearLastNotification();
@@ -287,6 +288,10 @@ namespace OKO.IntegrationTests
             }));
             Require(!expHomeTab.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "ManagePrompts"));
             Require(expOkoTab.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "ManagePrompts"));
+            // Mail Alert (Clear Mail Alert + OKO Tray & Badge) lives ONLY on Explorer OKO tab (not Home, Compose, or Reading)
+            Require(!expHomeTab.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "ClearMailAlert"));
+            Require(expOkoTab.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "ClearMailAlert" && (string)b.Attribute("label") == "Clear Mail Alert"));
+            Require(expOkoTab.Descendants(ns + "checkBox").Any(c => (string)c.Attribute("id") == "chkExpManageMailAlert"));
             var expInlineOverwrite = expOkoTab.Descendants(ns + "button").Single(b => (string)b.Attribute("tag") == "PasteFormatOverwrite");
             Require((string)expInlineOverwrite.Attribute("label") == "Paste && Format (Overwrite)" &&
                 (string)expInlineOverwrite.Attribute("imageMso") == "PasteSpecial" &&
@@ -297,7 +302,7 @@ namespace OKO.IntegrationTests
             var cmpDoc = XDocument.Parse(olCmpXml);
             var cmpMsgTab = cmpDoc.Descendants(ns + "tab").Single(t => (string)t.Attribute("idMso") == "TabNewMailMessage");
             var cmpOkoTab = cmpDoc.Descendants(ns + "tab").Single(t => (string)t.Attribute("id") == "okoOlComposeTab");
-            Require(!cmpDoc.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "Approval" || (string)b.Attribute("tag") == "SafeReplyAll"));
+            Require(!cmpDoc.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "Approval" || (string)b.Attribute("tag") == "SafeReplyAll" || (string)b.Attribute("tag") == "ClearMailAlert"));
             var cmpHomeOverwrite = cmpMsgTab.Descendants(ns + "button").Single(b => (string)b.Attribute("tag") == "PasteFormatOverwrite");
             Require((string)cmpHomeOverwrite.Attribute("label") == "Paste && Format (Overwrite)" &&
                 (string)cmpHomeOverwrite.Attribute("imageMso") == "PasteSpecial" &&
@@ -314,7 +319,7 @@ namespace OKO.IntegrationTests
 
             // Reading: Approval + Safe Reply All stacked compactly in Approval group on both TabReadMessage and okoOlReadTab; NO paste controls; Load Prompts on okoOlReadTab
             var readDoc = XDocument.Parse(olReadXml);
-            Require(!readDoc.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "PasteFormat" || (string)b.Attribute("tag") == "PasteFormatOverwrite"));
+            Require(!readDoc.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "PasteFormat" || (string)b.Attribute("tag") == "PasteFormatOverwrite" || (string)b.Attribute("tag") == "ClearMailAlert"));
             var readMsgTab = readDoc.Descendants(ns + "tab").Single(t => (string)t.Attribute("idMso") == "TabReadMessage");
             var readOkoTab = readDoc.Descendants(ns + "tab").Single(t => (string)t.Attribute("id") == "okoOlReadTab");
             var readApprovals = readDoc.Descendants(ns + "button").Where(b => (string)b.Attribute("tag") == "Approval").ToList();
@@ -796,6 +801,88 @@ namespace OKO.IntegrationTests
             finally
             {
                 ClipboardHelper.AutomationPasteProbe = null;
+            }
+        }
+
+        private static void OutlookMailAlertShowsClearsReappearsAndNeverMutatesMailbox()
+        {
+            string isolatedDir = Path.Combine(Path.GetDirectoryName(_payload), "ol_alert_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(isolatedDir);
+            string prevData = Environment.GetEnvironmentVariable("OKO_DATA_DIR");
+            Environment.SetEnvironmentVariable("OKO_DATA_DIR", isolatedDir);
+
+            Type mgrType = TypeFor("Outlook", "OutlookMailAlertManager");
+            PropertyInfo probeProp = mgrType.GetProperty("TestShellCallback", BindingFlags.NonPublic | BindingFlags.Static);
+            var events = new List<Tuple<int, bool, bool, string>>();
+            Action<int, bool, bool, string> handler = (hwnds, tb, tr, tip) => events.Add(Tuple.Create(hwnds, tb, tr, tip));
+            probeProp.SetValue(null, handler);
+
+            try
+            {
+                // Verify programmatic GDI envelope icon creation & clean disposal at both 16px (taskbar) and 32px (tray)
+                Type bridgeType = TypeFor("Outlook", "WindowsMailAlertShellBridge");
+                using (var icon16 = (System.Drawing.Icon)Call(bridgeType, "CreateEnvelopeIcon", 16))
+                using (var icon32 = (System.Drawing.Icon)Call(bridgeType, "CreateEnvelopeIcon", 32))
+                {
+                    Require(icon16 != null && icon16.Width == 16 && icon32 != null && icon32.Width == 32);
+                }
+
+                // Fake Outlook app with two Explorer windows and a trap on Session (proving ZERO mailbox touches!)
+                int sessionAccess = 0;
+                var exp1 = new FakeCom().Value("Class", 34).Value("Hwnd", 0x1001L);
+                var exp2 = new FakeCom().Value("Class", 34).Value("Hwnd", 0x1002L);
+                var app = new FakeCom().Value("Explorers", new FakeList(exp1, exp2));
+                app.OnGet = name =>
+                {
+                    if (name == "Session") { sessionAccess++; throw new InvalidOperationException("Mail Alert must never touch MAPI Session or emails!"); }
+                    return null;
+                };
+
+                object ctrl = Create("Outlook", "OutlookController", app);
+                Call(ctrl, "InitializeHostHooks");
+                Require((bool)ctrl.GetType().GetProperty("ManageMailAlertEnabled").GetValue(ctrl));
+                Require(!(bool)ctrl.GetType().GetProperty("IsMailAlertActiveForTest", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(ctrl));
+
+                // 1. Incoming batch of 2 emails via NewMailEx -> shows taskbar overlay on BOTH HWNDs + tray icon
+                Call(ctrl, "SimulateNewMailArrivalForTest", "entry-1,entry-2");
+                Require((bool)ctrl.GetType().GetProperty("IsMailAlertActiveForTest", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(ctrl));
+                Require(events.Count == 1 && events[0].Item1 == 2 && events[0].Item2 && events[0].Item3 && events[0].Item4.Contains("2 new emails"));
+                Require(((string)Call(ctrl, "GetClearMailAlertSupertip")).Contains("2 new emails"));
+
+                // 2. Manual Clear Mail Alert -> clears BOTH taskbar overlay (both HWNDs) and tray icon until next mail!
+                Call(ctrl, "ExecuteMailAlertAction", "ClearMailAlert");
+                Require(!(bool)ctrl.GetType().GetProperty("IsMailAlertActiveForTest", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(ctrl));
+                Require(events.Count == 2 && events[1].Item1 == 2 && !events[1].Item2 && !events[1].Item3);
+
+                // 3. Next email arrives -> re-displays both taskbar badge and tray envelope!
+                Call(ctrl, "SimulateNewMailArrivalForTest", "entry-3");
+                Require((bool)ctrl.GetType().GetProperty("IsMailAlertActiveForTest", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(ctrl));
+                Require(events.Count == 3 && events[2].Item1 == 2 && events[2].Item2 && events[2].Item3);
+
+                // 4. Toggle OKO Tray & Badge OFF -> clears immediately, persists to settings.json, ignores next NewMailEx
+                Call(ctrl, "SetManageMailAlert", false);
+                Require(events.Count == 4 && !events[3].Item2 && !events[3].Item3);
+                Call(ctrl, "SimulateNewMailArrivalForTest", "entry-4");
+                Require(events.Count == 4); // No alert shown while managed mode disabled
+
+                // Manual Clear Mail Alert STILL clears taskbar overlay even when managed tray mode is off
+                Call(ctrl, "ExecuteMailAlertAction", "ClearMailAlert");
+                Require(events.Count == 5 && events[4].Item1 == 2 && !events[4].Item2 && !events[4].Item3);
+
+                // Verify persistence across new OutlookController instance
+                object ctrl2 = Create("Outlook", "OutlookController", app);
+                Require(!(bool)ctrl2.GetType().GetProperty("ManageMailAlertEnabled").GetValue(ctrl2));
+
+                // Clean shutdown never throws and never touches Session
+                Call(ctrl, "CleanupHostHooks");
+                Call(ctrl2, "CleanupHostHooks");
+                Require(sessionAccess == 0);
+            }
+            finally
+            {
+                probeProp.SetValue(null, null);
+                Environment.SetEnvironmentVariable("OKO_DATA_DIR", prevData);
+                try { Directory.Delete(isolatedDir, true); } catch { }
             }
         }
 

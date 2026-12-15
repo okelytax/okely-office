@@ -72,6 +72,45 @@ namespace OKO.Tests
         }
 
         [Test]
+        public static void MailAlertStateTracksArrivalsDismissalReAppearanceAndTooltipLimit()
+        {
+            var state = new MailAlertState(managedAlertEnabled: true);
+            Assert.IsFalse(state.AlertActive);
+            Assert.AreEqual(0, state.NewMailCount);
+
+            // Batch arrival (3 EntryIDs) activates alert and keeps tooltip <= 63 chars
+            Assert.IsTrue(state.OnNewMailArrived("eid1, eid2, eid3", DateTimeOffset.UtcNow));
+            Assert.IsTrue(state.AlertActive);
+            Assert.AreEqual(3, state.NewMailCount);
+            Assert.Contains("3 new emails", state.GetTrayTooltip());
+            Assert.IsTrue(state.GetTrayTooltip().Length <= MailAlertState.MaxTrayTooltipLength);
+
+            // Clear dismisses until next arrival
+            state.ClearAlert();
+            Assert.IsFalse(state.AlertActive);
+            Assert.AreEqual(0, state.NewMailCount);
+
+            // Next single arrival re-activates cleanly
+            Assert.IsTrue(state.OnNewMailArrived("eid4", DateTimeOffset.UtcNow));
+            Assert.IsTrue(state.AlertActive);
+            Assert.AreEqual(1, state.NewMailCount);
+            Assert.Contains("New email", state.GetTrayTooltip());
+            Assert.IsTrue(state.GetTrayTooltip().Length <= MailAlertState.MaxTrayTooltipLength);
+
+            // Disabling managed mode clears active state and suppresses subsequent NewMailEx arrivals
+            Assert.IsTrue(state.SetManagedAlertEnabled(false));
+            Assert.IsFalse(state.AlertActive);
+            Assert.IsFalse(state.OnNewMailArrived("eid5", DateTimeOffset.UtcNow));
+            Assert.IsFalse(state.AlertActive);
+
+            // Re-enabling allows next mail to activate again
+            state.SetManagedAlertEnabled(true);
+            Assert.IsTrue(state.OnNewMailArrived("eid6", DateTimeOffset.UtcNow));
+            Assert.IsTrue(state.AlertActive);
+            Assert.AreEqual(1, state.NewMailCount);
+        }
+
+        [Test]
         public static void NumericColumnAnalyzerRightAlignsAmountsMarksNaAsTextAndPreservesIds()
         {
             // Genuine numeric column with parentheses, currency, and allowed placeholders (-, –, —, nil, empty)

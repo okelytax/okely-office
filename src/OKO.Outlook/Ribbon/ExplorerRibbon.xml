@@ -112,6 +112,12 @@
           <button id="btnExpPersonTime" getLabel="GetPersonTimeButtonLabel" imageMso="AppointmentColorDialog" onAction="OnCopyDetailAction" tag="PersonTime" />
         </group>
 
+        <!-- Mail Alert (Taskbar & System Tray Envelope Control) -->
+        <group id="grpExpMailAlert" label="Mail Alert">
+          <button id="btnExpClearMailAlert" label="Clear Mail Alert" size="large" imageMso="MarkAsRead" onAction="OnMailAlertAction" tag="ClearMailAlert" screentip="Clear Unread Mail Alert" getSupertip="GetClearMailAlertSupertip" />
+          <checkBox id="chkExpManageMailAlert" label="OKO Tray &amp;&amp; Badge" getPressed="GetManageMailAlertPressed" onAction="OnManageMailAlertToggle" screentip="OKO-managed Mail Alert" supertip="Show OKO's taskbar badge and system tray envelope on new mail so Clear Mail Alert dismisses both until the next email arrives (untick Outlook's built-in envelope in File &gt; Options &gt; Mail to avoid duplicates)." />
+        </group>
+
         <!-- Current Time and About -->
         <group id="grpExpTime" label="Current Time &amp;&amp; About">
           <button id="btnExpDate" label="Date" imageMso="DateAndTimeInsert" onAction="OnTimeAction" tag="Date" />

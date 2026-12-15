@@ -160,6 +160,7 @@ namespace OKO.Outlook
                 sink.Attach(sub);
                 _explorerSinks.Add(sink);
             }
+            try { _controller.OnExplorerWindowOpened(); } catch { }
         }
 
         public void OnExplorerClosed(OutlookExplorerSink sink)

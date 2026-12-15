@@ -34,6 +34,7 @@ namespace OKO.Outlook
         private readonly OutlookExportAndApprovalCommands _exportCommands;
         private readonly OutlookCopyDetailsCommands _copyDetails;
         private readonly OutlookExplorerEventManager _explorerEvents;
+        private readonly OutlookMailAlertManager _mailAlerts;
 
         private bool _colorText = true;
         private bool _colorFill = false;
@@ -41,7 +42,11 @@ namespace OKO.Outlook
         // Session-only export folder: defaults to OS Downloads (including redirected) and resets on next Outlook session!
         private string _sessionExportFolder;
 
-        public OutlookController(object application)
+        public OutlookController(object application) : this(application, null)
+        {
+        }
+
+        internal OutlookController(object application, IMailAlertShellBridge shellBridge)
         {
             _app = application;
             _settingsStore = new SettingsStore();
@@ -55,6 +60,7 @@ namespace OKO.Outlook
             _exportCommands = new OutlookExportAndApprovalCommands(this);
             _copyDetails = new OutlookCopyDetailsCommands(this);
             _explorerEvents = new OutlookExplorerEventManager(this);
+            _mailAlerts = new OutlookMailAlertManager(this, _settings.OutlookManageMailAlert, shellBridge);
         }
 
         public dynamic App => _app;
@@ -169,10 +175,38 @@ namespace OKO.Outlook
         public void InitializeHostHooks()
         {
             _explorerEvents.Start(_app);
+            _mailAlerts.Start(_app);
         }
+
+        public void OnExplorerWindowOpened()
+        {
+            _mailAlerts.RefreshExplorerOverlays();
+        }
+
+        public bool ManageMailAlertEnabled => _mailAlerts.ManagedAlertEnabled;
+        public string GetClearMailAlertSupertip() => _mailAlerts.GetClearButtonSupertip();
+
+        public void SetManageMailAlert(bool pressed)
+        {
+            _settings.OutlookManageMailAlert = pressed;
+            _settingsStore.Save(_settings);
+            _mailAlerts.SetManagedAlertEnabled(pressed);
+        }
+
+        public void ExecuteMailAlertAction(string tag)
+        {
+            if (tag == "ClearMailAlert")
+            {
+                _mailAlerts.ClearAlert();
+            }
+        }
+
+        internal void SimulateNewMailArrivalForTest(string entryIdCollection) => _mailAlerts.OnNewMailEx(entryIdCollection);
+        internal bool IsMailAlertActiveForTest => _mailAlerts.AlertActive;
 
         public void CleanupHostHooks()
         {
+            _mailAlerts.Dispose();
             _explorerEvents.Dispose();
             for (int i = _ribbons.Count - 1; i >= 0; i--)
             {
@@ -905,6 +939,8 @@ namespace OKO.Outlook
                     case "Editor": ExecuteEditorAction(arg, ctx); return "OK";
                     case "TablePreset": ExecuteTablePresetAction(arg, ctx); return "OK";
                     case "GetTableMenu": return GetTablePresetsMenuXml(string.IsNullOrEmpty(arg) ? "autoOl" : arg);
+                    case "MailAlert": ExecuteMailAlertAction(arg); return "OK";
+                    case "SetManageMailAlert": SetManageMailAlert(bool.Parse(arg)); return "OK";
                     case "Margin": ExecuteMarginAction(arg, ctx); return "OK";
                     case "Bullet": ExecuteBulletAction(arg, ctx); return "OK";
                     case "Align": ExecuteAlignmentAction(arg, ctx); return "OK";
