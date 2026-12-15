@@ -316,6 +316,35 @@ namespace OKO.IntegrationTests
                 (string)cmpOkoOverwrite.Parent.Attribute("label") == "Draft Formatting");
             Require(cmpMsgTab.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "ManagePrompts"));
             Require(cmpOkoTab.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "ManagePrompts"));
+            // Compose OKO Font group sits immediately after Draft Formatting, starts with a large ClearFormatting button,
+            // and places ChangeCaseGallery directly beneath FontSize in the Font/Size/Case column.
+            var cmpOkoGroups = cmpOkoTab.Elements(ns + "group").ToList();
+            int draftFmtIdx = cmpOkoGroups.FindIndex(g => (string)g.Attribute("id") == "grpOlDraftFmt");
+            int nativeFontIdx = cmpOkoGroups.FindIndex(g => (string)g.Attribute("id") == "grpOlNativeFont");
+            Require(draftFmtIdx >= 0 && nativeFontIdx == draftFmtIdx + 1);
+            var fontChildren = cmpOkoGroups[nativeFontIdx].Elements().Where(e => e.Name != ns + "dialogBoxLauncher").ToList();
+            Require(fontChildren.Count == 13);
+            Require(fontChildren[0].Name == ns + "button" &&
+                (string)fontChildren[0].Attribute("idMso") == "ClearFormatting" &&
+                (string)fontChildren[0].Attribute("size") == "large" &&
+                fontChildren[0].Attribute("id") == null);
+            Require(fontChildren[1].Name == ns + "control" && (string)fontChildren[1].Attribute("idMso") == "Font");
+            Require(fontChildren[2].Name == ns + "control" && (string)fontChildren[2].Attribute("idMso") == "FontSize");
+            Require(fontChildren[3].Name == ns + "control" && (string)fontChildren[3].Attribute("idMso") == "ChangeCaseGallery");
+            Require(fontChildren[4].Name == ns + "buttonGroup" &&
+                (string)fontChildren[4].Attribute("id") == "bgOlFontSizeStep" &&
+                fontChildren[4].Elements(ns + "button").Select(b => (string)b.Attribute("idMso"))
+                    .SequenceEqual(new[] { "FontSizeIncreaseWord", "FontSizeDecreaseWord" }));
+            Require(fontChildren.Skip(5).Select(e => (string)e.Attribute("idMso")).SequenceEqual(new[]
+            {
+                "TextHighlightColorPicker", "FontColorPicker",
+                "Bold", "Italic", "UnderlineGallery",
+                "Strikethrough", "Subscript", "Superscript"
+            }));
+            Require(cmpOkoGroups[nativeFontIdx].Elements(ns + "dialogBoxLauncher").Elements(ns + "button")
+                .Any(b => (string)b.Attribute("idMso") == "FontDialog"));
+            var cmpIds = cmpDoc.Descendants().Attributes("id").Select(a => a.Value).ToList();
+            Require(cmpIds.Count == cmpIds.Distinct(StringComparer.Ordinal).Count());
 
             // Reading: Approval + Safe Reply All stacked compactly in Approval group on both TabReadMessage and okoOlReadTab; NO paste controls; Load Prompts on okoOlReadTab
             var readDoc = XDocument.Parse(olReadXml);

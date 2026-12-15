@@ -33,20 +33,22 @@
 
         <!-- Native Font Controls -->
         <group id="grpOlNativeFont" label="Font">
+          <button idMso="ClearFormatting" size="large" />
           <control idMso="Font" />
           <control idMso="FontSize" />
-          <control idMso="FontSizeIncreaseWord" />
-          <control idMso="FontSizeDecreaseWord" />
           <control idMso="ChangeCaseGallery" />
-          <control idMso="ClearFormatting" />
+          <buttonGroup id="bgOlFontSizeStep">
+            <button idMso="FontSizeIncreaseWord" />
+            <button idMso="FontSizeDecreaseWord" />
+          </buttonGroup>
+          <control idMso="TextHighlightColorPicker" />
+          <control idMso="FontColorPicker" />
           <control idMso="Bold" />
           <control idMso="Italic" />
           <control idMso="UnderlineGallery" />
           <control idMso="Strikethrough" />
           <control idMso="Subscript" />
           <control idMso="Superscript" />
-          <control idMso="TextHighlightColorPicker" />
-          <control idMso="FontColorPicker" />
           <dialogBoxLauncher>
             <button idMso="FontDialog" />
           </dialogBoxLauncher>
