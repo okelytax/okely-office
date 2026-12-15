@@ -142,6 +142,8 @@ namespace OkelyOffice.Excel
         public void OnReplaceAllSheetsToggle(IRibbonControl control, bool pressed) => Controller.SetReplaceAllSheets(pressed);
 
         public void OnStyleAction(IRibbonControl control) => Controller.ExecuteStyleAction(control.Tag);
+        public string GetFinancePromptPrefLabel(IRibbonControl control) => Controller.GetFinancePromptPrefLabel();
+        public bool GetFinancePromptResetEnabled(IRibbonControl control) => Controller.HasRememberedFinanceFormatPreference;
         public void OnModelRoleAction(IRibbonControl control) => Controller.ApplyModelRole(control.Tag);
         public bool GetProfileQuickStylesEnabled(IRibbonControl control) => Controller.HasValidProfileQuickStyles;
         public bool GetBrandProfileVisible(IRibbonControl control) => Controller.HasBrandProfile;

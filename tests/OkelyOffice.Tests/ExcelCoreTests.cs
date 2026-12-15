@@ -341,5 +341,55 @@ namespace OkelyOffice.Tests
             Assert.IsTrue(greenFill.G > greenFill.R && greenFill.G > greenFill.B);
             Assert.IsTrue(redFill.R > redFill.G && redFill.R > redFill.B);
         }
+
+        [Test]
+        public static void FinanceSilentDistinctFormatsAndSetupModeRoundTrip()
+        {
+            var distinct = FinanceStyleCatalog.BuildDistinctNumberFormats("$");
+            Assert.AreEqual(23, distinct.Count);
+            Assert.IsFalse(distinct.Any(f => string.Equals(f, "General", StringComparison.OrdinalIgnoreCase)));
+            Assert.AreEqual(distinct.Count, distinct.Distinct(StringComparer.Ordinal).Count());
+            Assert.IsTrue(distinct.Contains("yyyy-mm-dd"));
+            Assert.IsTrue(distinct.Any(f => f.Contains("\"m\"") && f.Contains("\"$\"")));
+
+            var gbp = FinanceStyleCatalog.BuildDistinctNumberFormats("£");
+            Assert.AreEqual(23, gbp.Count);
+            Assert.IsTrue(gbp.Any(f => f.Contains("\"£\"")));
+
+            Assert.AreEqual(FinanceFormatSetupMode.Ask, FinanceStyleCatalog.ParseSetupMode(null));
+            Assert.AreEqual(FinanceFormatSetupMode.Ask, FinanceStyleCatalog.ParseSetupMode(""));
+            Assert.AreEqual(FinanceFormatSetupMode.Ask, FinanceStyleCatalog.ParseSetupMode("unknown"));
+            Assert.AreEqual(FinanceFormatSetupMode.SilentNumberFormats, FinanceStyleCatalog.ParseSetupMode("Silent"));
+            Assert.AreEqual(FinanceFormatSetupMode.FinanceStyles, FinanceStyleCatalog.ParseSetupMode("Styles"));
+            Assert.AreEqual(FinanceFormatSetupMode.FormatSelectionOnly, FinanceStyleCatalog.ParseSetupMode("FormatOnly"));
+
+            foreach (FinanceFormatSetupMode mode in new[]
+            {
+                FinanceFormatSetupMode.Ask,
+                FinanceFormatSetupMode.SilentNumberFormats,
+                FinanceFormatSetupMode.FinanceStyles,
+                FinanceFormatSetupMode.FormatSelectionOnly
+            })
+            {
+                string token = FinanceStyleCatalog.ToPersistedModeToken(mode);
+                Assert.AreEqual(mode, FinanceStyleCatalog.ParseSetupMode(token));
+            }
+
+            string tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "okely-fin-mode-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var store = new SettingsStore(tempDir);
+                var settings = store.Load();
+                Assert.AreEqual(string.Empty, settings.ExcelFinanceFormatMode);
+                settings.ExcelFinanceFormatMode = FinanceStyleCatalog.ToPersistedModeToken(FinanceFormatSetupMode.SilentNumberFormats);
+                store.Save(settings);
+                var reloaded = store.Load();
+                Assert.AreEqual(FinanceFormatSetupMode.SilentNumberFormats, FinanceStyleCatalog.ParseSetupMode(reloaded.ExcelFinanceFormatMode));
+            }
+            finally
+            {
+                try { System.IO.Directory.Delete(tempDir, true); } catch { }
+            }
+        }
     }
 }

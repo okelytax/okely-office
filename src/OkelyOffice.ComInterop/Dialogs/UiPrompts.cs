@@ -34,6 +34,20 @@ namespace OkelyOffice.ComInterop.Dialogs
         public string SelectedFolder { get; set; }
     }
 
+    public enum FinanceFormatPromptAction
+    {
+        Cancel = 0,
+        NumberFormatsOnly = 1,
+        FinanceStyles = 2,
+        FormatSelectionOnly = 3
+    }
+
+    public sealed class FinanceFormatPromptResult
+    {
+        public FinanceFormatPromptAction Action { get; set; } = FinanceFormatPromptAction.Cancel;
+        public bool RememberForFutureWorkbooks { get; set; }
+    }
+
     /// <summary>
     /// Optional non-interactive automation hook used strictly by automated integration tests
     /// so modal dialogs can be exercised deterministically without manual clicks.
@@ -46,6 +60,7 @@ namespace OkelyOffice.ComInterop.Dialogs
         BasisPointsChoice PromptBasisPoints();
         List<string> PromptNamePicker(IReadOnlyList<DefinedNameSpec> names);
         SaveFolderChoice PromptSaveFolder(string currentFolder, string defaultDownloads);
+        FinanceFormatPromptResult PromptFinanceFormatMode();
         void Notify(string level, string title, string message);
     }
 
@@ -382,6 +397,96 @@ namespace OkelyOffice.ComInterop.Dialogs
                 form.CancelButton = btnCancel;
                 form.ShowDialog();
                 return choice;
+            }
+        }
+
+        public static FinanceFormatPromptResult PromptFinanceFormatMode()
+        {
+            if (AutomationHook != null)
+            {
+                return AutomationHook.PromptFinanceFormatMode() ?? new FinanceFormatPromptResult { Action = FinanceFormatPromptAction.Cancel };
+            }
+            if (IsHeadlessAutomation)
+            {
+                return new FinanceFormatPromptResult
+                {
+                    Action = FinanceFormatPromptAction.FormatSelectionOnly,
+                    RememberForFutureWorkbooks = false
+                };
+            }
+
+            using (var form = new Form())
+            {
+                form.Text = "Okely Office - Finance Formats Setup";
+                form.ClientSize = new Size(575, 252);
+                form.FormBorderStyle = FormBorderStyle.FixedDialog;
+                form.StartPosition = FormStartPosition.CenterScreen;
+                form.MaximizeBox = false;
+                form.MinimizeBox = false;
+
+                var lbl = new Label
+                {
+                    Text = "Choose how Okely Formats should prepare this workbook:\n\n" +
+                           "- Number Formats Only (Ctrl+1): Registers the finance custom number formats into Format Cells (Ctrl+1 -> Custom) for this session without adding Cell Styles or changing workbook palette colours.\n" +
+                           "- Finance Styles (__*): Adds all 26 __ number-format-only styles to the Cell Styles gallery and updates workbook palette slots 10 & 11.\n" +
+                           "- Format Selection Only: Formats only the current selection without pre-loading formats or styles.",
+                    Left = 16,
+                    Top = 14,
+                    Width = 543,
+                    Height = 142
+                };
+
+                var chkRemember = new CheckBox
+                {
+                    Text = "Remember my choice for future workbooks",
+                    Left = 16,
+                    Top = 164,
+                    Width = 360,
+                    Checked = false
+                };
+
+                var result = new FinanceFormatPromptResult { Action = FinanceFormatPromptAction.Cancel };
+                var btnSilent = new Button { Text = "Number Formats Only (Ctrl+1)", Left = 16, Top = 202, Width = 182, Height = 30 };
+                var btnStyles = new Button { Text = "Finance Styles (__*)", Left = 206, Top = 202, Width = 132, Height = 30 };
+                var btnSkip = new Button { Text = "Format Selection Only", Left = 346, Top = 202, Width = 138, Height = 30 };
+                var btnCancel = new Button { Text = "Cancel", Left = 492, Top = 202, Width = 67, Height = 30, DialogResult = DialogResult.Cancel };
+
+                btnSilent.Click += (s, e) =>
+                {
+                    result = new FinanceFormatPromptResult
+                    {
+                        Action = FinanceFormatPromptAction.NumberFormatsOnly,
+                        RememberForFutureWorkbooks = chkRemember.Checked
+                    };
+                    form.DialogResult = DialogResult.OK;
+                    form.Close();
+                };
+                btnStyles.Click += (s, e) =>
+                {
+                    result = new FinanceFormatPromptResult
+                    {
+                        Action = FinanceFormatPromptAction.FinanceStyles,
+                        RememberForFutureWorkbooks = chkRemember.Checked
+                    };
+                    form.DialogResult = DialogResult.OK;
+                    form.Close();
+                };
+                btnSkip.Click += (s, e) =>
+                {
+                    result = new FinanceFormatPromptResult
+                    {
+                        Action = FinanceFormatPromptAction.FormatSelectionOnly,
+                        RememberForFutureWorkbooks = chkRemember.Checked
+                    };
+                    form.DialogResult = DialogResult.OK;
+                    form.Close();
+                };
+
+                form.Controls.AddRange(new Control[] { lbl, chkRemember, btnSilent, btnStyles, btnSkip, btnCancel });
+                form.AcceptButton = btnSilent;
+                form.CancelButton = btnCancel;
+                form.ShowDialog();
+                return result;
             }
         }
 

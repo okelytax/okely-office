@@ -67,6 +67,8 @@ namespace OkelyOffice.Excel
         public bool ColorFillMode => _colorFill;
         public bool ReplaceMatchingFormats => _settings.ExcelReplaceMatchingFormats;
         public bool ReplaceAllSheets => _settings.ExcelReplaceAllSheets;
+        public FinanceFormatSetupMode FinanceFormatPreference => FinanceStyleCatalog.ParseSetupMode(_settings.ExcelFinanceFormatMode);
+        public bool HasRememberedFinanceFormatPreference => FinanceFormatPreference != FinanceFormatSetupMode.Ask;
         public bool HasValidProfileQuickStyles => _profile.HasValidExcelQuickStyles;
         public bool HasBrandProfile => _profile.HasBrandProfile;
 
@@ -313,6 +315,33 @@ namespace OkelyOffice.Excel
             _settings.ExcelReplaceAllSheets = pressed && _settings.ExcelReplaceMatchingFormats;
             _settingsStore.Save(_settings);
             InvalidateRibbon();
+        }
+
+        public void SetFinanceFormatPreference(FinanceFormatSetupMode mode)
+        {
+            _settings.ExcelFinanceFormatMode = FinanceStyleCatalog.ToPersistedModeToken(mode);
+            _settingsStore.Save(_settings);
+            InvalidateRibbon();
+        }
+
+        public string GetFinancePromptPrefLabel()
+        {
+            switch (FinanceFormatPreference)
+            {
+                case FinanceFormatSetupMode.SilentNumberFormats:
+                    return "Reset default (currently: Finance Silent)";
+                case FinanceFormatSetupMode.FinanceStyles:
+                    return "Reset default (currently: Finance Styles)";
+                case FinanceFormatSetupMode.FormatSelectionOnly:
+                    return "Reset default (currently: Format Only)";
+                default:
+                    return "First-click prompt: Ask per workbook";
+            }
+        }
+
+        public bool EnsureFinanceFormatSetupForCurrentWorkbook()
+        {
+            return _styleCommands.EnsureFinanceFormatSetupForOkelyFormats();
         }
 
         // ---- Command Dispatch ----
@@ -1391,6 +1420,8 @@ namespace OkelyOffice.Excel
                 {
                     case "LoadModelStyles": _styleCommands.Execute("LoadModelStyles"); return "OK";
                     case "LoadFinanceStyles": _styleCommands.Execute("LoadFinanceStyles"); return "OK";
+                    case "LoadFinanceSilent": _styleCommands.Execute("LoadFinanceSilent"); return "OK";
+                    case "ResetFinanceFormatPrompt": _styleCommands.Execute("ResetFinanceFormatPrompt"); return "OK";
                     case "ApplyModelRole": _styleCommands.ApplyModelRole(arg); return "OK";
                     case "NormalAppearance": _styleCommands.Execute("NormalAppearance"); return "OK";
                     case "ExcelDefaultAppearance": _styleCommands.Execute("ExcelDefaultAppearance"); return "OK";

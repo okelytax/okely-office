@@ -79,7 +79,8 @@
           <button id="homeCfColorScale" label="Colour Scale" imageMso="ConditionalFormattingColorScalesGallery" onAction="OnConditionalAction" tag="ColorScale" screentip="Sign colour scale" supertip="Cycle readable 3-colour scales (+Green/-Red, +Green/-Green, +Red/-Red, +Red/-Green, Off) anchored at 0 with white zero/blank cells." />
           <button id="homeCfClearAll" label="Clear All" imageMso="ConditionalFormattingClearMenu" onAction="OnConditionalAction" tag="ClearAll" screentip="Clear conditional formats" supertip="Delete all conditional-formatting rules intersecting the selected areas." />
           <button id="homeAddNames" label="Add Names" imageMso="NameDefine" onAction="OnLambdaAction" tag="AddNames" />
-          <button id="homeFinanceStyles" label="Finance" imageMso="AccountingFormat" onAction="OnStyleAction" tag="LoadFinanceStyles" screentip="Load 26 __ finance styles" supertip="Add or update the 26 __ number-format-only workbook styles and set default workbook palette slots." />
+          <button id="homeFinanceStyles" label="Finance Styles" imageMso="AccountingFormat" onAction="OnStyleAction" tag="LoadFinanceStyles" screentip="Load 26 __ finance styles" supertip="Add or update the 26 __ number-format-only workbook styles and set default workbook palette slots." />
+          <button id="homeFinanceSilent" label="Finance Silent" imageMso="NumberFormatsDialog" onAction="OnStyleAction" tag="LoadFinanceSilent" screentip="Finance Silent (Ctrl+1)" supertip="Register the finance custom number formats into Format Cells (Ctrl+1 -&gt; Custom) for this session without adding Cell Styles or changing workbook palette colours." />
           <button id="homePrepareSave" label="Prepare and Save" imageMso="FileSave" onAction="OnToolAction" tag="PrepareAndSave" screentip="Prepare and Save" supertip="Position every worksheet to A1 top-left across open windows and save the workbook." />
           <button id="homeGridlines" label="Gridlines" imageMso="GridlinesExcel" onAction="OnToolAction" tag="Gridlines" />
         </group>
@@ -142,10 +143,15 @@
           </menu>
         </group>
 
-        <!-- Model Styles (compact: full-height Cell Styles gallery, then stacked Insert finance styles, Insert model styles, Style Options) -->
+        <!-- Model Styles (compact: full-height Cell Styles gallery, then stacked Finance Formats menu, Insert model styles, Style Options) -->
         <group id="grpModelStyles" label="Model Styles">
           <gallery idMso="CellStylesGallery" size="large" />
-          <button id="btnFinanceStyles" label="Insert finance styles" imageMso="AccountingFormat" onAction="OnStyleAction" tag="LoadFinanceStyles" screentip="Insert 26 __ finance styles" supertip="Add or update the 26 __ number-format-only workbook styles and set default workbook palette slots." />
+          <menu id="mnuFinanceFormats" label="Finance Formats" imageMso="AccountingFormat" screentip="Finance number formats &amp; styles" supertip="Register finance custom number formats silently in Format Cells (Ctrl+1) or load the 26 __ finance Cell Styles.">
+            <button id="btnFinanceSilent" label="Finance Silent (Ctrl+1)" imageMso="NumberFormatsDialog" onAction="OnStyleAction" tag="LoadFinanceSilent" screentip="Finance Silent (Ctrl+1)" supertip="Register the finance custom number formats into Format Cells (Ctrl+1 -&gt; Custom) for this session without adding Cell Styles or changing workbook palette colours." />
+            <button id="btnFinanceStyles" label="Finance Styles (__*)" imageMso="AccountingFormat" onAction="OnStyleAction" tag="LoadFinanceStyles" screentip="Load 26 __ finance styles" supertip="Add or update the 26 __ number-format-only workbook styles and set default workbook palette slots." />
+            <menuSeparator id="sepFinancePref" title="First-Click Default" />
+            <button id="btnResetFinancePrompt" getLabel="GetFinancePromptPrefLabel" getEnabled="GetFinancePromptResetEnabled" onAction="OnStyleAction" tag="ResetFinanceFormatPrompt" screentip="Reset Okely Formats prompt" supertip="Clear any remembered Okely Formats preference so new workbooks ask again between Number Formats Only, Finance Styles, and Format Selection Only." />
+          </menu>
           <button id="btnLoadModelStyles" label="Insert model styles" keytip="L" imageMso="CellStylesGallery" onAction="OnStyleAction" tag="LoadModelStyles" screentip="Insert 27 _ model styles" supertip="Add or update the 27 compact _ workbook model styles using the workbook's Normal font and WCAG-accessible profile colours. Preserves values, formulas, number formats, alignment, and unrelated styles." />
           <menu id="mnuStyleOptions" label="Style Options" imageMso="StylesModifyStyle" screentip="Style options" supertip="Reset selected cells' font/fill/borders while keeping number formats, or apply/restore brand colours on Excel's built-in Cell Styles.">
             <button id="btnNormalAppearance" label="Reset Cells to Workbook Normal" onAction="OnStyleAction" tag="NormalAppearance" screentip="Reset to Workbook Normal" supertip="Clear font, fill, and border formatting on selected cells back to this workbook's Normal style while preserving number formats and alignment." />

@@ -264,6 +264,11 @@ namespace OkelyOffice.Excel
                 return;
             }
 
+            if (_ctrl.IsActiveScopeTargetValid() && !_ctrl.EnsureFinanceFormatSetupForCurrentWorkbook())
+            {
+                return;
+            }
+
             string currSymbol = _ctrl.Profile.DefaultCurrencySymbol;
             var sampleFormats = SampleActiveFormats();
 
@@ -340,6 +345,10 @@ namespace OkelyOffice.Excel
         public void ExecuteZero(string tag)
         {
             if (!Enum.TryParse(tag, true, out ZeroDisplayMode mode) || mode == ZeroDisplayMode.Mixed)
+            {
+                return;
+            }
+            if (_ctrl.IsActiveScopeTargetValid() && !_ctrl.EnsureFinanceFormatSetupForCurrentWorkbook())
             {
                 return;
             }
@@ -724,6 +733,10 @@ namespace OkelyOffice.Excel
 
             if (choice == BasisPointsChoice.DisplaySuffixOnly)
             {
+                if (_ctrl.IsActiveScopeTargetValid() && !_ctrl.EnsureFinanceFormatSetupForCurrentWorkbook())
+                {
+                    return;
+                }
                 ApplyTransformToScope(NumberFormatEngine.ApplyBasisPointsDisplaySuffix);
                 return;
             }

@@ -57,6 +57,8 @@ namespace OkelyOffice.IntegrationTests
                 Check(ctx, "Excel", "D5 Title and Heading 1 Quick Styles enable IncludePatterns for dark fill", QuickStyleTitleAndHeading1EnableFill);
                 Check(ctx, "Excel", "D5 failed reset retains recovery metadata", ResetFailure);
                 Check(ctx, "Excel", "D6 Show Names reads the calculated value", NameValue);
+                Check(ctx, "Excel", "Finance Silent registers Ctrl+1 formats with zero styles/palette changes and prompts on first Okely Formats click", ExcelFinanceSilentAndFirstClickPrompt);
+                Check(ctx, "Excel", "Remembered Okely Formats setup preference persists across sessions and resets cleanly", ExcelFinancePromptRememberAndReset);
                 Check(ctx, "Word", "D7 Copy Table reads supported Flat OPC style XML", CopyWordStyle);
                 Check(ctx, "Word", "D7 partial transfer restores style XML and all four paddings", WordTransferRollback);
                 Check(ctx, "Word", "D8 Clean Table stays in the selected story", CleanWordStory);
@@ -145,7 +147,7 @@ namespace OkelyOffice.IntegrationTests
             Require(!homeFormats.Elements(ns + "button").Any(e => (string)e.Attribute("tag") == "DateFormat"));
             Require(homeFormats.Descendants(ns + "button").Any(e => (string)e.Attribute("tag") == "DateFormat"));
 
-            foreach (string tag in new[] { "ScaleThousands", "ScaleMillions", "Unscaled", "Decimals", "Negatives", "Currency", "Flags", "ColorScale", "ClearAll", "AddNames", "LoadFinanceStyles", "PrepareAndSave", "Gridlines" })
+            foreach (string tag in new[] { "ScaleThousands", "ScaleMillions", "Unscaled", "Decimals", "Negatives", "Currency", "Flags", "ColorScale", "ClearAll", "AddNames", "LoadFinanceStyles", "LoadFinanceSilent", "PrepareAndSave", "Gridlines" })
             {
                 // Require a small direct button, rather than a duplicate hidden inside More.
                 var compact = home.Elements(ns + "group").Elements(ns + "button").Single(e => (string)e.Attribute("tag") == tag);
@@ -154,10 +156,12 @@ namespace OkelyOffice.IntegrationTests
                     Require((string)compact.Attribute(attribute) == (string)original.Attribute(attribute));
                 Require((string)compact.Attribute("size") != "large");
             }
+            Require((string)homeTools.Elements(ns + "button").Single(b => (string)b.Attribute("tag") == "LoadFinanceStyles").Attribute("label") == "Finance Styles");
+            Require((string)homeTools.Elements(ns + "button").Single(b => (string)b.Attribute("tag") == "LoadFinanceSilent").Attribute("label") == "Finance Silent");
             Require(!doc.Descendants().Any(e => (string)e.Attribute("tag") == "TaxReview"));
 
             // Full Okely Office tab layout checks:
-            // Compact Model Styles (Cell Styles large first, then Insert finance styles, Insert model styles, Style Options);
+            // Compact Model Styles (Cell Styles large first, then Finance Formats menu, Insert model styles, Style Options);
             // expanded 5x3 Model Roles face + Other roles; and 9 context menus with CopySheetRef + CopyRefAndLink
             var modelStylesGrp = full.Elements(ns + "group").Single(g => (string)g.Attribute("id") == "grpModelStyles");
             var toolsGrp = full.Elements(ns + "group").Single(g => (string)g.Attribute("id") == "grpTools");
@@ -167,14 +171,19 @@ namespace OkelyOffice.IntegrationTests
             Require(modelStyleItems.Count == 4 &&
                 (string)modelStyleItems[0].Attribute("idMso") == "CellStylesGallery" &&
                 (string)modelStyleItems[0].Attribute("size") == "large" &&
-                (string)modelStyleItems[1].Attribute("id") == "btnFinanceStyles" &&
-                (string)modelStyleItems[1].Attribute("label") == "Insert finance styles" &&
+                modelStyleItems[1].Name == ns + "menu" &&
+                (string)modelStyleItems[1].Attribute("id") == "mnuFinanceFormats" &&
+                (string)modelStyleItems[1].Attribute("label") == "Finance Formats" &&
                 (string)modelStyleItems[1].Attribute("size") != "large" &&
                 (string)modelStyleItems[2].Attribute("id") == "btnLoadModelStyles" &&
                 (string)modelStyleItems[2].Attribute("label") == "Insert model styles" &&
                 (string)modelStyleItems[2].Attribute("size") != "large" &&
                 (string)modelStyleItems[3].Attribute("id") == "mnuStyleOptions" &&
                 (string)modelStyleItems[3].Attribute("size") != "large");
+            var financeMenu = (XElement)modelStyleItems[1];
+            Require(financeMenu.Elements(ns + "button").Any(b => (string)b.Attribute("tag") == "LoadFinanceSilent"));
+            Require(financeMenu.Elements(ns + "button").Any(b => (string)b.Attribute("tag") == "LoadFinanceStyles"));
+            Require(financeMenu.Elements(ns + "button").Any(b => (string)b.Attribute("tag") == "ResetFinanceFormatPrompt"));
             var styleOpts = (XElement)modelStyleItems[3];
             Require(!toolsGrp.Elements(ns + "button").Any(b => (string)b.Attribute("id") == "btnFinanceStyles"));
             Require(!toolsGrp.Descendants().Any(e => (string)e.Attribute("id") == "btnBuildIndicator"));
@@ -543,6 +552,263 @@ namespace OkelyOffice.IntegrationTests
             var sheet = new FakeCom().Method("Evaluate", args => 7.0);
             var wb = new FakeCom().Value("Worksheets", new FakeList(sheet));
             Require((string)Call(TypeFor("Excel", "ExcelLambdaCommands"), "ReadNameValuePreview", wb, name) == "7");
+        }
+
+        private sealed class FakeExcelFinanceHarness
+        {
+            public readonly Dictionary<string, FakeCom> Styles = new Dictionary<string, FakeCom>(StringComparer.OrdinalIgnoreCase);
+            public readonly Dictionary<string, FakeCom> CustomProps = new Dictionary<string, FakeCom>(StringComparer.OrdinalIgnoreCase);
+            public readonly Dictionary<int, int> PaletteWrites = new Dictionary<int, int>();
+            public readonly List<string> AssignedTransientFormats = new List<string>();
+            public int TransientStylesAdded;
+            public int TransientStylesDeleted;
+            public readonly FakeCom Cell;
+            public readonly FakeCom Workbook;
+            public readonly FakeCom App;
+
+            public FakeExcelFinanceHarness(string fullName, string name)
+            {
+                var stylesList = new FakeCom
+                {
+                    OnEnumerate = () => Styles.Values.ToList().GetEnumerator(),
+                    OnIndex = args =>
+                    {
+                        string key = Convert.ToString(args[0]);
+                        if (!Styles.TryGetValue(key, out FakeCom found)) throw new KeyNotFoundException(key);
+                        return found;
+                    }
+                };
+                stylesList.Method("Add", args =>
+                {
+                    string styleName = Convert.ToString(args[0]);
+                    bool isTransient = styleName.StartsWith("__OkelySilentFmt_", StringComparison.Ordinal);
+                    if (isTransient) TransientStylesAdded++;
+                    FakeCom st = null;
+                    st = new FakeCom()
+                        .Value("Name", styleName)
+                        .Value("IncludeNumber", true)
+                        .Value("IncludeFont", false)
+                        .Value("IncludeAlignment", false)
+                        .Value("IncludeBorder", false)
+                        .Value("IncludePatterns", false)
+                        .Value("IncludeProtection", false)
+                        .Value("NumberFormat", "General");
+                    st.OnSet = (prop, val) =>
+                    {
+                        st.Values[prop] = val;
+                        if (isTransient && prop == "NumberFormat") AssignedTransientFormats.Add(Convert.ToString(val));
+                    };
+                    st.Method("Delete", _ =>
+                    {
+                        Styles.Remove(styleName);
+                        if (isTransient) TransientStylesDeleted++;
+                        return null;
+                    });
+                    Styles[styleName] = st;
+                    return st;
+                });
+
+                var propsObj = new FakeCom
+                {
+                    OnIndex = args =>
+                    {
+                        string key = Convert.ToString(args[0]);
+                        if (!CustomProps.TryGetValue(key, out FakeCom found)) throw new KeyNotFoundException(key);
+                        return found;
+                    }
+                };
+                propsObj.Method("Add", args =>
+                {
+                    string key = Convert.ToString(args[0]);
+                    object val = args[3];
+                    FakeCom p = null;
+                    p = new FakeCom().Value("Name", key).Value("Value", val)
+                        .Method("Delete", _ => { CustomProps.Remove(key); return null; });
+                    CustomProps[key] = p;
+                    return p;
+                });
+
+                var colorsObj = new FakeCom
+                {
+                    OnSetIndex = (args, val) => { PaletteWrites[Convert.ToInt32(args[0])] = Convert.ToInt32(val); },
+                    OnIndex = args => PaletteWrites.TryGetValue(Convert.ToInt32(args[0]), out int c) ? (object)c : 0
+                };
+
+                Workbook = new FakeCom()
+                    .Value("Name", name)
+                    .Value("FullName", fullName)
+                    .Value("Styles", stylesList)
+                    .Value("CustomDocumentProperties", propsObj)
+                    .Value("Colors", colorsObj);
+
+                var ws = new FakeCom().Value("Name", "Sheet1").Value("Parent", Workbook).Value("FilterMode", false);
+                Cell = new FakeCom()
+                    .Value("NumberFormat", "General")
+                    .Value("Address", "$A$1")
+                    .Value("Worksheet", ws)
+                    .Value("CountLarge", 1L);
+                Cell.Value("Areas", new FakeList(Cell));
+                Cell.Value("Cells", new FakeList(Cell));
+
+                var win = new FakeCom().Value("Hwnd", 101);
+                App = new FakeCom()
+                    .Value("ActiveWorkbook", Workbook)
+                    .Value("ActiveWindow", win)
+                    .Value("Selection", Cell)
+                    .Value("ScreenUpdating", true);
+            }
+        }
+
+        private static void ExcelFinanceSilentAndFirstClickPrompt()
+        {
+            string prevData = Environment.GetEnvironmentVariable("OKELY_OFFICE_DATA_DIR");
+            string isolatedData = Path.Combine(Path.GetDirectoryName(_payload), "fin_silent_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(isolatedData);
+            Environment.SetEnvironmentVariable("OKELY_OFFICE_DATA_DIR", isolatedData);
+            try
+            {
+                // 1. Cancel aborts first click without mutating cell, styles, palette, or Negatives cycle state
+                var h1 = new FakeExcelFinanceHarness(@"C:\Temp\BookCancel.xlsx", "BookCancel.xlsx");
+                object ctrl1 = Create("Excel", "ExcelController", h1.App);
+                int promptCount = 0;
+                UiPrompts.AutomationHook = new FinancePromptHook(() =>
+                {
+                    promptCount++;
+                    return new FinanceFormatPromptResult { Action = FinanceFormatPromptAction.Cancel };
+                });
+                Call(ctrl1, "ExecuteFormatAction", "Negatives");
+                Require(promptCount == 1);
+                Require(Convert.ToString(h1.Cell.Values["NumberFormat"]) == "General");
+                Require(h1.Styles.Count == 0 && h1.PaletteWrites.Count == 0 && h1.CustomProps.Count == 0);
+
+                // Subsequent click choosing FormatSelectionOnly must start at Negatives cycle index 0 (Parentheses)
+                UiPrompts.AutomationHook = new FinancePromptHook(() =>
+                {
+                    promptCount++;
+                    return new FinanceFormatPromptResult { Action = FinanceFormatPromptAction.FormatSelectionOnly };
+                });
+                Call(ctrl1, "ExecuteFormatAction", "Negatives");
+                Require(promptCount == 2);
+                Require(Convert.ToString(h1.Cell.Values["NumberFormat"]).Contains("(#,##0"));
+                Require(Convert.ToString(h1.CustomProps["OkelyFinanceFormatMode"].Values["Value"]) == "FormatOnly");
+                Require(h1.Styles.Count == 0 && h1.PaletteWrites.Count == 0);
+
+                // Second click on same workbook must NOT prompt again
+                Call(ctrl1, "ExecuteFormatAction", "Decimals");
+                Require(promptCount == 2);
+
+                // 2. NumberFormatsOnly branch: registers all 23 distinct formats via transient style, leaves 0 styles & 0 palette writes
+                var h2 = new FakeExcelFinanceHarness(@"C:\Temp\BookSilent.xlsx", "BookSilent.xlsx");
+                object ctrl2 = Create("Excel", "ExcelController", h2.App);
+                int promptCount2 = 0;
+                UiPrompts.AutomationHook = new FinancePromptHook(() =>
+                {
+                    promptCount2++;
+                    return new FinanceFormatPromptResult { Action = FinanceFormatPromptAction.NumberFormatsOnly };
+                });
+                Call(ctrl2, "ExecuteFormatAction", "ScaleMillions");
+                Require(promptCount2 == 1);
+                Require(h2.TransientStylesAdded == 1 && h2.TransientStylesDeleted == 1);
+                Require(h2.Styles.Count == 0 && h2.PaletteWrites.Count == 0);
+                Require(h2.AssignedTransientFormats.Count == 23);
+                Require(Convert.ToString(h2.CustomProps["OkelyFinanceFormatMode"].Values["Value"]) == "Silent");
+                Require(Convert.ToString(h2.Cell.Values["NumberFormat"]).Contains("\"m\""));
+
+                // Second click in same session must not re-prompt or re-register
+                Call(ctrl2, "ExecuteFormatAction", "Decimals");
+                Require(promptCount2 == 1 && h2.TransientStylesAdded == 1);
+
+                // Simulate close + reopen (CustomDocumentProperty preserved on workbook): must NOT prompt, and silently refreshes Ctrl+1 once
+                Call(ctrl2, "OnWorkbookClosing", h2.Workbook);
+                Call(ctrl2, "ExecuteFormatAction", "ScaleThousands");
+                Require(promptCount2 == 1 && h2.TransientStylesAdded == 2 && h2.TransientStylesDeleted == 2 && h2.Styles.Count == 0 && h2.PaletteWrites.Count == 0);
+
+                // 3. FinanceStyles branch: installs all 26 __* styles + sets palette slots 10 & 11 + formats selection
+                var h3 = new FakeExcelFinanceHarness(@"C:\Temp\BookStyles.xlsx", "BookStyles.xlsx");
+                object ctrl3 = Create("Excel", "ExcelController", h3.App);
+                int promptCount3 = 0;
+                UiPrompts.AutomationHook = new FinancePromptHook(() =>
+                {
+                    promptCount3++;
+                    return new FinanceFormatPromptResult { Action = FinanceFormatPromptAction.FinanceStyles };
+                });
+                Call(ctrl3, "ExecuteFormatAction", "ScaleThousands");
+                Require(promptCount3 == 1 && h3.Styles.Count == 26 && h3.Styles.ContainsKey("__0.0m"));
+                Require(h3.PaletteWrites.ContainsKey(10) && h3.PaletteWrites.ContainsKey(11));
+                Require(Convert.ToString(h3.CustomProps["OkelyFinanceFormatMode"].Values["Value"]) == "Styles");
+                Require(Convert.ToString(h3.Cell.Values["NumberFormat"]).Contains("\"k\""));
+
+                // 4. Existing workbook already carrying a __* style (no CustomDocumentProperty) must NOT prompt
+                var h4 = new FakeExcelFinanceHarness(@"C:\Temp\BookLegacyStyles.xlsx", "BookLegacyStyles.xlsx");
+                h4.Styles["__0.0m"] = new FakeCom().Value("Name", "__0.0m");
+                object ctrl4 = Create("Excel", "ExcelController", h4.App);
+                int promptCount4 = 0;
+                UiPrompts.AutomationHook = new FinancePromptHook(() =>
+                {
+                    promptCount4++;
+                    return new FinanceFormatPromptResult { Action = FinanceFormatPromptAction.Cancel };
+                });
+                Call(ctrl4, "ExecuteFormatAction", "ScaleMillions");
+                Require(promptCount4 == 0 && Convert.ToString(h4.Cell.Values["NumberFormat"]).Contains("\"m\""));
+            }
+            finally
+            {
+                UiPrompts.AutomationHook = null;
+                Environment.SetEnvironmentVariable("OKELY_OFFICE_DATA_DIR", prevData);
+                try { Directory.Delete(isolatedData, true); } catch { }
+            }
+        }
+
+        private static void ExcelFinancePromptRememberAndReset()
+        {
+            string prevData = Environment.GetEnvironmentVariable("OKELY_OFFICE_DATA_DIR");
+            string isolatedData = Path.Combine(Path.GetDirectoryName(_payload), "fin_pref_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(isolatedData);
+            Environment.SetEnvironmentVariable("OKELY_OFFICE_DATA_DIR", isolatedData);
+            try
+            {
+                // Workbook 1: pick NumberFormatsOnly + RememberForFutureWorkbooks = true
+                var h1 = new FakeExcelFinanceHarness(@"C:\Temp\Pref1.xlsx", "Pref1.xlsx");
+                object ctrl1 = Create("Excel", "ExcelController", h1.App);
+                int prompts = 0;
+                UiPrompts.AutomationHook = new FinancePromptHook(() =>
+                {
+                    prompts++;
+                    return new FinanceFormatPromptResult
+                    {
+                        Action = FinanceFormatPromptAction.NumberFormatsOnly,
+                        RememberForFutureWorkbooks = true
+                    };
+                });
+                Call(ctrl1, "ExecuteFormatAction", "ScaleMillions");
+                Require(prompts == 1);
+                Require((bool)ctrl1.GetType().GetProperty("HasRememberedFinanceFormatPreference").GetValue(ctrl1));
+                Require(((string)Call(ctrl1, "GetFinancePromptPrefLabel")).Contains("Finance Silent"));
+
+                // Workbook 2 in a brand-new controller (reloading settings.json): must auto-use Silent with 0 prompts
+                var h2 = new FakeExcelFinanceHarness(@"C:\Temp\Pref2.xlsx", "Pref2.xlsx");
+                object ctrl2 = Create("Excel", "ExcelController", h2.App);
+                Call(ctrl2, "ExecuteFormatAction", "ScaleThousands");
+                Require(prompts == 1);
+                Require(h2.TransientStylesAdded == 1 && h2.TransientStylesDeleted == 1 && h2.Styles.Count == 0 && h2.PaletteWrites.Count == 0);
+                Require(Convert.ToString(h2.CustomProps["OkelyFinanceFormatMode"].Values["Value"]) == "Silent");
+
+                // Reset remembered preference -> Workbook 3 must prompt again
+                Call(ctrl2, "ExecuteStyleAction", "ResetFinanceFormatPrompt");
+                Require(!(bool)ctrl2.GetType().GetProperty("HasRememberedFinanceFormatPreference").GetValue(ctrl2));
+                Require(((string)Call(ctrl2, "GetFinancePromptPrefLabel")).Contains("Ask per workbook"));
+
+                var h3 = new FakeExcelFinanceHarness(@"C:\Temp\Pref3.xlsx", "Pref3.xlsx");
+                object ctrl3 = Create("Excel", "ExcelController", h3.App);
+                Call(ctrl3, "ExecuteFormatAction", "Decimals");
+                Require(prompts == 2);
+            }
+            finally
+            {
+                UiPrompts.AutomationHook = null;
+                Environment.SetEnvironmentVariable("OKELY_OFFICE_DATA_DIR", prevData);
+                try { Directory.Delete(isolatedData, true); } catch { }
+            }
         }
 
         private static object WordController(FakeCom selection, FakeCom doc)
@@ -1686,18 +1952,22 @@ namespace OkelyOffice.IntegrationTests
         public BasisPointsChoice PromptBasisPoints() => BasisPointsChoice.Cancel;
         public List<string> PromptNamePicker(IReadOnlyList<DefinedNameSpec> names) => null;
         public SaveFolderChoice PromptSaveFolder(string currentFolder, string defaultDownloads) => null;
+        public FinanceFormatPromptResult PromptFinanceFormatMode() => new FinanceFormatPromptResult { Action = FinanceFormatPromptAction.FormatSelectionOnly };
         public void Notify(string level, string title, string message) { }
     }
 
-    public sealed class FakeCom : DynamicObject
+    public sealed class FakeCom : DynamicObject, IEnumerable
     {
         public readonly Dictionary<string, object> Values = new Dictionary<string, object>();
         public readonly Dictionary<string, Func<object[], object>> Methods = new Dictionary<string, Func<object[], object>>();
         public Action<string, object> OnSet;
         public Func<string, object> OnGet;
         public Func<object[], object> OnIndex;
+        public Action<object[], object> OnSetIndex;
+        public Func<IEnumerator> OnEnumerate;
         public FakeCom Value(string name, object value) { Values[name] = value; return this; }
         public FakeCom Method(string name, Func<object[], object> method) { Methods[name] = method; return this; }
+        public IEnumerator GetEnumerator() => OnEnumerate != null ? OnEnumerate() : Array.Empty<object>().GetEnumerator();
         public override bool TryGetMember(GetMemberBinder binder, out object result)
         {
             if (Values.TryGetValue(binder.Name, out result)) return true;
@@ -1713,6 +1983,11 @@ namespace OkelyOffice.IntegrationTests
         {
             if (OnIndex != null) { result = OnIndex(indexes); return true; }
             result = null; return false;
+        }
+        public override bool TrySetIndex(SetIndexBinder binder, object[] indexes, object value)
+        {
+            if (OnSetIndex != null) { OnSetIndex(indexes, value); return true; }
+            return false;
         }
     }
 
@@ -1768,6 +2043,7 @@ namespace OkelyOffice.IntegrationTests
         public BasisPointsChoice PromptBasisPoints() => BasisPointsChoice.Cancel;
         public List<string> PromptNamePicker(IReadOnlyList<DefinedNameSpec> names) => null;
         public SaveFolderChoice PromptSaveFolder(string currentFolder, string defaultDownloads) => null;
+        public FinanceFormatPromptResult PromptFinanceFormatMode() => new FinanceFormatPromptResult { Action = FinanceFormatPromptAction.FormatSelectionOnly };
         public void Notify(string level, string title, string message) { }
     }
 
@@ -1781,6 +2057,21 @@ namespace OkelyOffice.IntegrationTests
         public BasisPointsChoice PromptBasisPoints() => BasisPointsChoice.Cancel;
         public List<string> PromptNamePicker(IReadOnlyList<DefinedNameSpec> names) => null;
         public SaveFolderChoice PromptSaveFolder(string currentFolder, string defaultDownloads) => _handler(currentFolder, defaultDownloads);
+        public FinanceFormatPromptResult PromptFinanceFormatMode() => new FinanceFormatPromptResult { Action = FinanceFormatPromptAction.FormatSelectionOnly };
+        public void Notify(string level, string title, string message) { }
+    }
+
+    internal sealed class FinancePromptHook : IUiAutomationHook
+    {
+        private readonly Func<FinanceFormatPromptResult> _handler;
+        public FinancePromptHook(Func<FinanceFormatPromptResult> handler) { _handler = handler; }
+        public bool? Confirm(string title, string message) => true;
+        public string PromptText(string title, string prompt, string initial) => initial;
+        public ConvertAmountsOptions PromptConvertAmounts(bool showPlainGeneralOptIn) => null;
+        public BasisPointsChoice PromptBasisPoints() => BasisPointsChoice.Cancel;
+        public List<string> PromptNamePicker(IReadOnlyList<DefinedNameSpec> names) => null;
+        public SaveFolderChoice PromptSaveFolder(string currentFolder, string defaultDownloads) => null;
+        public FinanceFormatPromptResult PromptFinanceFormatMode() => _handler();
         public void Notify(string level, string title, string message) { }
     }
 }

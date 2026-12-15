@@ -86,6 +86,7 @@ namespace OkelyOffice.IntegrationTests
                     $"{xml.Length} chars");
 
                 VerifyLegacyStyles(ctx, app, addInObj);
+                VerifyFinanceSilentNative(ctx, app, addInObj);
                 wb = app.Workbooks.Add();
                 dynamic ws = wb.Worksheets[1];
                 ws.Name = "O'Brien Summary";
@@ -614,6 +615,57 @@ namespace OkelyOffice.IntegrationTests
                     $"Model={cells[1, 1].Style.Name}, Formula={cells[1, 1].Formula}, Format={cells[1, 1].NumberFormat}; Finance={cells[1, 2].Style.Name}, Format={cells[1, 2].NumberFormat}");
             }
             finally { legacy.Close(false); }
+        }
+
+        private static void VerifyFinanceSilentNative(IntegrationContext ctx, dynamic app, dynamic addInObj)
+        {
+            dynamic silentWb = app.Workbooks.Add();
+            string xlsPath = Path.Combine(Path.GetTempPath(), "okely-silent-check-" + Guid.NewGuid().ToString("N") + ".xls");
+            try
+            {
+                int stylesBefore = Convert.ToInt32(silentWb.Styles.Count);
+                int sheetsBefore = Convert.ToInt32(silentWb.Worksheets.Count);
+                int color10Before = Convert.ToInt32(silentWb.Colors[10]);
+                int color11Before = Convert.ToInt32(silentWb.Colors[11]);
+
+                string res = Convert.ToString(addInObj.InvokeCommand("LoadFinanceSilent", ""));
+                int stylesAfter = Convert.ToInt32(silentWb.Styles.Count);
+                int sheetsAfter = Convert.ToInt32(silentWb.Worksheets.Count);
+                int color10After = Convert.ToInt32(silentWb.Colors[10]);
+                int color11After = Convert.ToInt32(silentWb.Colors[11]);
+                string propVal = Convert.ToString(silentWb.CustomDocumentProperties["OkelyFinanceFormatMode"].Value);
+
+                // Apply an Okely Format on the workbook and confirm zero __* styles are introduced
+                dynamic cell = silentWb.Worksheets[1].Range["A1"];
+                cell.Value2 = 2500000.0;
+                cell.Select();
+                addInObj.InvokeCommand("Format", "ScaleMillions");
+                string appliedFmt = Convert.ToString(cell.NumberFormat);
+                int stylesAfterFormat = Convert.ToInt32(silentWb.Styles.Count);
+                bool hasFinanceStyle = HasStyle(silentWb, "__0.0m");
+
+                // Save as BIFF8 (.xls) and close before reading so Excel releases the file lock,
+                // then verify live workbook FORMAT table contained the registered custom finance codes
+                silentWb.SaveAs(xlsPath, 56);
+                silentWb.Close(false);
+                silentWb = null;
+
+                byte[] biff = File.ReadAllBytes(xlsPath);
+                string ascii = System.Text.Encoding.ASCII.GetString(biff);
+                string utf16 = System.Text.Encoding.Unicode.GetString(biff);
+                bool hasCustomFormat = ascii.Contains("\" bps\"") || utf16.Contains("\" bps\"");
+
+                ctx.Check("Excel", "Finance Silent registers Ctrl+1 formats with zero styles, zero extra sheets, and untouched palette",
+                    res == "OK" && stylesBefore == stylesAfter && stylesAfter == stylesAfterFormat &&
+                    sheetsBefore == sheetsAfter && color10Before == color10After && color11Before == color11After &&
+                    !hasFinanceStyle && propVal == "Silent" && hasCustomFormat && appliedFmt.Contains("\"m\""),
+                    $"Res={res}, Styles={stylesBefore}->{stylesAfter}->{stylesAfterFormat}, Sheets={sheetsBefore}->{sheetsAfter}, C10={color10Before}->{color10After}, C11={color11Before}->{color11After}, Prop={propVal}, BIFF={hasCustomFormat}, Fmt={appliedFmt}");
+            }
+            finally
+            {
+                try { if (silentWb != null) silentWb.Close(false); } catch { }
+                try { if (File.Exists(xlsPath)) File.Delete(xlsPath); } catch { }
+            }
         }
 
         private static bool HasStyle(dynamic wb, string name)

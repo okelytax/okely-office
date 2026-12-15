@@ -22,10 +22,13 @@ namespace OkelyOffice.Excel
     internal sealed class ExcelStyleCommands
     {
         private const string QuickStyleBackupXmlNamespace = "urn:okely-office:excel:profile-quick-styles:v1";
+        private const string FinanceFormatModePropertyName = "OkelyFinanceFormatMode";
         private static readonly int[] StyleBorderSides = { -4131, -4160, -4107, -4152 }; // left, top, bottom, right
 
         private readonly ExcelController _ctrl;
         private readonly Dictionary<string, string> _workbookPrefixCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, FinanceFormatSetupMode> _workbookFinanceModeCache = new Dictionary<string, FinanceFormatSetupMode>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _workbookSilentRegistered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public ExcelStyleCommands(ExcelController ctrl)
         {
@@ -49,6 +52,8 @@ namespace OkelyOffice.Excel
         public void ClearCaches()
         {
             _workbookPrefixCache.Clear();
+            _workbookFinanceModeCache.Clear();
+            _workbookSilentRegistered.Clear();
         }
 
         public void EvictWorkbookCache(object wbObj)
@@ -58,9 +63,19 @@ namespace OkelyOffice.Excel
             {
                 dynamic wb = wbObj;
                 string fullName = Convert.ToString(wb.FullName) ?? string.Empty;
-                if (!string.IsNullOrEmpty(fullName)) _workbookPrefixCache.Remove(fullName);
+                if (!string.IsNullOrEmpty(fullName))
+                {
+                    _workbookPrefixCache.Remove(fullName);
+                    _workbookFinanceModeCache.Remove(fullName);
+                    _workbookSilentRegistered.Remove(fullName);
+                }
                 string shortName = Convert.ToString(wb.Name) ?? string.Empty;
-                if (!string.IsNullOrEmpty(shortName)) _workbookPrefixCache.Remove(shortName);
+                if (!string.IsNullOrEmpty(shortName))
+                {
+                    _workbookPrefixCache.Remove(shortName);
+                    _workbookFinanceModeCache.Remove(shortName);
+                    _workbookSilentRegistered.Remove(shortName);
+                }
             }
             catch { }
         }
@@ -73,7 +88,13 @@ namespace OkelyOffice.Excel
                     LoadModelStyles(useUnprefixed: false);
                     break;
                 case "LoadFinanceStyles":
-                    LoadFinanceStyles();
+                    LoadFinanceStyles(confirmIfExists: true);
+                    break;
+                case "LoadFinanceSilent":
+                    LoadFinanceFormatsSilent(notify: true);
+                    break;
+                case "ResetFinanceFormatPrompt":
+                    ResetFinanceFormatPromptPreference();
                     break;
                 case "ApplyProfileQuickStyles":
                     ToggleProfileQuickStyles(true);
@@ -175,22 +196,22 @@ namespace OkelyOffice.Excel
             catch { }
         }
 
-        public void LoadFinanceStyles()
+        public bool LoadFinanceStyles(bool confirmIfExists = true)
         {
             dynamic wb = GetActiveWorkbookOrWarn();
-            if (wb == null) return;
+            if (wb == null) return false;
 
             var defs = FinanceStyleCatalog.Build(_ctrl.Profile.DefaultCurrencySymbol);
             var existingNames = GetWorkbookStyleNames(wb);
             var collisions = defs.Select(d => d.Name).Where(n => existingNames.Contains(n)).ToList();
 
-            if (collisions.Count > 0)
+            if (confirmIfExists && collisions.Count > 0)
             {
                 if (!UiPrompts.ShowConfirm("Okely Office - Update Finance Styles",
                     $"The active workbook already contains {collisions.Count} matching __ finance style(s).\n\n" +
                     "Updating them refreshes their number formats only while preserving all unrelated styles and cell formatting. Proceed?"))
                 {
-                    return;
+                    return false;
                 }
             }
 
@@ -207,6 +228,182 @@ namespace OkelyOffice.Excel
                 style.IncludePatterns = false;
                 style.IncludeProtection = false;
                 style.NumberFormat = def.NumberFormat;
+            }
+
+            SaveWorkbookFinanceFormatMode(wb, FinanceFormatSetupMode.FinanceStyles);
+            return true;
+        }
+
+        /// <summary>
+        /// Registers the distinct Finance catalog custom number formats into Excel's live workbook
+        /// Format Cells (Ctrl+1 -> Custom) list via a single transient style deleted immediately in finally.
+        /// Leaves zero Cell Styles behind, adds zero worksheets, and leaves workbook palette slots untouched.
+        /// </summary>
+        public bool LoadFinanceFormatsSilent(bool notify = true)
+        {
+            dynamic wb = GetActiveWorkbookOrWarn();
+            if (wb == null) return false;
+
+            IReadOnlyList<string> formats = FinanceStyleCatalog.BuildDistinctNumberFormats(_ctrl.Profile.DefaultCurrencySymbol);
+            string tempStyleName = "__OkelySilentFmt_" + Guid.NewGuid().ToString("N").Substring(0, 8);
+            int registered = 0;
+
+            bool origUpdating = true;
+            bool hasUpdating = false;
+            try
+            {
+                origUpdating = Convert.ToBoolean(_ctrl.App.ScreenUpdating);
+                hasUpdating = true;
+                _ctrl.App.ScreenUpdating = false;
+            }
+            catch { }
+
+            dynamic tmpStyle = null;
+            try
+            {
+                tmpStyle = wb.Styles.Add(tempStyleName);
+                try { tmpStyle.IncludeNumber = true; } catch { }
+                try { tmpStyle.IncludeFont = false; } catch { }
+                try { tmpStyle.IncludeAlignment = false; } catch { }
+                try { tmpStyle.IncludeBorder = false; } catch { }
+                try { tmpStyle.IncludePatterns = false; } catch { }
+                try { tmpStyle.IncludeProtection = false; } catch { }
+
+                foreach (string fmt in formats)
+                {
+                    tmpStyle.NumberFormat = fmt;
+                    registered++;
+                }
+            }
+            catch (Exception ex)
+            {
+                if (notify)
+                {
+                    UiPrompts.ShowWarning("Okely Office - Finance Silent",
+                        "Could not register finance number formats in this workbook: " + ex.Message);
+                }
+                return false;
+            }
+            finally
+            {
+                if (tmpStyle != null)
+                {
+                    try { tmpStyle.Delete(); } catch { }
+                    ComHelper.SafeRelease((object)tmpStyle);
+                }
+                if (hasUpdating)
+                {
+                    try { _ctrl.App.ScreenUpdating = origUpdating; } catch { }
+                }
+            }
+
+            MarkWorkbookSilentRegistered(wb);
+            SaveWorkbookFinanceFormatMode(wb, FinanceFormatSetupMode.SilentNumberFormats);
+
+            if (notify)
+            {
+                UiPrompts.ShowInfo("Okely Office - Finance Silent",
+                    $"Registered {registered} finance number formats for Format Cells (Ctrl+1 -> Custom) in this session without adding Cell Styles or changing workbook palette colours.\n\n" +
+                    "Excel saves whichever formats are applied to cells; reopening the workbook will refresh them automatically when you use Okely Formats.");
+            }
+            return true;
+        }
+
+        public void ResetFinanceFormatPromptPreference()
+        {
+            _ctrl.SetFinanceFormatPreference(FinanceFormatSetupMode.Ask);
+            UiPrompts.ShowInfo("Okely Office - Finance Formats",
+                "Cleared your remembered Okely Formats preference. New workbooks will ask again on first click between Number Formats Only (Ctrl+1), Finance Styles (__*), and Format Selection Only.");
+        }
+
+        public bool EnsureFinanceFormatSetupForOkelyFormats()
+        {
+            dynamic wb;
+            try { wb = _ctrl.App.ActiveWorkbook; }
+            catch { return true; }
+            if (wb == null) return true;
+
+            FinanceFormatSetupMode wbMode = ReadWorkbookFinanceFormatMode(wb);
+            if (wbMode == FinanceFormatSetupMode.FinanceStyles || wbMode == FinanceFormatSetupMode.FormatSelectionOnly)
+            {
+                return true;
+            }
+            if (wbMode == FinanceFormatSetupMode.SilentNumberFormats)
+            {
+                if (!IsWorkbookSilentRegistered(wb))
+                {
+                    if (!LoadFinanceFormatsSilent(notify: false))
+                    {
+                        MarkWorkbookSilentRegistered(wb);
+                    }
+                }
+                return true;
+            }
+
+            // Workbooks that already contain __ finance styles (e.g. from an earlier version) do not re-prompt.
+            if (WorkbookHasAnyFinanceStyle(wb))
+            {
+                CacheWorkbookFinanceFormatMode(wb, FinanceFormatSetupMode.FinanceStyles);
+                return true;
+            }
+
+            FinanceFormatSetupMode globalPref = _ctrl.FinanceFormatPreference;
+            if (globalPref == FinanceFormatSetupMode.SilentNumberFormats)
+            {
+                if (!LoadFinanceFormatsSilent(notify: false))
+                {
+                    CacheWorkbookFinanceFormatMode(wb, FinanceFormatSetupMode.FormatSelectionOnly);
+                }
+                return true;
+            }
+            if (globalPref == FinanceFormatSetupMode.FinanceStyles)
+            {
+                return LoadFinanceStyles(confirmIfExists: false);
+            }
+            if (globalPref == FinanceFormatSetupMode.FormatSelectionOnly)
+            {
+                SaveWorkbookFinanceFormatMode(wb, FinanceFormatSetupMode.FormatSelectionOnly);
+                return true;
+            }
+
+            FinanceFormatPromptResult choice = UiPrompts.PromptFinanceFormatMode();
+            if (choice == null || choice.Action == FinanceFormatPromptAction.Cancel)
+            {
+                return false;
+            }
+
+            switch (choice.Action)
+            {
+                case FinanceFormatPromptAction.NumberFormatsOnly:
+                    if (choice.RememberForFutureWorkbooks)
+                    {
+                        _ctrl.SetFinanceFormatPreference(FinanceFormatSetupMode.SilentNumberFormats);
+                    }
+                    if (!LoadFinanceFormatsSilent(notify: false))
+                    {
+                        CacheWorkbookFinanceFormatMode(wb, FinanceFormatSetupMode.FormatSelectionOnly);
+                        UiPrompts.ShowWarning("Okely Office - Finance Silent",
+                            "Could not pre-register custom number formats into Ctrl+1 for this workbook. Formatting the selection directly.");
+                    }
+                    return true;
+
+                case FinanceFormatPromptAction.FinanceStyles:
+                    if (choice.RememberForFutureWorkbooks)
+                    {
+                        _ctrl.SetFinanceFormatPreference(FinanceFormatSetupMode.FinanceStyles);
+                    }
+                    return LoadFinanceStyles(confirmIfExists: true);
+
+                case FinanceFormatPromptAction.FormatSelectionOnly:
+                    if (choice.RememberForFutureWorkbooks)
+                    {
+                        _ctrl.SetFinanceFormatPreference(FinanceFormatSetupMode.FormatSelectionOnly);
+                    }
+                    SaveWorkbookFinanceFormatMode(wb, FinanceFormatSetupMode.FormatSelectionOnly);
+                    return true;
+
+                default:
+                    return false;
             }
         }
 
@@ -1110,7 +1307,97 @@ namespace OkelyOffice.Excel
 
         private string GetActiveWorkbookKey()
         {
-            try { return Convert.ToString(_ctrl.App.ActiveWorkbook.FullName); } catch { return string.Empty; }
+            try { return GetWorkbookKey(_ctrl.App.ActiveWorkbook); } catch { return string.Empty; }
+        }
+
+        private static string GetWorkbookKey(dynamic wb)
+        {
+            if (wb == null) return string.Empty;
+            try
+            {
+                string full = Convert.ToString(wb.FullName);
+                if (!string.IsNullOrWhiteSpace(full)) return full;
+            }
+            catch { }
+            try
+            {
+                return Convert.ToString(wb.Name) ?? string.Empty;
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
+        private void CacheWorkbookFinanceFormatMode(dynamic wb, FinanceFormatSetupMode mode)
+        {
+            string key = GetWorkbookKey(wb);
+            if (!string.IsNullOrEmpty(key)) _workbookFinanceModeCache[key] = mode;
+        }
+
+        private void MarkWorkbookSilentRegistered(dynamic wb)
+        {
+            string key = GetWorkbookKey(wb);
+            if (!string.IsNullOrEmpty(key)) _workbookSilentRegistered.Add(key);
+        }
+
+        private bool IsWorkbookSilentRegistered(dynamic wb)
+        {
+            string key = GetWorkbookKey(wb);
+            return !string.IsNullOrEmpty(key) && _workbookSilentRegistered.Contains(key);
+        }
+
+        private void SaveWorkbookFinanceFormatMode(dynamic wb, FinanceFormatSetupMode mode)
+        {
+            CacheWorkbookFinanceFormatMode(wb, mode);
+            string token = FinanceStyleCatalog.ToPersistedModeToken(mode);
+            try
+            {
+                try { wb.CustomDocumentProperties[FinanceFormatModePropertyName].Delete(); } catch { }
+                if (!string.IsNullOrEmpty(token))
+                {
+                    wb.CustomDocumentProperties.Add(FinanceFormatModePropertyName, false, 4, token); // msoPropertyTypeString = 4
+                }
+            }
+            catch { }
+        }
+
+        private FinanceFormatSetupMode ReadWorkbookFinanceFormatMode(dynamic wb)
+        {
+            try
+            {
+                object val = wb.CustomDocumentProperties[FinanceFormatModePropertyName].Value;
+                if (val != null)
+                {
+                    FinanceFormatSetupMode parsed = FinanceStyleCatalog.ParseSetupMode(Convert.ToString(val));
+                    if (parsed != FinanceFormatSetupMode.Ask)
+                    {
+                        CacheWorkbookFinanceFormatMode(wb, parsed);
+                        return parsed;
+                    }
+                }
+            }
+            catch { }
+
+            string key = GetWorkbookKey(wb);
+            if (!string.IsNullOrEmpty(key) && _workbookFinanceModeCache.TryGetValue(key, out FinanceFormatSetupMode cached))
+            {
+                return cached;
+            }
+            return FinanceFormatSetupMode.Ask;
+        }
+
+        private bool WorkbookHasAnyFinanceStyle(dynamic wb)
+        {
+            try
+            {
+                var names = GetWorkbookStyleNames(wb);
+                return FinanceStyleCatalog.Build(_ctrl.Profile.DefaultCurrencySymbol).Any(d => names.Contains(d.Name));
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private static HashSet<string> GetWorkbookStyleNames(dynamic wb)

@@ -4,6 +4,14 @@ using System.Linq;
 
 namespace OkelyOffice.Core.Excel
 {
+    public enum FinanceFormatSetupMode
+    {
+        Ask = 0,
+        SilentNumberFormats = 1,
+        FinanceStyles = 2,
+        FormatSelectionOnly = 3
+    }
+
     public sealed class FinanceStyleDefinition
     {
         public string Name { get; set; }
@@ -93,6 +101,62 @@ namespace OkelyOffice.Core.Excel
             if (name != null && name.StartsWith("Z_", StringComparison.OrdinalIgnoreCase))
                 name = "__" + name.Substring(2);
             return Build(currencySymbol).FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>
+        /// Returns the distinct non-General number-format codes from the Finance catalog in catalog order.
+        /// Used by Finance Silent to register custom formats into Excel's Format Cells (Ctrl+1) table
+        /// without adding workbook Cell Styles.
+        /// </summary>
+        public static IReadOnlyList<string> BuildDistinctNumberFormats(string currencySymbol = "$")
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var list = new List<string>();
+            foreach (FinanceStyleDefinition def in Build(currencySymbol))
+            {
+                if (string.IsNullOrWhiteSpace(def.NumberFormat) ||
+                    string.Equals(def.NumberFormat.Trim(), "General", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                if (seen.Add(def.NumberFormat))
+                {
+                    list.Add(def.NumberFormat);
+                }
+            }
+            return list;
+        }
+
+        public static FinanceFormatSetupMode ParseSetupMode(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return FinanceFormatSetupMode.Ask;
+            switch (raw.Trim().ToLowerInvariant())
+            {
+                case "silent":
+                case "numberformats":
+                case "numberformatsonly":
+                    return FinanceFormatSetupMode.SilentNumberFormats;
+                case "styles":
+                case "financestyles":
+                    return FinanceFormatSetupMode.FinanceStyles;
+                case "formatonly":
+                case "formatselectiononly":
+                case "skip":
+                    return FinanceFormatSetupMode.FormatSelectionOnly;
+                default:
+                    return FinanceFormatSetupMode.Ask;
+            }
+        }
+
+        public static string ToPersistedModeToken(FinanceFormatSetupMode mode)
+        {
+            switch (mode)
+            {
+                case FinanceFormatSetupMode.SilentNumberFormats: return "Silent";
+                case FinanceFormatSetupMode.FinanceStyles: return "Styles";
+                case FinanceFormatSetupMode.FormatSelectionOnly: return "FormatOnly";
+                default: return string.Empty;
+            }
         }
     }
 }
