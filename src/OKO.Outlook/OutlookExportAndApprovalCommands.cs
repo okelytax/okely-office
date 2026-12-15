@@ -12,10 +12,10 @@ using OKO.Core.Outlook;
 namespace OKO.Outlook
 {
     /// <summary>
-    /// Implements Prompts &amp; Approval (Approval, Respond, Review draft, Change draft)
+    /// Implements Approval (Approval, Safe Reply All), Prompts (Respond, Review draft, Change draft),
     /// and Save Email (Save Email, Subject, Save Folder) using detached .oft/.msg snapshots,
     /// editable external Prompt_*.txt templates, untrusted-source boundaries, attachment parity checks,
-    /// idempotent Approval markers, and zero live-item mutations or auto-sending.
+    /// idempotent Approval markers, non-send Bcc safety guards, and zero live-item mutations or auto-sending.
     /// </summary>
     internal sealed class OutlookExportAndApprovalCommands
     {
@@ -44,6 +44,9 @@ namespace OKO.Outlook
             {
                 case "Approval":
                     RunApprovalDraft(context);
+                    break;
+                case "SafeReplyAll":
+                    RunSafeReplyAll(context);
                     break;
                 case "Respond":
                     RunPromptExport(PromptExportKind.Respond, context);
@@ -171,24 +174,7 @@ namespace OKO.Outlook
                 ClearAllRecipients(target);
 
                 // Always populate the non-send Bcc safety placeholder so Approval drafts cannot be accidentally dispatched
-                {
-                    string guardAddr = !string.IsNullOrWhiteSpace(_ctrl.Profile.ApprovalBccPlaceholder)
-                        ? _ctrl.Profile.ApprovalBccPlaceholder.Trim()
-                        : PromptTemplates.DefaultBccGuardValue;
-                    dynamic targetRecips = null;
-                    dynamic placeholder = null;
-                    try
-                    {
-                        targetRecips = target.Recipients;
-                        placeholder = targetRecips.Add(guardAddr);
-                        placeholder.Type = OlBCC;
-                    }
-                    finally
-                    {
-                        ComHelper.SafeRelease((object)placeholder);
-                        ComHelper.SafeRelease((object)targetRecips);
-                    }
-                }
+                AddBccSafetyGuard(target);
 
                 target.Subject = PromptTemplates.FormatApprovalSubject(SafeGetString(() => Convert.ToString(source.Subject)));
 
@@ -306,6 +292,114 @@ namespace OKO.Outlook
                 {
                     ComHelper.SafeRelease((object)source);
                 }
+            }
+        }
+
+        // ---- Safe Reply All (standard Outlook ReplyAll + non-send Bcc safety placeholder; never sends) ----
+
+        private void RunSafeReplyAll(object context)
+        {
+            if (!TryResolveSingleMail(context, preferInlineDraft: false, out dynamic source, out _, out bool sourceFromSelection, out string err))
+            {
+                UiPrompts.ShowWarning("OKO - Safe Reply All", err);
+                return;
+            }
+
+            dynamic reply = null;
+            bool completed = false;
+            try
+            {
+                MailGuardResult guard = OutlookController.EvaluateMailGuard((object)source, context);
+                if (!guard.IsAllowed)
+                {
+                    UiPrompts.ShowWarning("OKO - Safe Reply All", OutlookController.FormatGuardBlockReason("Safe Reply All", guard));
+                    return;
+                }
+
+                if (!OutlookController.TryReadItemSent((object)source, out bool isSent))
+                {
+                    UiPrompts.ShowWarning("OKO - Safe Reply All", "Safe Reply All cannot be prepared because message sent state could not be verified.");
+                    return;
+                }
+                if (!isSent)
+                {
+                    UiPrompts.ShowWarning("OKO - Safe Reply All", "Safe Reply All requires a sent or received email.");
+                    return;
+                }
+
+                // Re-verify guard and sent state immediately before invoking ReplyAll().
+                MailGuardResult preReplyGuard = OutlookController.EvaluateMailGuard((object)source, context);
+                if (!preReplyGuard.IsAllowed)
+                {
+                    UiPrompts.ShowWarning("OKO - Safe Reply All", OutlookController.FormatGuardBlockReason("Safe Reply All", preReplyGuard));
+                    return;
+                }
+                if (!OutlookController.TryReadItemSent((object)source, out bool currentSent))
+                {
+                    UiPrompts.ShowWarning("OKO - Safe Reply All", "Safe Reply All cannot be prepared because message sent state could not be verified.");
+                    return;
+                }
+                if (!currentSent)
+                {
+                    UiPrompts.ShowWarning("OKO - Safe Reply All", "Safe Reply All requires a sent or received email.");
+                    return;
+                }
+
+                reply = source.ReplyAll();
+                if (reply == null || !OutlookController.IsMailItem((object)reply))
+                {
+                    throw new InvalidOperationException("Outlook did not return a reply email.");
+                }
+
+                // Preserve all ReplyAll recipients, subject, and quoted thread; attach non-send Bcc safety guard.
+                AddBccSafetyGuard(reply);
+
+                reply.Display(false);
+                completed = true;
+            }
+            catch (Exception ex)
+            {
+                UiPrompts.ShowError("OKO - Safe Reply All", "Could not prepare safe reply draft: " + ex.Message);
+            }
+            finally
+            {
+                if (reply != null && !completed)
+                {
+                    try { reply.Close(1); } catch { } // olDiscard = 1
+                }
+                ComHelper.SafeRelease((object)reply);
+                if (sourceFromSelection)
+                {
+                    ComHelper.SafeRelease((object)source);
+                }
+            }
+        }
+
+        private void AddBccSafetyGuard(dynamic target)
+        {
+            string guardAddr = !string.IsNullOrWhiteSpace(_ctrl.Profile.ApprovalBccPlaceholder)
+                ? _ctrl.Profile.ApprovalBccPlaceholder.Trim()
+                : PromptTemplates.DefaultBccGuardValue;
+            dynamic targetRecips = null;
+            dynamic placeholder = null;
+            try
+            {
+                targetRecips = target.Recipients;
+                if (targetRecips == null)
+                {
+                    throw new InvalidOperationException("Recipient collection is unavailable; could not attach non-send Bcc safety guard.");
+                }
+                placeholder = targetRecips.Add(guardAddr);
+                if (placeholder == null)
+                {
+                    throw new InvalidOperationException("Could not add non-send Bcc safety guard recipient.");
+                }
+                placeholder.Type = OlBCC;
+            }
+            finally
+            {
+                ComHelper.SafeRelease((object)placeholder);
+                ComHelper.SafeRelease((object)targetRecips);
             }
         }
 

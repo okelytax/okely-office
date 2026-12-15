@@ -79,6 +79,7 @@ namespace OKO.IntegrationTests
                 Check(ctx, "Outlook", "Case H state change between initial validation and mutation/export stops safely", CaseH_StateChangeBeforeMutationOrExportStopsSafely);
                 Check(ctx, "Outlook", "Custom .txt and .md prompt loading via OutlookController updates tooltip, exports, and resets cleanly to defaults", OutlookCustomPromptImportAndReset);
                 Check(ctx, "Outlook", "Approval removes current Outlook user from proposed Cc on received mail", ApprovalRemovesCurrentUserFromCc);
+                Check(ctx, "Outlook", "Safe Reply All preserves To/Cc recipients, adds non-send Bcc guard, discards on failure, and blocks drafts/Outbox", SafeReplyAllPreservesRecipientsAndAddsBccGuard);
                 Check(ctx, "Outlook", "Prompt MSG writer enforces UTF-8, flushes detached copy before SaveAs, verifies read-back, and deletes corrupt exports", PromptMsgWriterSyncsUtf8SavesDetachedCopyAndVerifiesReadBack);
                 Check(ctx, "Outlook", "Session export folder uses Windows IFileOpenDialog folder picker, opens at current folder, preserves cancel, and supports Reset to Downloads", OutlookSaveFolderUsesModernWindowsFolderPickerAndPreservesCancelAndReset);
                 UiPrompts.ClearLastNotification();
@@ -254,31 +255,51 @@ namespace OKO.IntegrationTests
                 Require(saveBtns.Count == 6 && saveBtns.All(b => (string)b.Attribute("size") != "large"));
             }
 
-            // Explorer: Approval in own group on both TabMail and OKO; Load Prompts ONLY on OKO tab (not TabMail Home)
+            // Explorer: Approval + Safe Reply All stacked compactly in Approval group on both TabMail and OKO; Load Prompts ONLY on OKO tab (not TabMail Home)
             var expDoc = XDocument.Parse(olExpXml);
             var expHomeTab = expDoc.Descendants(ns + "tab").Single(t => (string)t.Attribute("idMso") == "TabMail");
             var expOkoTab = expDoc.Descendants(ns + "tab").Single(t => (string)t.Attribute("id") == "okoOlExplorerTab");
             var expApprovals = expDoc.Descendants(ns + "button").Where(b => (string)b.Attribute("tag") == "Approval").ToList();
-            Require(expApprovals.Count == 2 && expApprovals.All(b => b.Parent.Elements(ns + "button").Count() == 1 &&
-                ((string)b.Parent.Attribute("label") ?? "").IndexOf("Prompt", StringComparison.OrdinalIgnoreCase) < 0));
+            Require(expApprovals.Count == 2 && expApprovals.All(b =>
+            {
+                var btns = b.Parent.Elements(ns + "button").ToList();
+                return btns.Count == 2 &&
+                    (string)btns[0].Attribute("tag") == "Approval" &&
+                    (string)btns[0].Attribute("size") != "large" &&
+                    (string)btns[1].Attribute("tag") == "SafeReplyAll" &&
+                    (string)btns[1].Attribute("label") == "Safe Reply All" &&
+                    (string)btns[1].Attribute("imageMso") == "ReplyAll" &&
+                    (string)btns[1].Attribute("size") != "large" &&
+                    ((string)b.Parent.Attribute("label") ?? "").IndexOf("Prompt", StringComparison.OrdinalIgnoreCase) < 0;
+            }));
             Require(!expHomeTab.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "ManagePrompts"));
             Require(expOkoTab.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "ManagePrompts"));
 
-            // Compose (Drafting): NO Approval button; Load Prompts present on BOTH TabNewMailMessage and okoOlComposeTab
+            // Compose (Drafting): NO Approval or Safe Reply All button; Load Prompts present on BOTH TabNewMailMessage and okoOlComposeTab
             var cmpDoc = XDocument.Parse(olCmpXml);
             var cmpMsgTab = cmpDoc.Descendants(ns + "tab").Single(t => (string)t.Attribute("idMso") == "TabNewMailMessage");
             var cmpOkoTab = cmpDoc.Descendants(ns + "tab").Single(t => (string)t.Attribute("id") == "okoOlComposeTab");
-            Require(!cmpDoc.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "Approval"));
+            Require(!cmpDoc.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "Approval" || (string)b.Attribute("tag") == "SafeReplyAll"));
             Require(cmpMsgTab.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "ManagePrompts"));
             Require(cmpOkoTab.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "ManagePrompts"));
 
-            // Reading: Approval in own group on both TabReadMessage and okoOlReadTab; Load Prompts on okoOlReadTab (not TabReadMessage)
+            // Reading: Approval + Safe Reply All stacked compactly in Approval group on both TabReadMessage and okoOlReadTab; Load Prompts on okoOlReadTab (not TabReadMessage)
             var readDoc = XDocument.Parse(olReadXml);
             var readMsgTab = readDoc.Descendants(ns + "tab").Single(t => (string)t.Attribute("idMso") == "TabReadMessage");
             var readOkoTab = readDoc.Descendants(ns + "tab").Single(t => (string)t.Attribute("id") == "okoOlReadTab");
             var readApprovals = readDoc.Descendants(ns + "button").Where(b => (string)b.Attribute("tag") == "Approval").ToList();
-            Require(readApprovals.Count == 2 && readApprovals.All(b => b.Parent.Elements(ns + "button").Count() == 1 &&
-                ((string)b.Parent.Attribute("label") ?? "").IndexOf("Prompt", StringComparison.OrdinalIgnoreCase) < 0));
+            Require(readApprovals.Count == 2 && readApprovals.All(b =>
+            {
+                var btns = b.Parent.Elements(ns + "button").ToList();
+                return btns.Count == 2 &&
+                    (string)btns[0].Attribute("tag") == "Approval" &&
+                    (string)btns[0].Attribute("size") != "large" &&
+                    (string)btns[1].Attribute("tag") == "SafeReplyAll" &&
+                    (string)btns[1].Attribute("label") == "Safe Reply All" &&
+                    (string)btns[1].Attribute("imageMso") == "ReplyAll" &&
+                    (string)btns[1].Attribute("size") != "large" &&
+                    ((string)b.Parent.Attribute("label") ?? "").IndexOf("Prompt", StringComparison.OrdinalIgnoreCase) < 0;
+            }));
             Require(!readMsgTab.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "ManagePrompts"));
             Require(readOkoTab.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "ManagePrompts"));
 
@@ -410,6 +431,166 @@ namespace OKO.IntegrationTests
             Require(insertedHeading.Contains("Cc: Jordan Chen <jordan.chen@example.invalid>; Sam Lee <sam.lee@example.invalid>"));
             Require(!insertedHeading.Contains("Taylor Brooks") && !insertedHeading.Contains("taylor.brooks@example.invalid"));
             Require(targetRecipsList.Any(r => Convert.ToInt32(r.Values["Type"]) == 3 && Convert.ToString(r.Values["Address"]) == "do-not-send-test"));
+        }
+
+        private static void SafeReplyAllPreservesRecipientsAndAddsBccGuard()
+        {
+            var store = MakeStore("outbox-safe-reply");
+            var inbox = MakeFolder("Inbox", "inbox-safe-reply", store);
+            var drafts = MakeFolder("Drafts", "drafts-safe-reply", store);
+            var outbox = MakeFolder("Outbox", "outbox-safe-reply", store);
+
+            Func<bool, Tuple<FakeCom, List<FakeCom>, int[]>> makeReplyMock = failOnAdd =>
+            {
+                // counts: [0]=Display, [1]=Save, [2]=Send, [3]=CloseDiscard, [4]=RemoveCalls
+                int[] counts = new int[5];
+                var recipsList = new List<FakeCom>
+                {
+                    new FakeCom().Value("Type", 1).Value("Name", "Alex Rivera").Value("Address", "alex.rivera@example.invalid"),
+                    new FakeCom().Value("Type", 1).Value("Name", "Jordan Chen").Value("Address", "jordan.chen@example.invalid"),
+                    new FakeCom().Value("Type", 2).Value("Name", "Sam Lee").Value("Address", "sam.lee@example.invalid"),
+                    new FakeCom().Value("Type", 2).Value("Name", "Morgan Patel").Value("Address", "morgan.patel@example.invalid")
+                };
+                var recips = new FakeCom
+                {
+                    OnGet = n => n == "Count" ? (object)recipsList.Count : null,
+                    OnIndex = args => recipsList[Convert.ToInt32(args[0]) - 1]
+                };
+                recips.Method("Add", args =>
+                {
+                    if (failOnAdd) throw new InvalidOperationException("Simulated Bcc guard failure");
+                    var r = new FakeCom().Value("Address", Convert.ToString(args[0])).Value("Type", 1);
+                    recipsList.Add(r);
+                    return r;
+                });
+                recips.Method("Remove", args =>
+                {
+                    counts[4]++;
+                    recipsList.RemoveAt(Convert.ToInt32(args[0]) - 1);
+                    return null;
+                });
+                var reply = new FakeCom()
+                    .Value("Class", 43)
+                    .Value("Subject", "RE: Project Update")
+                    .Value("Body", "Original quoted thread")
+                    .Value("Recipients", recips)
+                    .Method("Display", _ => { counts[0]++; return null; })
+                    .Method("Save", _ => { counts[1]++; return null; })
+                    .Method("Send", _ => { counts[2]++; return null; })
+                    .Method("Close", args => { if (args.Length > 0 && Convert.ToInt32(args[0]) == 1) counts[3]++; return null; });
+                return Tuple.Create(reply, recipsList, counts);
+            };
+
+            // 1. Reading Inspector on received mail -> ReplyAll keeps all To/Cc, adds configured Bcc placeholder, displays without Save/Send/Forward
+            {
+                var replyPack = makeReplyMock(false);
+                int replyAllCalls = 0, forwardCalls = 0, sourceSaves = 0;
+                var source = new FakeCom()
+                    .Value("Class", 43)
+                    .Value("EntryID", "rx-safe-reply-1")
+                    .Value("Sent", true)
+                    .Value("Submitted", false)
+                    .Value("Parent", inbox)
+                    .Value("Subject", "Project Update")
+                    .Method("ReplyAll", _ => { replyAllCalls++; return replyPack.Item1; })
+                    .Method("Forward", _ => { forwardCalls++; return null; })
+                    .Method("Save", _ => { sourceSaves++; return null; });
+                var readInspector = new FakeCom().Value("Class", 35).Value("CurrentItem", source);
+                object controller = Create("Outlook", "OutlookController", new FakeCom());
+                Call(controller, "ExecuteExportOrApprovalAction", "SafeReplyAll", readInspector);
+
+                Require(replyAllCalls == 1 && forwardCalls == 0 && sourceSaves == 0);
+                Require(replyPack.Item3[0] == 1 && replyPack.Item3[1] == 0 && replyPack.Item3[2] == 0 && replyPack.Item3[3] == 0 && replyPack.Item3[4] == 0);
+                Require(Convert.ToString(replyPack.Item1.Values["Subject"]) == "RE: Project Update");
+                Require(Convert.ToString(replyPack.Item1.Values["Body"]) == "Original quoted thread");
+                Require(replyPack.Item2.Count == 5);
+                Require(replyPack.Item2.Count(r => Convert.ToInt32(r.Values["Type"]) == 1) == 2);
+                Require(replyPack.Item2.Count(r => Convert.ToInt32(r.Values["Type"]) == 2) == 2);
+                Require(replyPack.Item2.Any(r => Convert.ToInt32(r.Values["Type"]) == 3 && Convert.ToString(r.Values["Address"]) == "do-not-send-test"));
+            }
+
+            // 2. Explorer Selection with active inline draft -> resolves selected received mail (not inline draft) and uses default "donotsend" when profile has no override
+            {
+                string prevData = Environment.GetEnvironmentVariable("OKO_DATA_DIR");
+                string neutralDir = Path.Combine(Path.GetDirectoryName(_payload), "neutral_safe_reply_" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(neutralDir);
+                Environment.SetEnvironmentVariable("OKO_DATA_DIR", neutralDir);
+                try
+                {
+                    var replyPack = makeReplyMock(false);
+                    int selectedReplyAll = 0, inlineReplyAll = 0;
+                    var selectedMail = new FakeCom()
+                        .Value("Class", 43)
+                        .Value("EntryID", "rx-safe-reply-exp-1")
+                        .Value("Sent", true)
+                        .Value("Submitted", false)
+                        .Value("Parent", inbox)
+                        .Value("Subject", "Quarterly Memo")
+                        .Method("ReplyAll", _ => { selectedReplyAll++; return replyPack.Item1; });
+                    var inlineDraft = new FakeCom()
+                        .Value("Class", 43)
+                        .Value("EntryID", "")
+                        .Value("Sent", false)
+                        .Value("Submitted", false)
+                        .Value("Parent", drafts)
+                        .Method("ReplyAll", _ => { inlineReplyAll++; return null; });
+                    var explorer = new FakeCom()
+                        .Value("Class", 34)
+                        .Value("CurrentFolder", inbox)
+                        .Value("ActiveInlineResponse", inlineDraft)
+                        .Value("Selection", new FakeList(selectedMail));
+
+                    object controller = Create("Outlook", "OutlookController", new FakeCom());
+                    Call(controller, "ExecuteExportOrApprovalAction", "SafeReplyAll", explorer);
+
+                    Require(selectedReplyAll == 1 && inlineReplyAll == 0);
+                    Require(replyPack.Item3[0] == 1 && replyPack.Item3[1] == 0 && replyPack.Item3[2] == 0);
+                    Require(replyPack.Item2.Any(r => Convert.ToInt32(r.Values["Type"]) == 3 && Convert.ToString(r.Values["Address"]) == "donotsend"));
+                }
+                finally
+                {
+                    Environment.SetEnvironmentVariable("OKO_DATA_DIR", prevData);
+                }
+            }
+
+            // 3. Fail-closed discard: if adding Bcc safety guard fails, discard reply (Close(1)) and never Display
+            {
+                var failPack = makeReplyMock(true);
+                var source = new FakeCom()
+                    .Value("Class", 43)
+                    .Value("EntryID", "rx-safe-reply-fail")
+                    .Value("Sent", true)
+                    .Value("Submitted", false)
+                    .Value("Parent", inbox)
+                    .Method("ReplyAll", _ => failPack.Item1);
+                var readInspector = new FakeCom().Value("Class", 35).Value("CurrentItem", source);
+                object controller = Create("Outlook", "OutlookController", new FakeCom());
+                Call(controller, "ExecuteExportOrApprovalAction", "SafeReplyAll", readInspector);
+
+                Require(failPack.Item3[0] == 0 && failPack.Item3[2] == 0 && failPack.Item3[3] == 1);
+            }
+
+            // 4. Unsent draft, persisted Outbox, Submitted=True, non-mail, and multi-select all blocked with zero ReplyAll calls
+            {
+                int blockedReplyAllCalls = 0;
+                var draft = new FakeCom().Value("Class", 43).Value("EntryID", "draft-1").Value("Sent", false).Value("Submitted", false).Value("Parent", drafts)
+                    .Method("ReplyAll", _ => { blockedReplyAllCalls++; return null; });
+                var outboxItem = new FakeCom().Value("Class", 43).Value("EntryID", "ob-1").Value("Sent", true).Value("Submitted", false).Value("Parent", outbox)
+                    .Method("ReplyAll", _ => { blockedReplyAllCalls++; return null; });
+                var submittedItem = new FakeCom().Value("Class", 43).Value("EntryID", "sub-1").Value("Sent", true).Value("Submitted", true).Value("Parent", inbox)
+                    .Method("ReplyAll", _ => { blockedReplyAllCalls++; return null; });
+                var appt = new FakeCom().Value("Class", 26).Value("Subject", "Calendar item");
+
+                object controller = Create("Outlook", "OutlookController", new FakeCom());
+                Call(controller, "ExecuteExportOrApprovalAction", "SafeReplyAll", new FakeCom().Value("Class", 35).Value("CurrentItem", draft));
+                Require((UiPrompts.LastNotification ?? "").Contains("sent or received"));
+                Call(controller, "ExecuteExportOrApprovalAction", "SafeReplyAll", new FakeCom().Value("Class", 35).Value("CurrentItem", outboxItem));
+                Call(controller, "ExecuteExportOrApprovalAction", "SafeReplyAll", new FakeCom().Value("Class", 35).Value("CurrentItem", submittedItem));
+                Call(controller, "ExecuteExportOrApprovalAction", "SafeReplyAll", new FakeCom().Value("Class", 35).Value("CurrentItem", appt));
+                Call(controller, "ExecuteExportOrApprovalAction", "SafeReplyAll", new FakeCom().Value("Class", 34).Value("CurrentFolder", inbox).Value("Selection", new FakeList(draft, outboxItem)));
+
+                Require(blockedReplyAllCalls == 0);
+            }
         }
 
         private static void SetupProfileImport(Assembly setupAssembly)
@@ -1883,6 +2064,7 @@ namespace OKO.IntegrationTests
                 Call(controller, "ExecuteDraftAction", "FormatSelection", explorer);
                 Call(controller, "ExecuteEditorAction", "Spacing0", explorer);
                 Call(controller, "ExecuteExportOrApprovalAction", "Approval", explorer);
+                Call(controller, "ExecuteExportOrApprovalAction", "SafeReplyAll", explorer);
                 Call(controller, "ExecuteExportOrApprovalAction", "Respond", explorer);
                 Call(controller, "ExecuteExportOrApprovalAction", "ReviewDraft", explorer);
                 Call(controller, "ExecuteExportOrApprovalAction", "SaveEmail", explorer);
@@ -2007,6 +2189,31 @@ namespace OKO.IntegrationTests
                 try { Call(controller, "ExecuteExportOrApprovalAction", "SaveEmailSubject", explorer); }
                 finally { UiPrompts.AutomationHook = null; }
                 Require(postSwitchInlineReads == 0 && draft.SaveCalls == 0 && draft.SaveAsCalls == 0 && Directory.GetFiles(exportDir, "*.msg").Length == 0);
+            }
+
+            // H8: SafeReplyAll transitions to Submitted=True between initial guard and ReplyAll() -> zero ReplyAll calls
+            {
+                int replyAllCalls = 0, sentReads = 0;
+                var received = new FakeCom()
+                    .Value("Class", 43)
+                    .Value("EntryID", "rx-h8-1")
+                    .Value("Submitted", false)
+                    .Value("Parent", inbox)
+                    .Method("ReplyAll", _ => { replyAllCalls++; return null; });
+                received.OnGet = name =>
+                {
+                    if (name == "Sent")
+                    {
+                        sentReads++;
+                        if (sentReads >= 2) received.Values["Submitted"] = true;
+                        return true;
+                    }
+                    return null;
+                };
+                var readInsp = new FakeCom().Value("Class", 35).Value("CurrentItem", received);
+                object controller = Create("Outlook", "OutlookController", new FakeCom());
+                Call(controller, "ExecuteExportOrApprovalAction", "SafeReplyAll", readInsp);
+                Require(replyAllCalls == 0);
             }
         }
     }
