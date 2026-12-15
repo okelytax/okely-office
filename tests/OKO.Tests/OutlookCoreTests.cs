@@ -97,6 +97,58 @@ namespace OKO.Tests
             // Bare calendar years must NOT be right-aligned
             var yearCol = NumericColumnAnalyzer.ClassifyColumn(5, "Period", new[] { "2024", "2025", "2026" });
             Assert.IsFalse(yearCol.ShouldRightAlign);
+
+            // Wave 3 regressions: "No. (Internal)" & "PO 1001" stay text; "$1.5bn" right-aligns
+            Assert.IsTrue(NumericColumnAnalyzer.IsIdentifierHeader("No. (Internal)"));
+            Assert.IsTrue(NumericColumnAnalyzer.IsIdentifierHeader("Invoice # (AU)"));
+            var poCol = NumericColumnAnalyzer.ClassifyColumn(6, "Ref", new[] { "PO 1001", "PO 1002" });
+            Assert.IsFalse(poCol.ShouldRightAlign);
+            var bnCol = NumericColumnAnalyzer.ClassifyColumn(7, "Revenue", new[] { "$1.5bn", "$2.4bn" });
+            Assert.IsTrue(bnCol.ShouldRightAlign);
+        }
+
+        [Test]
+        public static void Wave3CoreCorrectnessFixesProtectBasisPointsCurrencyFormulasContrastAndMinDate()
+        {
+            // 1. Balanced-paren Basis Points conversion never corrupts =(A1+B1)+(C1+D1)*10000
+            string expr = "=(A1+B1)+(C1+D1)*10000";
+            string toBps = OKO.Core.Excel.NumberFormatEngine.ConvertFormulaToBasisPoints(expr, true, out bool alreadyMul);
+            Assert.IsFalse(alreadyMul);
+            Assert.AreEqual("=((A1+B1)+(C1+D1)*10000)*_BasisPoint", toBps);
+            string fromBps = OKO.Core.Excel.NumberFormatEngine.ConvertFormulaFromBasisPoints(expr, true, out bool alreadyDiv);
+            Assert.IsFalse(alreadyDiv);
+            Assert.AreEqual("=((A1+B1)+(C1+D1)*10000)/_BasisPoint", fromBps);
+            string unwrapped = OKO.Core.Excel.NumberFormatEngine.ConvertFormulaFromBasisPoints(toBps, true, out _);
+            Assert.AreEqual(expr, unwrapped);
+
+            // 2. ExtractCurrencySymbol preserves Euro/Pound/Yen/AUD instead of overwriting with $
+            Assert.AreEqual("€", OKO.Core.Excel.NumberFormatEngine.ExtractCurrencySymbol("€#,##0.00", "$"));
+            Assert.AreEqual("£", OKO.Core.Excel.NumberFormatEngine.ExtractCurrencySymbol("[$£-809]#,##0", "$"));
+            Assert.AreEqual("AUD ", OKO.Core.Excel.NumberFormatEngine.ExtractCurrencySymbol("\"AUD \"#,##0", "$"));
+
+            // 3. FormulaTransformer skips quoted sheet names and structured table columns
+            string f = "='OKO_Check'!A1 + Table1[OKO_Check] + OKO_Check(B1)";
+            string replaced = OKO.Core.Excel.FormulaTransformer.ReplaceIdentifierInFormula(f, "OKO_Check", "Check");
+            Assert.AreEqual("='OKO_Check'!A1 + Table1[OKO_Check] + Check(B1)", replaced);
+
+            // 4. ChooseContrastingTextColor never returns 1:1 invisible text on light-primary profiles
+            var lightPal = ColorPalette.CreateNeutralDefault();
+            lightPal.Primary = "#F0C419"; // bright yellow primary (luma ~190)
+            System.Drawing.Color fill = System.Drawing.Color.FromArgb(240, 196, 25);
+            System.Drawing.Color text = lightPal.ChooseContrastingTextColor(fill);
+            Assert.IsTrue(ColorPalette.ContrastRatio(text, fill) >= 4.5);
+
+            // 5. TimeService.NormalizeDateTime never overflows on DateTime.MinValue in UTC+ time zones
+            DateTimeOffset minDto = TimeService.NormalizeDateTime(DateTime.MinValue);
+            Assert.AreEqual(1, minDto.Year);
+
+            // 6. CurrencyAmountConverter tracks exact StartIndex/Length and skips malformed "$1,2345"
+            var prev = CurrencyAmountConverter.PreviewTextConversion("Invoice # $1,000,000 vs Revenue $1,000,000 and bad $1,2345", AmountScaleUnit.M, 2);
+            Assert.AreEqual(1, prev.ConvertedCount);
+            var convChange = prev.Changes.Find(c => c.Converted);
+            Assert.AreEqual(32, convChange.StartIndex);
+            Assert.AreEqual(10, convChange.Length);
+            Assert.AreEqual("$1.00m", convChange.Replacement);
         }
 
         [Test]

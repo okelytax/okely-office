@@ -269,6 +269,7 @@ namespace OKO.Word
                 try
                 {
                     int v = Convert.ToInt32(cell.VerticalAlignment);
+                    if (v != 0 && v != 1 && v != 3) return null; // wdUndefined (9999999) or unknown -> Mixed
                     VerticalAlign mapped = v == 0 ? VerticalAlign.Top : v == 1 ? VerticalAlign.Middle : VerticalAlign.Bottom;
                     if (!uniform.HasValue) uniform = mapped;
                     else if (uniform.Value != mapped) return null; // Mixed
@@ -286,6 +287,7 @@ namespace OKO.Word
                 try
                 {
                     int v = Convert.ToInt32(shp.TextFrame.VerticalAnchor);
+                    if (v != 1 && v != 3 && v != 4) return null; // msoVerticalAnchorMixed (-2) / baseline -> Mixed
                     VerticalAlign mapped = v == 1 ? VerticalAlign.Top : v == 3 ? VerticalAlign.Middle : VerticalAlign.Bottom;
                     if (!uniform.HasValue) uniform = mapped;
                     else if (uniform.Value != mapped) return null; // Mixed
@@ -463,7 +465,17 @@ namespace OKO.Word
                     try
                     {
                         int fStart = Convert.ToInt32(fld.Code.Start) - 1;
-                        int fEnd = Convert.ToInt32(fld.Result.End) + 1;
+                        int fEnd;
+                        try
+                        {
+                            dynamic resRange = fld.Result;
+                            fEnd = resRange != null ? Convert.ToInt32(resRange.End) + 1 : Convert.ToInt32(fld.Code.End) + 1;
+                        }
+                        catch
+                        {
+                            // Result-less fields (XE, TC, TA, RD, SET) have no Result range; protect Code span instead of aborting the whole story.
+                            fEnd = Convert.ToInt32(fld.Code.End) + 1;
+                        }
                         if (fEnd <= origStart || fStart >= origEnd) continue;
                         if (fStart <= origStart && fEnd >= origEnd)
                         {
@@ -486,14 +498,14 @@ namespace OKO.Word
                 return;
             }
 
-            if (selectionInsideField && fieldSpans.Count > 0 && fieldSpans[0].Item1 <= origStart && fieldSpans[0].Item2 >= origEnd)
+            fieldSpans.Sort((a, b) => a.Item1.CompareTo(b.Item1));
+
+            if (selectionInsideField && fieldSpans.Any(fs => fs.Item1 <= origStart && fs.Item2 >= origEnd))
             {
                 UiPrompts.ShowWarning("OKO - Convert",
                     "The selection is inside a Word field. Select ordinary document text separately; field values are not converted.");
                 return;
             }
-
-            fieldSpans.Sort((a, b) => a.Item1.CompareTo(b.Item1));
 
             // Build non-field sub-ranges
             var safeSegments = new List<Tuple<int, int>>();
@@ -560,21 +572,21 @@ namespace OKO.Word
                 return;
             }
 
-            // Apply edits from END to START so character offsets stay exact and surrounding runs/fields are preserved!
+            // Apply edits from END to START using exact per-token offsets so earlier skipped tokens and adjacent Word fields are never touched!
             RunWithUndo("OKO Convert Amounts", () =>
             {
                 for (int i = plannedEdits.Count - 1; i >= 0; i--)
                 {
                     var edit = plannedEdits[i];
-                    dynamic segRange = selectionRange.Duplicate;
-                    segRange.SetRange(edit.Item1, edit.Item2);
-                    // Surgical Find-and-Replace inside segRange preserves character formatting on untouched words!
                     var preview = CurrencyAmountConverter.PreviewTextConversion(edit.Item3, opts.ScaleUnit, opts.Decimals);
-                    foreach (var change in preview.Changes)
+                    var converted = preview.Changes.Where(c => c.Converted && c.Length > 0).OrderByDescending(c => c.StartIndex).ToList();
+                    foreach (var change in converted)
                     {
-                        if (!change.Converted) continue;
+                        int tokStart = edit.Item1 + change.StartIndex;
+                        int tokEnd = Math.Min(edit.Item2, tokStart + change.Length);
+                        if (tokStart < edit.Item1 || tokEnd <= tokStart) continue;
                         dynamic findRange = selectionRange.Duplicate;
-                        findRange.SetRange(edit.Item1, edit.Item2);
+                        findRange.SetRange(tokStart, tokEnd);
                         dynamic find = findRange.Find;
                         find.ClearFormatting();
                         find.Replacement.ClearFormatting();
@@ -584,7 +596,18 @@ namespace OKO.Word
                         find.Wrap = 0; // wdFindStop
                         find.MatchCase = true;
                         find.MatchWildcards = false;
-                        find.Execute(Replace: 1); // wdReplaceOne
+                        try
+                        {
+                            find.MatchWholeWord = false;
+                            find.MatchPrefix = false;
+                            find.MatchSuffix = false;
+                            find.MatchSoundsLike = false;
+                            find.MatchAllWordForms = false;
+                            find.IgnoreSpace = false;
+                            find.IgnorePunct = false;
+                        }
+                        catch { }
+                        find.Execute(Replace: 1); // wdReplaceOne strictly within exact token range
                     }
                 }
             });
@@ -649,7 +672,7 @@ namespace OKO.Word
                     return;
                 }
 
-                if (Convert.ToInt32(shp.TextFrame.HasText) != 0 || shp.TextFrame != null)
+                if (Convert.ToInt32(shp.TextFrame.HasText) != 0)
                 {
                     target.Add(shp);
                 }

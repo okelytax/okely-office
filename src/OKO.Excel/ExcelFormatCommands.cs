@@ -489,6 +489,27 @@ namespace OKO.Excel
             ApplyTransformDirectlyToRange(targetRange, transformer);
         }
 
+        /// <summary>
+        /// Clamps full-column/full-row/full-sheet selections to the worksheet's UsedRange before per-cell iteration
+        /// so selecting B:B or Ctrl+A never executes millions of COM round-trips or freezes Excel.
+        /// </summary>
+        private dynamic ClampAreaToUsedRangeIfLarge(dynamic area)
+        {
+            try
+            {
+                long count = Convert.ToInt64(area.CountLarge);
+                if (count <= 10000) return area;
+                dynamic ws = area.Worksheet;
+                dynamic used = ws.UsedRange;
+                if (used == null) return null;
+                return _ctrl.App.Intersect(area, used);
+            }
+            catch
+            {
+                return area;
+            }
+        }
+
         private void ApplyTransformDirectlyToRange(dynamic targetRange, Func<string, FormatTransformResult> transformer)
         {
             int changed = 0;
@@ -519,8 +540,10 @@ namespace OKO.Excel
                     return;
                 }
 
-                foreach (dynamic area in targetRange.Areas)
+                foreach (dynamic rawArea in targetRange.Areas)
                 {
+                    dynamic area = ClampAreaToUsedRangeIfLarge(rawArea);
+                    if (area == null) continue;
                     int rowCount = Convert.ToInt32(area.Rows.Count);
                     int colCount = Convert.ToInt32(area.Columns.Count);
                     for (int r = 1; r <= rowCount; r++)
@@ -564,15 +587,17 @@ namespace OKO.Excel
             }
         }
 
-        private static void AssignNumberFormatIncludingHiddenRows(dynamic targetRange, string numberFormat, bool checkHiddenRows)
+        private void AssignNumberFormatIncludingHiddenRows(dynamic targetRange, string numberFormat, bool checkHiddenRows)
         {
             targetRange.NumberFormat = numberFormat;
             if (!checkHiddenRows) return;
 
-            foreach (dynamic area in targetRange.Areas)
+            foreach (dynamic rawArea in targetRange.Areas)
             {
                 try
                 {
+                    dynamic area = ClampAreaToUsedRangeIfLarge(rawArea);
+                    if (area == null) continue;
                     long totalCells = Convert.ToInt64(area.CountLarge);
                     if (totalCells <= 1) continue;
                     dynamic visible = null;
@@ -609,8 +634,10 @@ namespace OKO.Excel
         {
             // 1. Capture exact pre-change NumberFormat map (binary Ordinal) to prevent cascading matches
             var mapping = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (dynamic area in seedRange.Areas)
+            foreach (dynamic rawArea in seedRange.Areas)
             {
+                dynamic area = ClampAreaToUsedRangeIfLarge(rawArea);
+                if (area == null) continue;
                 foreach (dynamic cell in area.Cells)
                 {
                     string src = Convert.ToString(cell.NumberFormat) ?? "General";
@@ -703,8 +730,10 @@ namespace OKO.Excel
             try
             {
                 // Format source selection directly using pre-captured map
-                foreach (dynamic area in seedRange.Areas)
+                foreach (dynamic rawArea in seedRange.Areas)
                 {
+                    dynamic area = ClampAreaToUsedRangeIfLarge(rawArea);
+                    if (area == null) continue;
                     foreach (dynamic cell in area.Cells)
                     {
                         string src = Convert.ToString(cell.NumberFormat) ?? "General";
@@ -827,8 +856,10 @@ namespace OKO.Excel
             var eligible = new List<Tuple<object, string, bool, object, string, string>>(); // cell, addr, isFormula, origContent, newContentOrFormula, origFmt
             int skipped = 0;
 
-            foreach (dynamic area in rng.Areas)
+            foreach (dynamic rawArea in rng.Areas)
             {
+                dynamic area = ClampAreaToUsedRangeIfLarge(rawArea);
+                if (area == null) continue;
                 foreach (dynamic cell in area.Cells)
                 {
                     try
@@ -1036,8 +1067,10 @@ namespace OKO.Excel
             int skippedCount = 0;
             var previewLines = new StringBuilder();
 
-            foreach (dynamic area in rng.Areas)
+            foreach (dynamic rawArea in rng.Areas)
             {
+                dynamic area = ClampAreaToUsedRangeIfLarge(rawArea);
+                if (area == null) continue;
                 foreach (dynamic cell in area.Cells)
                 {
                     string addr = Convert.ToString(cell.Address[false, false]);
@@ -1100,7 +1133,14 @@ namespace OKO.Excel
                             continue;
                         }
 
-                        string currPrefix = hasCurrency ? _ctrl.Profile.DefaultCurrencySymbol : string.Empty;
+                        if (Math.Abs(dblVal) > 7.9e28)
+                        {
+                            skippedCount++;
+                            continue;
+                        }
+                        string currPrefix = hasCurrency
+                            ? NumberFormatEngine.ExtractCurrencySymbol(fmt, _ctrl.Profile.DefaultCurrencySymbol)
+                            : string.Empty;
                         bool useParens = NumberFormatEngine.DetectNegativeStyle(fmt) == NegativeStyle.Parentheses;
                         string formatted = CurrencyAmountConverter.FormatScaledNumericValue(
                             Convert.ToDecimal(dblVal), opts.ScaleUnit, opts.Decimals, currPrefix, useParens);
@@ -1157,8 +1197,12 @@ namespace OKO.Excel
                     backupWs.Cells[nextRow, 5].Value2 = Convert.ToString(cell.NumberFormat);
                     nextRow++;
 
-                    cell.NumberFormat = "@";
-                    cell.Value2 = p.Item4;
+                    try
+                    {
+                        cell.NumberFormat = "@";
+                        cell.Value2 = p.Item4;
+                    }
+                    catch { }
                 }
             }
             finally

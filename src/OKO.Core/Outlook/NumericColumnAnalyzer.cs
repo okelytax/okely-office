@@ -22,7 +22,7 @@ namespace OKO.Core.Outlook
     public static class NumericColumnAnalyzer
     {
         private static readonly Regex IdentifierHeaderRegex = new Regex(
-            @"(?:^|\b)(?:id|ids|identifier|account|acct|acc\b|code|codes|ref|reference|ref\.|year|years|yr|fy|calendar\s*year|tax\s*year|bsb|abn|acn|tfn|ssn|ein|iban|swift|phone|tel|mobile|fax|postcode|zip|date|period|no\.|num|number|invoice\s*#|order\s*#|ticket|case\s*#)(?:\b|$)",
+            @"(?:^|\b)(?:(?:id|ids|identifier|account|acct|acc|code|codes|ref|reference|year|years|yr|fy|calendar\s*year|tax\s*year|bsb|abn|acn|tfn|ssn|ein|iban|swift|phone|tel|mobile|fax|postcode|zip|date|period|num|number|ticket)(?:\b|$)|(?:ref\.|no\.|invoice\s*#|order\s*#|case\s*#)(?=$|\s|[\(\)\[\]:;,/\\-]))",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         // Strictly empty, '-', en dash, em dash, or 'nil' (N/A marks a column as text)
@@ -30,9 +30,9 @@ namespace OKO.Core.Outlook
             @"^(?:[-–—]+|nil)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        // Matches signed or parenthesised numeric/currency/percentage amounts (2-3 letter currency code or $, €, £, ¥)
+        // Matches signed or parenthesised numeric/currency/percentage amounts (known ISO currency code or $, €, £, ¥; supports k/m/b/bn/t)
         private static readonly Regex GenuineAmountRegex = new Regex(
-            @"^(?:\(\s*)?(?:[-+−]\s*)?(?:(?:[A-Z]{2,3}\s+)|(?:A|AU|US|NZ|CA|HK|SG)?\$|£|€|¥)?\s*(?<num>(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(?:[kmbtKMBT]|%|\s*bps|\s*DR|\s*CR)?(?:\s*\))?$",
+            @"^(?:\(\s*)?(?:[-+−]\s*)?(?:(?:(?:AUD|USD|EUR|GBP|NZD|CAD|SGD|HKD|JPY|CHF|CNY|RMB|INR|ZAR|SEK|NOK|DKK|KRW|MYR|THB|IDR|PHP|BRL|MXN)\s+)|(?:A|AU|US|NZ|CA|HK|SG)?\$|£|€|¥)?\s*(?<num>(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(?:bn|BN|[kmbtKMBT]|%|\s*bps|\s*DR|\s*CR)?(?:\s*\))?$",
             RegexOptions.Compiled);
 
         // Reject 4-digit plain years (e.g. 2024, 2025, 2026) when unformatted (no currency/sign/decimal/comma)

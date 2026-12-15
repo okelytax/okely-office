@@ -178,20 +178,31 @@ namespace OKO.Outlook
 
                 target.Subject = PromptTemplates.FormatApprovalSubject(SafeGetString(() => Convert.ToString(source.Subject)));
 
-                // Capture snapshot body BEFORE Display(false) so Outlook cannot inject a duplicate default signature
+                // Capture snapshot body BEFORE Display(false) so Outlook cannot inject a duplicate default signature.
+                // Track read success explicitly so a COM read failure can never overwrite the body with "".
                 int bodyFormat = OutlookController.GetMailBodyFormat((object)target);
                 string snapHtmlOrText = null;
                 byte[] snapRtf = null;
+                bool capturedSnap = false;
                 if (!isSentMail)
                 {
-                    if (bodyFormat == OlFormatHtml) snapHtmlOrText = SafeGetString(() => Convert.ToString(target.HTMLBody));
-                    else if (bodyFormat == OlFormatRichText) { try { snapRtf = target.RTFBody as byte[]; } catch { } }
-                    else snapHtmlOrText = SafeGetString(() => Convert.ToString(target.Body));
+                    if (bodyFormat == OlFormatHtml)
+                    {
+                        try { snapHtmlOrText = Convert.ToString(target.HTMLBody); capturedSnap = snapHtmlOrText != null; } catch { }
+                    }
+                    else if (bodyFormat == OlFormatRichText)
+                    {
+                        try { snapRtf = target.RTFBody as byte[]; capturedSnap = snapRtf != null; } catch { }
+                    }
+                    else
+                    {
+                        try { snapHtmlOrText = Convert.ToString(target.Body); capturedSnap = snapHtmlOrText != null; } catch { }
+                    }
                 }
 
                 target.Display(false);
 
-                if (!isSentMail)
+                if (!isSentMail && capturedSnap)
                 {
                     if (bodyFormat == OlFormatHtml && snapHtmlOrText != null) target.HTMLBody = snapHtmlOrText;
                     else if (snapRtf != null) target.RTFBody = snapRtf;
@@ -998,22 +1009,40 @@ namespace OKO.Outlook
                         }
                         else
                         {
-                            ownedInspector = mail.GetInspector;
+                            try { ownedInspector = mail.GetInspector; } catch { }
                             inspector = ownedInspector;
                         }
-                        if (inspector == null || !OutlookController.SameComIdentity((object)inspector.CurrentItem, (object)mail))
-                            throw new InvalidOperationException("The draft Inspector identity could not be verified.");
-                        editor = inspector.WordEditor;
+                        if (inspector != null)
+                        {
+                            if (!OutlookController.SameComIdentity((object)inspector.CurrentItem, (object)mail))
+                                throw new InvalidOperationException("The draft Inspector identity could not be verified.");
+                            try { editor = inspector.WordEditor; } catch { }
+                        }
                     }
-                    if (editor == null) throw new InvalidOperationException("The draft editor is unavailable. Open the draft and retry.");
-                    expectedDraftText = Convert.ToString(editor.Content.Text);
+
                     expectedDraftAttachments = GetAttachmentCountReleased(mail);
-                    MailGuardResult preSaveGuard = OutlookController.EvaluateMailGuard((object)mail, effectiveContext);
-                    if (!preSaveGuard.IsAllowed)
-                        throw new InvalidOperationException(OutlookController.FormatGuardBlockReason("Save Email", preSaveGuard));
-                    exportItem.Save();
-                    if (NormaliseLineEndings(Convert.ToString(exportItem.Body)) != NormaliseLineEndings(expectedDraftText))
-                        throw new InvalidOperationException("Saved draft text does not match the editor. No MSG was exported.");
+                    if (editor != null)
+                    {
+                        string editorText = Convert.ToString(editor.Content.Text) ?? string.Empty;
+                        MailGuardResult preSaveGuard = OutlookController.EvaluateMailGuard((object)mail, effectiveContext);
+                        if (!preSaveGuard.IsAllowed)
+                            throw new InvalidOperationException(OutlookController.FormatGuardBlockReason("Save Email", preSaveGuard));
+                        exportItem.Save();
+                        string savedBody = Convert.ToString(exportItem.Body) ?? string.Empty;
+                        // Word.Content.Text emits \a cell markers and \u0001 object placeholders whereas MailItem.Body emits \t and <url> expansions;
+                        // verify normalized text parity without falsely rejecting drafts containing tables, hyperlinks, lists, or signature logos.
+                        if (!DraftTextMatchesSavedBody(editorText, savedBody))
+                            throw new InvalidOperationException("Saved draft text does not match the editor. No MSG was exported.");
+                        expectedDraftText = savedBody;
+                    }
+                    else
+                    {
+                        // Closed saved draft selected in Drafts folder (no active WordEditor): export directly and verify against its MAPI Body.
+                        string entryId = SafeGetString(() => Convert.ToString(mail.EntryID));
+                        if (string.IsNullOrWhiteSpace(entryId))
+                            throw new InvalidOperationException("The draft editor is unavailable. Open the draft and retry.");
+                        expectedDraftText = Convert.ToString(exportItem.Body) ?? string.Empty;
+                    }
                 }
 
                 DateTimeOffset stamp = ResolveMailExportTimestamp(exportItem, out bool isUnsentExport);
@@ -1268,15 +1297,63 @@ namespace OKO.Outlook
             return false;
         }
 
+        private static bool DraftTextMatchesSavedBody(string editorContentText, string savedMailBody)
+        {
+            string normEditor = NormaliseLineEndings(editorContentText);
+            string normBody = NormaliseLineEndings(savedMailBody);
+            if (string.Equals(normEditor, normBody, StringComparison.Ordinal)) return true;
+
+            // Strip Word table cell/end-of-row markers (\a), inline-shape placeholders (\u0001), and collapse whitespace
+            string strippedEditor = CollapseComparableDraftText(normEditor);
+            string strippedBody = CollapseComparableDraftText(normBody);
+            if (string.Equals(strippedEditor, strippedBody, StringComparison.Ordinal)) return true;
+
+            // When tables/hyperlinks/bullets differ only in expansion tokens (<https://...>, bullet glyphs),
+            // verify every non-empty alphanumeric word fragment from the live editor exists in the saved body.
+            if (strippedEditor.Length == 0) return strippedBody.Length == 0;
+            if (strippedBody.Length == 0) return false;
+            int searchPos = 0;
+            foreach (string token in strippedEditor.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (token.Length == 0) continue;
+                int found = strippedBody.IndexOf(token, searchPos, StringComparison.Ordinal);
+                if (found < 0) return false;
+                searchPos = found + token.Length;
+            }
+            return true;
+        }
+
+        private static string CollapseComparableDraftText(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return string.Empty;
+            var sb = new StringBuilder(text.Length);
+            bool lastSpace = true;
+            for (int i = 0; i < text.Length; i++)
+            {
+                char ch = text[i];
+                if (ch == '\a' || ch == '\u0001' || ch == '\u000B' || ch == '\f' || ch == '\t' || ch == '\r' || ch == '\n' || char.IsWhiteSpace(ch))
+                {
+                    if (!lastSpace) { sb.Append(' '); lastSpace = true; }
+                }
+                else
+                {
+                    sb.Append(ch);
+                    lastSpace = false;
+                }
+            }
+            return sb.ToString().Trim();
+        }
+
         private static void ClearAllRecipients(dynamic mail)
         {
             dynamic recips = null;
             try
             {
                 recips = mail.Recipients;
-                while (Convert.ToInt32(recips.Count) > 0)
+                int initialCount = Convert.ToInt32(recips.Count);
+                for (int i = initialCount; i >= 1; i--)
                 {
-                    recips.Remove(Convert.ToInt32(recips.Count));
+                    recips.Remove(i);
                 }
             }
             catch
@@ -1357,8 +1434,7 @@ namespace OKO.Outlook
                 ComHelper.SafeRelease((object)sendAccount);
             }
 
-            // 3. Fallback to Session.Accounts when CurrentUser had no SMTP (e.g. IMAP/POP3 profile)
-            if (identities.Count == 0)
+            // 3. Also inspect Session.Accounts so secondary accounts / shared mailboxes are always filtered from Proposed Cc
             {
                 dynamic accSession = null;
                 dynamic accounts = null;

@@ -1324,13 +1324,85 @@ namespace OKO.Core.Excel
             return new FormatTransformResult { Changed = result != format, OutputFormat = result };
         }
 
-        private static readonly Regex WrappedMulBpsRegex = new Regex(
-            @"^=\((?<inner>.+)\)\s*\*\s*(?:_BasisPoint|10000)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        /// <summary>
+        /// Extracts an explicit currency symbol/code from an Excel number format section (e.g. €, £, ¥, AUD, USD),
+        /// falling back to <paramref name="defaultSymbol"/> when none is explicitly embedded.
+        /// </summary>
+        public static string ExtractCurrencySymbol(string format, string defaultSymbol)
+        {
+            string fallback = string.IsNullOrWhiteSpace(defaultSymbol) ? "$" : defaultSymbol;
+            if (string.IsNullOrWhiteSpace(format)) return fallback;
+            var sections = SplitSections(format);
+            string pos = sections.Count > 0 ? sections[0] : format;
 
-        private static readonly Regex WrappedDivBpsRegex = new Regex(
-            @"^=\((?<inner>.+)\)\s*/\s*(?:_BasisPoint|10000)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+            // Check [$€-...] or [$£-...] or [$AUD-...] locale currency tokens first
+            Match bracketCurr = Regex.Match(pos, @"\[\$(?<sym>[^-\]]+)(?:-[^\]]*)?\]");
+            if (bracketCurr.Success)
+            {
+                string sym = bracketCurr.Groups["sym"].Value.Trim();
+                if (sym.Length > 0) return sym;
+            }
+            // Check quoted currency symbols/codes like "€ ", "£", "AUD ", "USD ", "$ "
+            Match quotedCurr = Regex.Match(pos, @"""\s*(?<sym>(?:AUD|USD|EUR|GBP|NZD|CAD|SGD|HKD|JPY|CHF)\s*|(?:A|AU|US|NZ|CA|HK|SG)?\$|€|£|¥)\s*""", RegexOptions.IgnoreCase);
+            if (quotedCurr.Success)
+            {
+                string sym = quotedCurr.Groups["sym"].Value.Trim();
+                if (sym.Length > 0) return sym.Length >= 3 ? sym + " " : sym;
+            }
+            // Check bare currency characters outside quotes/brackets
+            string stripped = StripLiteralsAndBrackets(pos);
+            if (stripped.IndexOf('€') >= 0) return "€";
+            if (stripped.IndexOf('£') >= 0) return "£";
+            if (stripped.IndexOf('¥') >= 0) return "¥";
+            if (stripped.IndexOf('$') >= 0) return "$";
+            return fallback;
+        }
+
+        private static bool TryUnwrapOuterBasisPointsFactor(string trimmedFormula, char expectedOp, out string inner)
+        {
+            inner = null;
+            if (string.IsNullOrEmpty(trimmedFormula) || trimmedFormula.Length < 10) return false;
+            if (trimmedFormula[0] != '=' || trimmedFormula[1] != '(') return false;
+
+            // Walk balanced parentheses starting at index 1 to find the matching ')' of the leading '('
+            int depth = 0;
+            bool inQuotes = false;
+            int closeIdx = -1;
+            for (int i = 1; i < trimmedFormula.Length; i++)
+            {
+                char ch = trimmedFormula[i];
+                if (ch == '"')
+                {
+                    if (inQuotes && i + 1 < trimmedFormula.Length && trimmedFormula[i + 1] == '"') { i++; continue; }
+                    inQuotes = !inQuotes;
+                    continue;
+                }
+                if (inQuotes) continue;
+                if (ch == '(') depth++;
+                else if (ch == ')')
+                {
+                    depth--;
+                    if (depth == 0)
+                    {
+                        closeIdx = i;
+                        break;
+                    }
+                }
+            }
+            if (closeIdx <= 2) return false;
+
+            // Suffix after the matching ')' must be strictly: <ws> <expectedOp> <ws> (_BasisPoint | 10000)
+            string suffix = trimmedFormula.Substring(closeIdx + 1).Trim();
+            if (suffix.Length < 2 || suffix[0] != expectedOp) return false;
+            string factor = suffix.Substring(1).Trim();
+            if (!string.Equals(factor, "_BasisPoint", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(factor, "10000", StringComparison.Ordinal))
+            {
+                return false;
+            }
+            inner = trimmedFormula.Substring(2, closeIdx - 2).Trim();
+            return inner.Length > 0;
+        }
 
         public static string ConvertFormulaToBasisPoints(string formula, bool useBasisPointConstant)
         {
@@ -1344,16 +1416,15 @@ namespace OKO.Core.Excel
                 throw new ArgumentException("Formula must begin with '='.", nameof(formula));
             }
             string trimmed = formula.Trim();
-            if (WrappedMulBpsRegex.IsMatch(trimmed))
+            if (TryUnwrapOuterBasisPointsFactor(trimmed, '*', out _))
             {
                 alreadyWrapped = true;
                 return trimmed;
             }
             alreadyWrapped = false;
-            Match inv = WrappedDivBpsRegex.Match(trimmed);
-            if (inv.Success)
+            if (TryUnwrapOuterBasisPointsFactor(trimmed, '/', out string inner))
             {
-                return "=" + inv.Groups["inner"].Value.Trim();
+                return "=" + inner;
             }
             string expr = trimmed.Substring(1).Trim();
             string factor = useBasisPointConstant ? "_BasisPoint" : "10000";
@@ -1367,16 +1438,15 @@ namespace OKO.Core.Excel
                 throw new ArgumentException("Formula must begin with '='.", nameof(formula));
             }
             string trimmed = formula.Trim();
-            if (WrappedDivBpsRegex.IsMatch(trimmed))
+            if (TryUnwrapOuterBasisPointsFactor(trimmed, '/', out _))
             {
                 alreadyWrapped = true;
                 return trimmed;
             }
             alreadyWrapped = false;
-            Match inv = WrappedMulBpsRegex.Match(trimmed);
-            if (inv.Success)
+            if (TryUnwrapOuterBasisPointsFactor(trimmed, '*', out string inner))
             {
-                return "=" + inv.Groups["inner"].Value.Trim();
+                return "=" + inner;
             }
             string expr = trimmed.Substring(1).Trim();
             string factor = useBasisPointConstant ? "_BasisPoint" : "10000";

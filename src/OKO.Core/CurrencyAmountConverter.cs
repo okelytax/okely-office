@@ -19,6 +19,8 @@ namespace OKO.Core
         public string Location { get; set; }
         public string Original { get; set; }
         public string Replacement { get; set; }
+        public int StartIndex { get; set; }
+        public int Length { get; set; }
         public bool Converted { get; set; }
         public string Reason { get; set; }
     }
@@ -183,9 +185,10 @@ namespace OKO.Core
                 if (endIdx < text.Length)
                 {
                     char nextChar = text[endIdx];
-                    if (nextChar == '/' || nextChar == ':' || nextChar == '-')
+                    if (nextChar == '/' || nextChar == ':' || nextChar == '-' || char.IsDigit(nextChar) ||
+                        (nextChar == '.' && endIdx + 1 < text.Length && char.IsDigit(text[endIdx + 1])))
                     {
-                        AddSkip(preview, locationLabel, raw, "Skipped token adjacent to '/', ':', or '-'.");
+                        AddSkip(preview, locationLabel, raw, "Skipped token adjacent to '/', ':', '-', or version/malformed numeric characters.");
                         continue;
                     }
                 }
@@ -231,6 +234,8 @@ namespace OKO.Core
                     Location = locationLabel,
                     Original = raw,
                     Replacement = replacement,
+                    StartIndex = m.Index,
+                    Length = m.Length,
                     Converted = true,
                     Reason = "Converted currency amount."
                 });

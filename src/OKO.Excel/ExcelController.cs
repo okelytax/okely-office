@@ -440,15 +440,32 @@ namespace OKO.Excel
                     const int xlHAlignLeft = -4131;
                     const int xlHAlignRight = -4152;
                     const int xlVAlignTop = -4160;
-                    foreach (dynamic area in rng.Areas)
+                    foreach (dynamic rawArea in rng.Areas)
                     {
-                        int colCount = Convert.ToInt32(area.Columns.Count);
-                        for (int c = 1; c <= colCount; c++)
+                        dynamic area = rawArea;
+                        int rawColCount = Convert.ToInt32(rawArea.Columns.Count);
+                        if (rawColCount > 256)
                         {
-                            dynamic colRange = area.Columns[c];
-                            bool isLeft = (c == 1) || (tag == "FirstLRestRLastL" && c == colCount);
-                            colRange.HorizontalAlignment = isLeft ? xlHAlignLeft : xlHAlignRight;
-                            colRange.VerticalAlignment = xlVAlignTop;
+                            try
+                            {
+                                dynamic used = rawArea.Worksheet.UsedRange;
+                                if (used == null) continue;
+                                area = _app.Intersect(rawArea, used);
+                                if (area == null) continue;
+                            }
+                            catch { continue; }
+                        }
+                        int colCount = Convert.ToInt32(area.Columns.Count);
+                        // Apply right+top to the entire area in one COM call, then left only to first (and optionally last) column.
+                        area.HorizontalAlignment = xlHAlignRight;
+                        area.VerticalAlignment = xlVAlignTop;
+                        if (colCount >= 1)
+                        {
+                            area.Columns[1].HorizontalAlignment = xlHAlignLeft;
+                            if (tag == "FirstLRestRLastL" && colCount > 1)
+                            {
+                                area.Columns[colCount].HorizontalAlignment = xlHAlignLeft;
+                            }
                         }
                     }
                     return;
@@ -1172,35 +1189,41 @@ namespace OKO.Excel
                 dynamic originalWindow = _app.ActiveWindow;
                 var visibility = CaptureWorksheetVisibility(wb);
                 bool origUpdating = (bool)_app.ScreenUpdating;
+                bool origEvents = true;
+                try { origEvents = Convert.ToBoolean(_app.EnableEvents); _app.EnableEvents = false; } catch { }
                 _app.ScreenUpdating = false;
                 try
                 {
                     foreach (dynamic win in wb.Windows)
                     {
+                        bool winVisible = true;
+                        try { winVisible = Convert.ToBoolean(win.Visible); } catch { }
+                        if (!winVisible) continue;
                         win.Activate();
                         foreach (dynamic ws in wb.Worksheets)
                         {
                             int origVis = Convert.ToInt32(ws.Visible);
                             if (origVis != -1) ws.Visible = -1; // xlSheetVisible
                             ws.Activate();
-                            ws.Range["A1"].Select();
+                            try { ws.Range["A1"].Select(); } catch { }
                             try { win.ScrollRow = 1; win.ScrollColumn = 1; } catch { }
                             if (origVis != -1)
                             {
-                                originalSheet.Activate();
+                                try { originalSheet.Activate(); } catch { }
                                 ws.Visible = origVis;
                             }
                         }
                     }
-                    originalWindow.Activate();
-                    originalSheet.Activate();
-                    originalSheet.Range["A1"].Select();
+                    try { originalWindow.Activate(); } catch { }
+                    try { originalSheet.Activate(); } catch { }
+                    try { originalSheet.Range["A1"].Select(); } catch { }
                     try { originalWindow.ScrollRow = 1; originalWindow.ScrollColumn = 1; } catch { }
                 }
                 finally
                 {
                     RestoreWorksheetVisibility(wb, visibility);
-                    _app.ScreenUpdating = origUpdating;
+                    try { _app.EnableEvents = origEvents; } catch { }
+                    try { _app.ScreenUpdating = origUpdating; } catch { }
                 }
 
                 if (string.IsNullOrEmpty(Convert.ToString(wb.Path)))
@@ -1236,6 +1259,8 @@ namespace OKO.Excel
                 TryGetSelectedRange(out dynamic originalSel);
                 var visibility = CaptureWorksheetVisibility(wb);
                 bool origUpdating = (bool)_app.ScreenUpdating;
+                bool origEvents = true;
+                try { origEvents = Convert.ToBoolean(_app.EnableEvents); _app.EnableEvents = false; } catch { }
                 _app.ScreenUpdating = false;
                 try
                 {
@@ -1248,9 +1273,10 @@ namespace OKO.Excel
                         if (Convert.ToBoolean(win.DisplayGridlines)) allHidden = false;
                         if (origVis != -1)
                         {
-                            originalSheet.Activate();
+                            try { originalSheet.Activate(); } catch { }
                             ws.Visible = origVis;
                         }
+                        if (!allHidden) break;
                     }
 
                     bool target = allHidden;
@@ -1262,17 +1288,18 @@ namespace OKO.Excel
                         win.DisplayGridlines = target;
                         if (origVis != -1)
                         {
-                            originalSheet.Activate();
+                            try { originalSheet.Activate(); } catch { }
                             ws.Visible = origVis;
                         }
                     }
                 }
                 finally
                 {
-                    originalSheet.Activate();
+                    try { originalSheet.Activate(); } catch { }
                     RestoreWorksheetVisibility(wb, visibility);
                     try { originalSel?.Select(); } catch { }
-                    _app.ScreenUpdating = origUpdating;
+                    try { _app.EnableEvents = origEvents; } catch { }
+                    try { _app.ScreenUpdating = origUpdating; } catch { }
                 }
             }
             catch (Exception ex)

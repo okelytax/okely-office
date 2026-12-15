@@ -122,6 +122,31 @@ namespace OKO.Outlook
                 }
 
                 dynamic exp = context;
+                // Prefer Explorer.Selection over ActiveInlineResponse because Copy Details operates on sent/received items
+                // (users frequently copy the received email's timestamp/sender while drafting an inline reply to it).
+                dynamic sel = null;
+                try
+                {
+                    sel = exp.Selection;
+                    int count = Convert.ToInt32(sel.Count);
+                    if (count == 1)
+                    {
+                        item = sel[1];
+                        fromSelection = item != null;
+                        if (fromSelection) return true;
+                    }
+                    else if (count > 1)
+                    {
+                        err = $"Select exactly one item before copying details ({count} items selected). Clipboard was left unchanged.";
+                        return false;
+                    }
+                }
+                catch { }
+                finally
+                {
+                    ComHelper.SafeRelease((object)sel);
+                }
+
                 try
                 {
                     dynamic inline = exp.ActiveInlineResponse;
@@ -133,34 +158,8 @@ namespace OKO.Outlook
                 }
                 catch { }
 
-                dynamic sel = null;
-                try
-                {
-                    sel = exp.Selection;
-                    int count = Convert.ToInt32(sel.Count);
-                    if (count == 0)
-                    {
-                        err = "No item is selected in this window.";
-                        return false;
-                    }
-                    if (count > 1)
-                    {
-                        err = $"Select exactly one item before copying details ({count} items selected). Clipboard was left unchanged.";
-                        return false;
-                    }
-                    item = sel[1];
-                    fromSelection = item != null;
-                    return fromSelection;
-                }
-                catch
-                {
-                    err = "Could not inspect selection in this window.";
-                    return false;
-                }
-                finally
-                {
-                    ComHelper.SafeRelease((object)sel);
-                }
+                err = "No item is selected in this window.";
+                return false;
             }
 
             err = "No valid Outlook window context.";

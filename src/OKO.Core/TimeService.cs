@@ -147,6 +147,11 @@ namespace OKO.Core
         /// </summary>
         public static DateTimeOffset NormalizeDateTime(DateTime value, bool assumeUtc = false)
         {
+            // Guard DateTime.MinValue / unset dates before applying local UTC+ offsets (which would underflow DateTimeOffset.MinValue)
+            if (value.Year <= 1 || value.Year >= 9999)
+            {
+                return new DateTimeOffset(DateTime.SpecifyKind(value, DateTimeKind.Utc), TimeSpan.Zero);
+            }
             if (value.Kind == DateTimeKind.Utc)
             {
                 return new DateTimeOffset(value, TimeSpan.Zero);

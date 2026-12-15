@@ -128,14 +128,21 @@ namespace OKO.PowerPoint
                     error = "Select a specific shape, table, or cell on a slide for this command.";
                     return false;
                 }
-                int slideCount = Convert.ToInt32(sel.SlideRange.Count);
+                int slideCount = 0;
+                dynamic slideRange = null;
+                try { slideRange = sel.SlideRange; slideCount = Convert.ToInt32(slideRange.Count); } catch { }
+                if (slideRange == null || slideCount <= 0)
+                {
+                    error = "Select a slide, shape, or table on a slide first.";
+                    return false;
+                }
                 if (!UiPrompts.ShowConfirm("OKO - Confirm Multi-Slide Action",
                     $"Apply this formatting across all supported text boxes and tables on {slideCount} selected slide(s)?"))
                 {
                     error = null; // Cancelled silently
                     return false;
                 }
-                foreach (dynamic slide in sel.SlideRange)
+                foreach (dynamic slide in slideRange)
                 {
                     foreach (dynamic shp in slide.Shapes)
                     {
@@ -143,14 +150,26 @@ namespace OKO.PowerPoint
                     }
                 }
                 targetKey = $"slides:{slideCount}";
-                return units.Count > 0;
+                if (units.Count == 0)
+                {
+                    error = "No supported text boxes or tables were found on the selected slide(s).";
+                    return false;
+                }
+                return true;
             }
 
             if (selType == 3) // ppSelectionText
             {
                 dynamic textRange2 = null;
                 try { textRange2 = sel.TextRange2; } catch { }
-                dynamic sr = sel.ShapeRange;
+                dynamic sr = null;
+                try
+                {
+                    bool hasChild = false;
+                    try { hasChild = Convert.ToBoolean(sel.HasChildShapeRange); } catch { }
+                    sr = hasChild ? sel.ChildShapeRange : sel.ShapeRange;
+                }
+                catch { }
                 if (sr != null && Convert.ToInt32(sr.Count) > 0)
                 {
                     dynamic shp = sr[1];
@@ -164,18 +183,37 @@ namespace OKO.PowerPoint
                             CollectActiveCellByTextMatch((object)shp, (object)textRange2, units);
                         }
                     }
-                    else
+                    else if (HasTextFrame(shp))
                     {
                         units.Add(new PptTargetUnit { Shape = shp, SelectedTextRange2 = textRange2 });
                     }
                     targetKey = BuildShapeKey(shp, units.Count);
-                    return units.Count > 0;
+                    if (units.Count == 0)
+                    {
+                        error = "Selected text is not inside a supported slide text box or table cell.";
+                        return false;
+                    }
+                    return true;
                 }
+                error = "Selected text is in Notes or Outline view; select a slide shape or table cell instead.";
+                return false;
             }
 
             if (selType == 2) // ppSelectionShapes
             {
-                dynamic sr = sel.ShapeRange;
+                dynamic sr = null;
+                try
+                {
+                    bool hasChild = false;
+                    try { hasChild = Convert.ToBoolean(sel.HasChildShapeRange); } catch { }
+                    sr = hasChild ? sel.ChildShapeRange : sel.ShapeRange;
+                }
+                catch { }
+                if (sr == null)
+                {
+                    error = "Selected object does not expose a supported shape range.";
+                    return false;
+                }
                 int count = Convert.ToInt32(sr.Count);
                 for (int i = 1; i <= count; i++)
                 {
@@ -304,6 +342,7 @@ namespace OKO.PowerPoint
                 dynamic tbl = shp.Table;
                 int rows = Convert.ToInt32(tbl.Rows.Count);
                 int cols = Convert.ToInt32(tbl.Columns.Count);
+                var seenCellObjs = new List<object>();
                 for (int r = 1; r <= rows; r++)
                 {
                     for (int c = 1; c <= cols; c++)
@@ -311,6 +350,15 @@ namespace OKO.PowerPoint
                         try
                         {
                             dynamic cell = tbl.Cell(r, c);
+                            // Deduplicate PowerPoint merged cells so incremental margin/bullet nudges never apply K times!
+                            bool alreadySeen = false;
+                            for (int s = 0; s < seenCellObjs.Count; s++)
+                            {
+                                if (ComHelper.SameComIdentity(seenCellObjs[s], (object)cell)) { alreadySeen = true; break; }
+                            }
+                            if (alreadySeen) continue;
+                            seenCellObjs.Add((object)cell);
+
                             bool isSel = false;
                             try { isSel = Convert.ToBoolean(cell.Selected); } catch { }
                             if (!selectedCellsOnly || isSel)
@@ -474,6 +522,7 @@ namespace OKO.PowerPoint
                 try
                 {
                     int v = Convert.ToInt32(u.Shape.TextFrame2.VerticalAnchor);
+                    if (v != 1 && v != 3 && v != 4) return null; // msoVerticalAnchorMixed (-2) / baseline -> Mixed
                     VerticalAlign mapped = v == 1 ? VerticalAlign.Top : v == 3 ? VerticalAlign.Middle : VerticalAlign.Bottom;
                     if (!uniform.HasValue) uniform = mapped;
                     else if (uniform.Value != mapped) return null; // Mixed

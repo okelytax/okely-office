@@ -115,21 +115,42 @@ namespace OKO.ComInterop
             };
 
             var cells = new List<SampledCellStyle>();
-            for (int r = 1; r <= rowCount; r++)
+            bool usedRangeCells = false;
+            try
             {
-                try
+                dynamic allCells = tbl.Range.Cells;
+                if (allCells != null)
                 {
-                    dynamic row = tbl.Rows[r];
-                    int cFallback = 0;
-                    foreach (dynamic cell in row.Cells)
+                    foreach (dynamic cell in allCells)
                     {
-                        cFallback++;
-                        int colIdx = cFallback;
+                        int rIdx = 1, colIdx = 1;
+                        try { rIdx = Convert.ToInt32(cell.RowIndex); } catch { }
                         try { colIdx = Convert.ToInt32(cell.ColumnIndex); } catch { }
-                        cells.Add(SampleLiveComCell(cell, r, colIdx));
+                        cells.Add(SampleLiveComCell(cell, rIdx, colIdx));
                     }
+                    usedRangeCells = cells.Count > 0;
                 }
-                catch { }
+            }
+            catch { }
+
+            if (!usedRangeCells)
+            {
+                for (int r = 1; r <= rowCount; r++)
+                {
+                    try
+                    {
+                        dynamic row = tbl.Rows[r];
+                        int cFallback = 0;
+                        foreach (dynamic cell in row.Cells)
+                        {
+                            cFallback++;
+                            int colIdx = cFallback;
+                            try { colIdx = Convert.ToInt32(cell.ColumnIndex); } catch { }
+                            cells.Add(SampleLiveComCell(cell, r, colIdx));
+                        }
+                    }
+                    catch { }
+                }
             }
 
             bool styleLastRow = false;
@@ -162,7 +183,7 @@ namespace OKO.ComInterop
             try
             {
                 int bg = Convert.ToInt32(cell.Shading.BackgroundPatternColor);
-                if (bg >= 0 && bg <= 0xFFFFFF)
+                if (bg >= 0 && bg <= 0xFFFFFF && bg != 9999999) // guard wdUndefined (9999999 == 0x98967F)
                 {
                     s.FillHex = OleColorToHex(bg);
                 }
@@ -192,7 +213,7 @@ namespace OKO.ComInterop
             try
             {
                 int fc = Convert.ToInt32(cell.Range.Font.Color);
-                if (fc >= 0 && fc <= 0xFFFFFF) s.TextColorHex = OleColorToHex(fc);
+                if (fc >= 0 && fc <= 0xFFFFFF && fc != 9999999) s.TextColorHex = OleColorToHex(fc);
             }
             catch { }
 
@@ -264,7 +285,7 @@ namespace OKO.ComInterop
                 try
                 {
                     int col = Convert.ToInt32(b.Color);
-                    if (col >= 0 && col <= 0xFFFFFF) colorHex = OleColorToHex(col);
+                    if (col >= 0 && col <= 0xFFFFFF && col != 9999999) colorHex = OleColorToHex(col);
                 }
                 catch { }
 
@@ -375,8 +396,49 @@ namespace OKO.ComInterop
             float defaultPresetSize = preset.BodyOddRow?.FontSizePt ?? preset.HeaderRow?.FontSizePt ?? 0f;
 
             // 6. Apply row-by-row and cell-by-cell
-            for (int rIdx = 1; rIdx <= rowCount; rIdx++)
+            // Prefer tbl.Range.Cells so tables with vertically merged cells never fail with Word Error 5991 on tbl.Rows[rIdx]!
+            var targetCells = new List<Tuple<int, int, object>>();
+            try
             {
+                dynamic allCells = tbl.Range.Cells;
+                if (allCells != null)
+                {
+                    foreach (dynamic cell in allCells)
+                    {
+                        int rIdx = 1, colIdx = 1;
+                        try { rIdx = Convert.ToInt32(cell.RowIndex); } catch { }
+                        try { colIdx = Convert.ToInt32(cell.ColumnIndex); } catch { }
+                        targetCells.Add(Tuple.Create(rIdx, colIdx, (object)cell));
+                    }
+                }
+            }
+            catch { }
+
+            if (targetCells.Count == 0)
+            {
+                for (int rIdx = 1; rIdx <= rowCount; rIdx++)
+                {
+                    try
+                    {
+                        dynamic row = tbl.Rows[rIdx];
+                        int cFallback = 0;
+                        foreach (dynamic cell in row.Cells)
+                        {
+                            cFallback++;
+                            int colIdx = cFallback;
+                            try { colIdx = Convert.ToInt32(cell.ColumnIndex); } catch { }
+                            targetCells.Add(Tuple.Create(rIdx, colIdx, (object)cell));
+                        }
+                    }
+                    catch { }
+                }
+            }
+
+            foreach (var cellTuple in targetCells)
+            {
+                int rIdx = cellTuple.Item1;
+                int colIdx = cellTuple.Item2;
+                dynamic cell = cellTuple.Item3;
                 bool isHeader = rIdx == 1;
                 bool isTotal = !isHeader && applyTotalRow && rIdx == rowCount;
                 TableZoneSpec rowZone = isHeader
@@ -387,64 +449,53 @@ namespace OKO.ComInterop
                             ? preset.BodyEvenRow
                             : preset.BodyOddRow;
 
-                try
+                bool applyFirstCol = !isHeader && !isTotal && uniformGrid && colCount >= 2 && colIdx == 1 &&
+                    opts.ApplyFirstColumn && preset.HasDistinctFirstColumn && preset.FirstColumn != null;
+
+                if (padTopPt.HasValue)
                 {
-                    dynamic row = tbl.Rows[rIdx];
-                    foreach (dynamic cell in row.Cells)
+                    try
                     {
-                        int colIdx = 0;
-                        try { colIdx = Convert.ToInt32(cell.ColumnIndex); } catch { }
-
-                        bool applyFirstCol = !isHeader && !isTotal && uniformGrid && colCount >= 2 && colIdx == 1 &&
-                            opts.ApplyFirstColumn && preset.HasDistinctFirstColumn && preset.FirstColumn != null;
-
-                        if (padTopPt.HasValue)
-                        {
-                            try
-                            {
-                                cell.TopPadding = padTopPt.Value;
-                                cell.BottomPadding = padBottomPt.Value;
-                                cell.LeftPadding = padLeftPt.Value;
-                                cell.RightPadding = padRightPt.Value;
-                            }
-                            catch { }
-                        }
-
-                        // Apply base row zone, then overlay first-column zone if applicable
-                        ApplyZoneToCell(
-                            cell,
-                            rowZone,
-                            opts,
-                            defaultPresetFont,
-                            defaultPresetSize,
-                            fallbackFontFamily,
-                            fallbackFontSizePt,
-                            isOverlay: false);
-
-                        if (applyFirstCol)
-                        {
-                            ApplyZoneToCell(
-                                cell,
-                                preset.FirstColumn,
-                                opts,
-                                defaultPresetFont,
-                                defaultPresetSize,
-                                fallbackFontFamily: null,
-                                fallbackFontSizePt: 0f,
-                                isOverlay: true);
-                        }
-
-                        if (uniformGrid && opts.SmartNumericAlignment && colIdx > 0 && rightAlignCols.Contains(colIdx) && !(rowZone?.HorizontalAlign.HasValue ?? false))
-                        {
-                            try
-                            {
-                                cell.Range.ParagraphFormat.Alignment = 2; // wdAlignParagraphRight
-                            }
-                            catch { }
-                        }
+                        cell.TopPadding = padTopPt.Value;
+                        cell.BottomPadding = padBottomPt.Value;
+                        cell.LeftPadding = padLeftPt.Value;
+                        cell.RightPadding = padRightPt.Value;
                     }
+                    catch { }
                 }
-                catch { }
+
+                // Apply base row zone, then overlay first-column zone if applicable
+                ApplyZoneToCell(
+                    cell,
+                    rowZone,
+                    opts,
+                    defaultPresetFont,
+                    defaultPresetSize,
+                    fallbackFontFamily,
+                    fallbackFontSizePt,
+                    isOverlay: false);
+
+                if (applyFirstCol)
+                {
+                    ApplyZoneToCell(
+                        cell,
+                        preset.FirstColumn,
+                        opts,
+                        defaultPresetFont,
+                        defaultPresetSize,
+                        fallbackFontFamily: null,
+                        fallbackFontSizePt: 0f,
+                        isOverlay: true);
+                }
+
+                if (uniformGrid && opts.SmartNumericAlignment && colIdx > 0 && rightAlignCols.Contains(colIdx) && !(rowZone?.HorizontalAlign.HasValue ?? false))
+                {
+                    try
+                    {
+                        cell.Range.ParagraphFormat.Alignment = 2; // wdAlignParagraphRight
+                    }
+                    catch { }
+                }
             }
         }
 
@@ -562,33 +613,52 @@ namespace OKO.ComInterop
             int boldCells = 0;
             int textCells = 0;
             bool hasDistinctBorder = false;
+            var lastRowCells = new List<object>();
             try
             {
-                dynamic lastRow = tbl.Rows[rowCount];
-                foreach (dynamic cell in lastRow.Cells)
+                dynamic allCells = tbl.Range.Cells;
+                if (allCells != null)
                 {
-                    string txt = string.Empty;
-                    try { txt = Convert.ToString(cell.Range.Text) ?? string.Empty; } catch { }
-                    texts.Add(txt);
-                    string clean = txt.Replace("\r", "").Replace("\a", "").Trim();
-                    if (clean.Length > 0)
+                    foreach (dynamic cell in allCells)
                     {
-                        textCells++;
-                        try
-                        {
-                            if (Convert.ToInt32(cell.Range.Font.Bold) == -1) boldCells++;
-                        }
-                        catch { }
+                        try { if (Convert.ToInt32(cell.RowIndex) == rowCount) lastRowCells.Add((object)cell); } catch { }
                     }
-                    try
-                    {
-                        int btmStyle = Convert.ToInt32(cell.Borders[WdBorderBottom].LineStyle);
-                        if (btmStyle == WdLineStyleDouble) hasDistinctBorder = true;
-                    }
-                    catch { }
                 }
             }
             catch { }
+
+            if (lastRowCells.Count == 0)
+            {
+                try
+                {
+                    dynamic lastRow = tbl.Rows[rowCount];
+                    foreach (dynamic cell in lastRow.Cells) lastRowCells.Add((object)cell);
+                }
+                catch { }
+            }
+
+            foreach (dynamic cell in lastRowCells)
+            {
+                string txt = string.Empty;
+                try { txt = Convert.ToString(cell.Range.Text) ?? string.Empty; } catch { }
+                texts.Add(txt);
+                string clean = txt.Replace("\r", "").Replace("\a", "").Trim();
+                if (clean.Length > 0)
+                {
+                    textCells++;
+                    try
+                    {
+                        if (Convert.ToInt32(cell.Range.Font.Bold) == -1) boldCells++;
+                    }
+                    catch { }
+                }
+                try
+                {
+                    int btmStyle = Convert.ToInt32(cell.Borders[WdBorderBottom].LineStyle);
+                    if (btmStyle == WdLineStyleDouble) hasDistinctBorder = true;
+                }
+                catch { }
+            }
 
             bool alreadyEmphasised = hasDistinctBorder || (textCells > 0 && boldCells * 2 >= textCells);
             return TableZoneAnalyzer.LooksLikeTargetTotalRow(texts, alreadyEmphasised);

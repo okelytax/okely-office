@@ -67,23 +67,44 @@ namespace OKO.Core.Excel
 
             var sb = new StringBuilder(formula.Length);
             bool inQuotes = false;
+            bool inSingleQuotes = false;
+            int bracketDepth = 0;
             int i = 0;
             while (i < formula.Length)
             {
                 char ch = formula[i];
-                if (ch == '"')
+                if (!inSingleQuotes && bracketDepth == 0 && ch == '"')
                 {
                     inQuotes = !inQuotes;
                     sb.Append(ch);
                     i++;
                     continue;
                 }
-                if (!inQuotes && IsIdentifierStart(ch))
+                if (!inQuotes && bracketDepth == 0 && ch == '\'')
+                {
+                    if (inSingleQuotes && i + 1 < formula.Length && formula[i + 1] == '\'')
+                    {
+                        sb.Append("''");
+                        i += 2;
+                        continue;
+                    }
+                    inSingleQuotes = !inSingleQuotes;
+                    sb.Append(ch);
+                    i++;
+                    continue;
+                }
+                if (!inQuotes && !inSingleQuotes)
+                {
+                    if (ch == '[') { bracketDepth++; sb.Append(ch); i++; continue; }
+                    if (ch == ']' && bracketDepth > 0) { bracketDepth--; sb.Append(ch); i++; continue; }
+                }
+                if (!inQuotes && !inSingleQuotes && bracketDepth == 0 && IsIdentifierStart(ch))
                 {
                     int start = i;
                     while (i < formula.Length && IsIdentifierPart(formula[i])) i++;
                     string ident = formula.Substring(start, i - start);
-                    if (string.Equals(ident, oldName, StringComparison.OrdinalIgnoreCase))
+                    bool isSheetQualifier = i < formula.Length && formula[i] == '!';
+                    if (!isSheetQualifier && string.Equals(ident, oldName, StringComparison.OrdinalIgnoreCase))
                     {
                         sb.Append(newName);
                     }
@@ -363,21 +384,38 @@ namespace OKO.Core.Excel
         private static IEnumerable<Tuple<string, int>> ScanIdentifiersOutsideStrings(string formula)
         {
             bool inQuotes = false;
+            bool inSingleQuotes = false;
+            int bracketDepth = 0;
             int i = 0;
             while (i < formula.Length)
             {
                 char ch = formula[i];
-                if (ch == '"')
+                if (!inSingleQuotes && bracketDepth == 0 && ch == '"')
                 {
                     inQuotes = !inQuotes;
                     i++;
                     continue;
                 }
-                if (!inQuotes && IsIdentifierStart(ch))
+                if (!inQuotes && bracketDepth == 0 && ch == '\'')
+                {
+                    if (inSingleQuotes && i + 1 < formula.Length && formula[i + 1] == '\'') { i += 2; continue; }
+                    inSingleQuotes = !inSingleQuotes;
+                    i++;
+                    continue;
+                }
+                if (!inQuotes && !inSingleQuotes)
+                {
+                    if (ch == '[') { bracketDepth++; i++; continue; }
+                    if (ch == ']' && bracketDepth > 0) { bracketDepth--; i++; continue; }
+                }
+                if (!inQuotes && !inSingleQuotes && bracketDepth == 0 && IsIdentifierStart(ch))
                 {
                     int start = i;
                     while (i < formula.Length && IsIdentifierPart(formula[i])) i++;
-                    yield return Tuple.Create(formula.Substring(start, i - start), start);
+                    if (i >= formula.Length || formula[i] != '!')
+                    {
+                        yield return Tuple.Create(formula.Substring(start, i - start), start);
+                    }
                     continue;
                 }
                 i++;

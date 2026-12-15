@@ -288,6 +288,9 @@ namespace OKO.PowerPoint
                 : preset.HeaderRow?.FontName;
             float defaultPresetSize = preset.BodyOddRow?.FontSizePt ?? preset.HeaderRow?.FontSizePt ?? 0f;
 
+            // Pass 1: Apply base table borders, padding, and cell styling (deduplicating merged cells so each physical cell runs once)
+            var seenCells = new List<object>();
+            var deferredZoneBorders = new List<Tuple<object, TableZoneSpec>>();
             for (int r = 1; r <= rows; r++)
             {
                 bool isHeader = r == 1;
@@ -306,10 +309,19 @@ namespace OKO.PowerPoint
                     try { cell = tbl.Cell(r, c); }
                     catch { continue; }
 
+                    // Deduplicate PowerPoint merged cells (tbl.Cell(r, c) returns the same cell for every slot in the merge span)
+                    bool duplicate = false;
+                    for (int s = 0; s < seenCells.Count; s++)
+                    {
+                        if (OKO.ComInterop.ComHelper.SameComIdentity(seenCells[s], (object)cell)) { duplicate = true; break; }
+                    }
+                    if (duplicate) continue;
+                    seenCells.Add((object)cell);
+
                     bool applyFirstCol = !isHeader && !isTotal && cols >= 2 && c == 1 &&
                         opts.ApplyFirstColumn && preset.HasDistinctFirstColumn && preset.FirstColumn != null;
 
-                    // 1. Table-level edges for this cell position
+                    // 1. Table-level edges for this cell position (zone-specific border overrides run in Pass 2 after all base borders!)
                     if (opts.ApplyBorders && preset.Borders != null)
                     {
                         ApplyPptBorder(cell, PpBorderTop, r == 1 ? preset.Borders.Top : preset.Borders.InsideH);
@@ -332,15 +344,17 @@ namespace OKO.PowerPoint
                         catch { }
                     }
 
-                    // 3. Row zone + optional First Column overlay
-                    ApplyZoneToCell(cell, rowZone, opts, defaultPresetFont, defaultPresetSize, isOverlay: false);
+                    // 3. Row zone + optional First Column overlay (borders deferred to Pass 2 so Row 2 / Col 2 cannot overwrite Header/FirstCol rules)
+                    ApplyZoneToCell(cell, rowZone, opts, defaultPresetFont, defaultPresetSize, isOverlay: false, applyZoneBorders: false);
+                    if (opts.ApplyBorders && rowZone != null) deferredZoneBorders.Add(Tuple.Create((object)cell, rowZone));
                     if (applyFirstCol)
                     {
-                        ApplyZoneToCell(cell, preset.FirstColumn, opts, defaultPresetFont, defaultPresetSize, isOverlay: true);
+                        ApplyZoneToCell(cell, preset.FirstColumn, opts, defaultPresetFont, defaultPresetSize, isOverlay: true, applyZoneBorders: false);
+                        if (opts.ApplyBorders) deferredZoneBorders.Add(Tuple.Create((object)cell, preset.FirstColumn));
                     }
 
-                    // 4. Smart numeric right-alignment
-                    if (opts.SmartNumericAlignment && rightAlignCols.Contains(c))
+                    // 4. Smart numeric right-alignment (respecting explicit preset HorizontalAlign)
+                    if (opts.SmartNumericAlignment && rightAlignCols.Contains(c) && !(rowZone?.HorizontalAlign.HasValue ?? false))
                     {
                         try
                         {
@@ -350,14 +364,21 @@ namespace OKO.PowerPoint
                             {
                                 tr.Paragraphs[p].ParagraphFormat.Alignment = 3; // msoAlignRight
                             }
-                            if (!isHeader && !(rowZone?.VerticalAlign.HasValue ?? false))
-                            {
-                                cell.Shape.TextFrame2.VerticalAnchor = 1; // msoAnchorTop
-                            }
                         }
                         catch { }
                     }
                 }
+            }
+
+            // Pass 2: Apply zone-specific border overrides AFTER all base table borders so shared borders (HeaderRow.Bottom / TotalRow.Top / FirstCol.Right) are preserved!
+            foreach (var zb in deferredZoneBorders)
+            {
+                dynamic cell = zb.Item1;
+                TableZoneSpec zone = zb.Item2;
+                if (zone.TopBorder != null && zone.TopBorder.IsExplicit) ApplyPptBorder(cell, PpBorderTop, zone.TopBorder);
+                if (zone.BottomBorder != null && zone.BottomBorder.IsExplicit) ApplyPptBorder(cell, PpBorderBottom, zone.BottomBorder);
+                if (zone.LeftBorder != null && zone.LeftBorder.IsExplicit) ApplyPptBorder(cell, PpBorderLeft, zone.LeftBorder);
+                if (zone.RightBorder != null && zone.RightBorder.IsExplicit) ApplyPptBorder(cell, PpBorderRight, zone.RightBorder);
             }
         }
 
@@ -367,7 +388,8 @@ namespace OKO.PowerPoint
             TableApplyOptions opts,
             string defaultPresetFont,
             float defaultPresetSize,
-            bool isOverlay)
+            bool isOverlay,
+            bool applyZoneBorders = true)
         {
             dynamic shp = cell.Shape;
             dynamic tf2 = shp.TextFrame2;
@@ -391,7 +413,7 @@ namespace OKO.PowerPoint
                 catch { }
             }
 
-            if (opts.ApplyBorders && zone != null)
+            if (applyZoneBorders && opts.ApplyBorders && zone != null)
             {
                 if (zone.TopBorder != null && zone.TopBorder.IsExplicit) ApplyPptBorder(cell, PpBorderTop, zone.TopBorder);
                 if (zone.BottomBorder != null && zone.BottomBorder.IsExplicit) ApplyPptBorder(cell, PpBorderBottom, zone.BottomBorder);
@@ -399,7 +421,7 @@ namespace OKO.PowerPoint
                 if (zone.RightBorder != null && zone.RightBorder.IsExplicit) ApplyPptBorder(cell, PpBorderRight, zone.RightBorder);
             }
 
-            if (opts.ApplyPaddingAndSpacing && !isOverlay)
+            if (opts.ApplyPaddingAndSpacing && !isOverlay && (zone?.SpaceBeforePt.HasValue == true || zone?.SpaceAfterPt.HasValue == true))
             {
                 float spBefore = zone?.SpaceBeforePt ?? 0f;
                 float spAfter = zone?.SpaceAfterPt ?? 0f;
@@ -409,9 +431,11 @@ namespace OKO.PowerPoint
                     for (int i = 1; i <= pCount; i++)
                     {
                         dynamic pf = tr.Paragraphs[i].ParagraphFormat;
+                        try { pf.LineRuleBefore = 0; } catch { } // msoFalse = points
+                        try { pf.LineRuleAfter = 0; } catch { }  // msoFalse = points
+                        try { pf.LineRuleWithin = -1; } catch { } // msoTrue = lines (never crush exact spacing to 1pt!)
                         pf.SpaceBefore = spBefore;
                         pf.SpaceAfter = spAfter;
-                        pf.SpaceWithin = 1.0f;
                     }
                 }
                 catch { }

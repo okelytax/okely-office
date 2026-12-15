@@ -382,7 +382,8 @@ namespace OKO.Excel
             var allNames = SnapshotAllNamesWithScope((object)wb);
             foreach (var entry in allNames.Where(e => e.IsWorkbookScope))
             {
-                if (DefinedNameCatalog.IsLibraryNameOrLegacyAlias(entry.Name))
+                if (DefinedNameCatalog.IsLibraryNameOrLegacyAlias(entry.Name) ||
+                    DefinedNameCatalog.IsLibraryNameOrLegacyAlias("OKO_" + entry.Name))
                 {
                     effectiveNameFormulas[entry.Name] = entry.RefersTo;
                 }
@@ -391,7 +392,8 @@ namespace OKO.Excel
             {
                 int bang = entry.Name.LastIndexOf('!');
                 string local = bang >= 0 ? entry.Name.Substring(bang + 1) : entry.Name;
-                if (DefinedNameCatalog.IsLibraryNameOrLegacyAlias(local))
+                if (DefinedNameCatalog.IsLibraryNameOrLegacyAlias(local) ||
+                    DefinedNameCatalog.IsLibraryNameOrLegacyAlias("OKO_" + local))
                 {
                     effectiveNameFormulas[local] = entry.RefersTo;
                 }
@@ -401,8 +403,18 @@ namespace OKO.Excel
             var skippedReasons = new List<string>();
             var preview = new StringBuilder();
 
-            foreach (dynamic area in rng.Areas)
+            foreach (dynamic rawArea in rng.Areas)
             {
+                dynamic area = rawArea;
+                try
+                {
+                    if (Convert.ToInt64(rawArea.CountLarge) > 10000)
+                    {
+                        area = _ctrl.App.Intersect(rawArea, ws.UsedRange);
+                        if (area == null) continue;
+                    }
+                }
+                catch { }
                 foreach (dynamic cell in area.Cells)
                 {
                     string addr = Convert.ToString(cell.Address[false, false]);
@@ -474,11 +486,21 @@ namespace OKO.Excel
                 dynamic targetCell = conv.Item1;
                 try
                 {
-                    targetCell.Formula2 = conv.Item3.InlinedFormula;
-                    string actual = Convert.ToString(targetCell.Formula2) ?? string.Empty;
+                    string actual;
+                    try
+                    {
+                        targetCell.Formula2 = conv.Item3.InlinedFormula;
+                        actual = Convert.ToString(targetCell.Formula2) ?? string.Empty;
+                    }
+                    catch
+                    {
+                        // Office 2019 fallback (Formula2 was introduced in Excel 365)
+                        targetCell.Formula = conv.Item3.InlinedFormula;
+                        actual = Convert.ToString(targetCell.Formula) ?? string.Empty;
+                    }
                     if (string.IsNullOrEmpty(actual) || !actual.StartsWith("=", StringComparison.Ordinal))
                     {
-                        throw new InvalidOperationException("Embedded Formula2 verification failed.");
+                        throw new InvalidOperationException("Embedded formula verification failed.");
                     }
                 }
                 catch (Exception ex)

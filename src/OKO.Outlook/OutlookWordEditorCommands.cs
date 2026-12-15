@@ -33,7 +33,11 @@ namespace OKO.Outlook
             }
 
             dynamic doc = ctx.WordDocument;
-            dynamic sel = doc.Application.Selection;
+            if (!TryGetDocumentSelection(doc, out dynamic sel))
+            {
+                UiPrompts.ShowWarning("OKO - Outlook", "Could not resolve the active selection in this message window.");
+                return;
+            }
 
             switch (tag)
             {
@@ -86,7 +90,11 @@ namespace OKO.Outlook
             }
 
             dynamic doc = ctx.WordDocument;
-            dynamic sel = doc.Application.Selection;
+            if (!TryGetDocumentSelection(doc, out dynamic sel))
+            {
+                UiPrompts.ShowWarning("OKO - Table Presets", "Could not resolve the active selection in this message window.");
+                return;
+            }
 
             if (tag == "CopyTableFormat" || tag == "CopyTable")
             {
@@ -130,7 +138,11 @@ namespace OKO.Outlook
             }
 
             dynamic doc = ctx.WordDocument;
-            dynamic sel = doc.Application.Selection;
+            if (!TryGetDocumentSelection(doc, out dynamic sel))
+            {
+                UiPrompts.ShowWarning("OKO - Margins", "Could not resolve the active selection in this message window.");
+                return;
+            }
 
             if (tag == "FixedLayout")
             {
@@ -228,23 +240,34 @@ namespace OKO.Outlook
                     return;
                 }
 
-                // Preserve AutoFit and paragraph indents strictly!
+                // Preserve AutoFit and paragraph indents strictly; guard wdUndefined (9999999f) on cells inheriting table padding!
                 foreach (dynamic cell in cells)
                 {
-                    if (uniformCm.HasValue)
+                    try
                     {
-                        float pt = (float)GeometryHelpers.CmToPoints(uniformCm.Value);
-                        cell.TopPadding = pt; cell.BottomPadding = pt; cell.LeftPadding = pt; cell.RightPadding = pt;
+                        if (uniformCm.HasValue)
+                        {
+                            float pt = (float)GeometryHelpers.CmToPoints(uniformCm.Value);
+                            cell.TopPadding = pt; cell.BottomPadding = pt; cell.LeftPadding = pt; cell.RightPadding = pt;
+                        }
+                        else if (tag == "TopInc") cell.TopPadding = SanitizeOutlookPadding(cell.TopPadding, 0f) + deltaPt;
+                        else if (tag == "BottomInc") cell.BottomPadding = SanitizeOutlookPadding(cell.BottomPadding, 0f) + deltaPt;
+                        else if (tag == "LRInc")
+                        {
+                            cell.LeftPadding = SanitizeOutlookPadding(cell.LeftPadding, 0f) + deltaPt;
+                            cell.RightPadding = SanitizeOutlookPadding(cell.RightPadding, 0f) + deltaPt;
+                        }
                     }
-                    else if (tag == "TopInc") cell.TopPadding = Convert.ToSingle(cell.TopPadding) + deltaPt;
-                    else if (tag == "BottomInc") cell.BottomPadding = Convert.ToSingle(cell.BottomPadding) + deltaPt;
-                    else if (tag == "LRInc")
-                    {
-                        cell.LeftPadding = Convert.ToSingle(cell.LeftPadding) + deltaPt;
-                        cell.RightPadding = Convert.ToSingle(cell.RightPadding) + deltaPt;
-                    }
+                    catch { }
                 }
             });
+        }
+
+        private static float SanitizeOutlookPadding(object rawValue, float fallback)
+        {
+            if (rawValue == null) return fallback;
+            float val = Convert.ToSingle(rawValue);
+            return (float.IsNaN(val) || float.IsInfinity(val) || val < 0f || val > 1584f) ? fallback : val;
         }
 
         public void ExecuteBulletAction(string tag, object context)
@@ -262,7 +285,11 @@ namespace OKO.Outlook
             }
 
             dynamic doc = ctx.WordDocument;
-            dynamic sel = doc.Application.Selection;
+            if (!TryGetDocumentSelection(doc, out dynamic sel))
+            {
+                UiPrompts.ShowWarning("OKO - Bullets", "Could not resolve the active selection in this message window.");
+                return;
+            }
 
             if (!EnsureStillEditable(ctx, "OKO - Bullets")) return;
 
@@ -344,7 +371,11 @@ namespace OKO.Outlook
             int msoAnchor = dec.Vertical == VerticalAlign.Middle ? 3 : 1;
 
             dynamic doc = ctx.WordDocument;
-            dynamic sel = doc.Application.Selection;
+            if (!TryGetDocumentSelection(doc, out dynamic sel))
+            {
+                UiPrompts.ShowWarning("OKO - Positioning", "Could not resolve the active selection in this message window.");
+                return;
+            }
 
             if (!EnsureStillEditable(ctx, "OKO - Positioning")) return;
 
@@ -393,7 +424,11 @@ namespace OKO.Outlook
             }
 
             dynamic doc = ctx.WordDocument;
-            dynamic sel = doc.Application.Selection;
+            if (!TryGetDocumentSelection(doc, out dynamic sel))
+            {
+                UiPrompts.ShowWarning("OKO - Profile Colours", "Could not resolve the active selection in this message window.");
+                return;
+            }
 
             if (!EnsureStillEditable(ctx, "OKO - Profile Colours")) return;
 
@@ -469,7 +504,20 @@ namespace OKO.Outlook
                         if (trimCount > 0)
                         {
                             int sPos = Convert.ToInt32(pRange.Start);
-                            doc.Range(sPos, sPos + trimCount).Delete();
+                            bool startsWithField = false;
+                            try
+                            {
+                                if (Convert.ToInt32(pRange.Fields.Count) > 0)
+                                {
+                                    int fldStart = Convert.ToInt32(pRange.Fields[1].Code.Start) - 1;
+                                    if (fldStart < sPos + trimCount) startsWithField = true;
+                                }
+                            }
+                            catch { }
+                            if (!startsWithField)
+                            {
+                                doc.Range(sPos, sPos + trimCount).Delete();
+                            }
                         }
 
                         dynamic pf = para.Format;
@@ -634,9 +682,49 @@ namespace OKO.Outlook
             {
                 dynamic first = cells[0];
                 sb.AppendLine($"Target table cells: {cells.Count}");
-                sb.AppendLine($"First cell padding (cm): Top={GeometryHelpers.PointsToCm(Convert.ToDouble(first.TopPadding)):F3}, Bottom={GeometryHelpers.PointsToCm(Convert.ToDouble(first.BottomPadding)):F3}, Left={GeometryHelpers.PointsToCm(Convert.ToDouble(first.LeftPadding)):F3}, Right={GeometryHelpers.PointsToCm(Convert.ToDouble(first.RightPadding)):F3}");
+                sb.AppendLine($"First cell padding (cm): Top={FormatCm(first.TopPadding)}, Bottom={FormatCm(first.BottomPadding)}, Left={FormatCm(first.LeftPadding)}, Right={FormatCm(first.RightPadding)}");
             }
             UiPrompts.ShowInspectReport("OKO - Outlook Inspect", sb.ToString());
+        }
+
+        private static bool TryGetDocumentSelection(dynamic doc, out dynamic sel)
+        {
+            sel = null;
+            if (doc == null) return false;
+            try
+            {
+                dynamic win = doc.ActiveWindow;
+                if (win != null)
+                {
+                    sel = win.Selection;
+                    if (sel != null) return true;
+                }
+            }
+            catch { }
+            try
+            {
+                dynamic appSel = doc.Application.Selection;
+                if (appSel != null)
+                {
+                    dynamic selDoc = null;
+                    try { selDoc = appSel.Document; } catch { }
+                    if (selDoc == null || ComHelper.SameComIdentity((object)selDoc, (object)doc))
+                    {
+                        sel = appSel;
+                        return true;
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static string FormatCm(object val)
+        {
+            if (val == null) return "(Unset)";
+            float f = Convert.ToSingle(val);
+            if (float.IsNaN(f) || float.IsInfinity(f) || Math.Abs(f - 9999999f) < 1f || f < 0f || f > 1584f) return "(Inherited)";
+            return GeometryHelpers.PointsToCm(f).ToString("F3", CultureInfo.InvariantCulture);
         }
 
         private static void ApplySpacingOrIndent(dynamic sel, bool clearIndents)

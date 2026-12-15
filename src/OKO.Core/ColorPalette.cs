@@ -304,18 +304,20 @@ namespace OKO.Core
             double luma = PerceptualLuma(fill);
             if (luma < ContrastLumaThreshold)
             {
-                if (TryParseHex(Paper, out Color paperCol))
+                Color fallbackLight = lightFallback ?? Color.FromArgb(255, 255, 255);
+                if (TryParseHex(Paper, out Color paperCol) && ContrastRatio(paperCol, fill) >= 4.5)
                 {
                     return paperCol;
                 }
-                return lightFallback ?? Color.FromArgb(255, 255, 255);
+                return fallbackLight;
             }
 
-            if (TryParseHex(Primary, out Color primaryCol))
+            Color fallbackDark = darkFallback ?? Color.FromArgb(0, 0, 0);
+            if (TryParseHex(Primary, out Color primaryCol) && ContrastRatio(primaryCol, fill) >= 4.5)
             {
                 return primaryCol;
             }
-            return darkFallback ?? Color.FromArgb(0, 0, 0);
+            return fallbackDark;
         }
 
         /// <summary>

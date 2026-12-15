@@ -165,6 +165,30 @@ namespace OKO.Word
                     }
 
                     // On whole-table selection, update table-level padding AND each cell's padding
+                    // Snapshot each cell's starting padding BEFORE updating wholeTable so incremental nudges
+                    // (+0.01 cm) never double-increment cells inheriting table-level padding!
+                    var cellBasePads = new List<Tuple<dynamic, float, float, float, float>>(cells.Count);
+                    if (!uniformCm.HasValue)
+                    {
+                        float tblTop = 0f, tblBot = 0f, tblLeft = 0f, tblRight = 0f;
+                        if (wholeTable != null)
+                        {
+                            try { tblTop = SanitizeWordPadding(wholeTable.TopPadding, 0f); } catch { }
+                            try { tblBot = SanitizeWordPadding(wholeTable.BottomPadding, 0f); } catch { }
+                            try { tblLeft = SanitizeWordPadding(wholeTable.LeftPadding, 0f); } catch { }
+                            try { tblRight = SanitizeWordPadding(wholeTable.RightPadding, 0f); } catch { }
+                        }
+                        foreach (dynamic cell in cells)
+                        {
+                            float cTop = tblTop, cBot = tblBot, cLeft = tblLeft, cRight = tblRight;
+                            try { cTop = SanitizeWordPadding(cell.TopPadding, tblTop); } catch { }
+                            try { cBot = SanitizeWordPadding(cell.BottomPadding, tblBot); } catch { }
+                            try { cLeft = SanitizeWordPadding(cell.LeftPadding, tblLeft); } catch { }
+                            try { cRight = SanitizeWordPadding(cell.RightPadding, tblRight); } catch { }
+                            cellBasePads.Add(Tuple.Create((object)cell, cTop, cBot, cLeft, cRight));
+                        }
+                    }
+
                     if (wholeTable != null)
                     {
                         try
@@ -177,38 +201,49 @@ namespace OKO.Word
                                 wholeTable.LeftPadding = pt;
                                 wholeTable.RightPadding = pt;
                             }
-                            else if (tag == "TopInc") wholeTable.TopPadding = Convert.ToSingle(wholeTable.TopPadding) + deltaPt;
-                            else if (tag == "BottomInc") wholeTable.BottomPadding = Convert.ToSingle(wholeTable.BottomPadding) + deltaPt;
+                            else if (tag == "TopInc") wholeTable.TopPadding = SanitizeWordPadding(wholeTable.TopPadding, 0f) + deltaPt;
+                            else if (tag == "BottomInc") wholeTable.BottomPadding = SanitizeWordPadding(wholeTable.BottomPadding, 0f) + deltaPt;
                             else if (tag == "LRInc")
                             {
-                                wholeTable.LeftPadding = Convert.ToSingle(wholeTable.LeftPadding) + deltaPt;
-                                wholeTable.RightPadding = Convert.ToSingle(wholeTable.RightPadding) + deltaPt;
+                                wholeTable.LeftPadding = SanitizeWordPadding(wholeTable.LeftPadding, 0f) + deltaPt;
+                                wholeTable.RightPadding = SanitizeWordPadding(wholeTable.RightPadding, 0f) + deltaPt;
                             }
                         }
                         catch { }
                     }
 
-                    foreach (dynamic cell in cells)
+                    if (uniformCm.HasValue)
                     {
-                        try
+                        float pt = (float)GeometryHelpers.CmToPoints(uniformCm.Value);
+                        foreach (dynamic cell in cells)
                         {
-                            if (uniformCm.HasValue)
+                            try
                             {
-                                float pt = (float)GeometryHelpers.CmToPoints(uniformCm.Value);
                                 cell.TopPadding = pt;
                                 cell.BottomPadding = pt;
                                 cell.LeftPadding = pt;
                                 cell.RightPadding = pt;
                             }
-                            else if (tag == "TopInc") cell.TopPadding = Convert.ToSingle(cell.TopPadding) + deltaPt;
-                            else if (tag == "BottomInc") cell.BottomPadding = Convert.ToSingle(cell.BottomPadding) + deltaPt;
-                            else if (tag == "LRInc")
-                            {
-                                cell.LeftPadding = Convert.ToSingle(cell.LeftPadding) + deltaPt;
-                                cell.RightPadding = Convert.ToSingle(cell.RightPadding) + deltaPt;
-                            }
+                            catch { }
                         }
-                        catch { }
+                    }
+                    else
+                    {
+                        foreach (var bp in cellBasePads)
+                        {
+                            try
+                            {
+                                dynamic cell = bp.Item1;
+                                if (tag == "TopInc") cell.TopPadding = bp.Item2 + deltaPt;
+                                else if (tag == "BottomInc") cell.BottomPadding = bp.Item3 + deltaPt;
+                                else if (tag == "LRInc")
+                                {
+                                    cell.LeftPadding = bp.Item4 + deltaPt;
+                                    cell.RightPadding = bp.Item5 + deltaPt;
+                                }
+                            }
+                            catch { }
+                        }
                     }
                 });
             }
@@ -408,9 +443,22 @@ namespace OKO.Word
                 if (trimCount > 0)
                 {
                     int startPos = Convert.ToInt32(pRange.Start);
-                    dynamic trimRange = pRange.Duplicate;
-                    trimRange.SetRange(startPos, startPos + trimCount);
-                    trimRange.Delete();
+                    bool startsWithField = false;
+                    try
+                    {
+                        if (Convert.ToInt32(pRange.Fields.Count) > 0)
+                        {
+                            int fldStart = Convert.ToInt32(pRange.Fields[1].Code.Start) - 1;
+                            if (fldStart < startPos + trimCount) startsWithField = true;
+                        }
+                    }
+                    catch { }
+                    if (!startsWithField)
+                    {
+                        dynamic trimRange = pRange.Duplicate;
+                        trimRange.SetRange(startPos, startPos + trimCount);
+                        trimRange.Delete();
+                    }
                 }
 
                 dynamic pf = para.Format;
@@ -571,6 +619,14 @@ namespace OKO.Word
             });
         }
 
+        private static float SanitizeWordPadding(object rawValue, float fallback)
+        {
+            if (rawValue == null) return fallback;
+            float val = Convert.ToSingle(rawValue);
+            // Word wdUndefined (9999999f) or negative/extreme values must not be incremented or displayed verbatim.
+            return (float.IsNaN(val) || float.IsInfinity(val) || val < 0f || val > 1584f) ? fallback : val;
+        }
+
         public void InspectSelection()
         {
             if (!_ctrl.TryGetSelection(out dynamic sel, out dynamic doc))
@@ -597,15 +653,23 @@ namespace OKO.Word
             {
                 sb.AppendLine($"Selected Table Cells: {cells.Count}");
                 dynamic first = cells[0];
-                sb.AppendLine($"First Cell Padding (cm): Top={GeometryHelpers.PointsToCm(Convert.ToDouble(first.TopPadding)):F3}, Bottom={GeometryHelpers.PointsToCm(Convert.ToDouble(first.BottomPadding)):F3}, Left={GeometryHelpers.PointsToCm(Convert.ToDouble(first.LeftPadding)):F3}, Right={GeometryHelpers.PointsToCm(Convert.ToDouble(first.RightPadding)):F3}");
+                sb.AppendLine($"First Cell Padding (cm): Top={FormatWordCm(first.TopPadding)}, Bottom={FormatWordCm(first.BottomPadding)}, Left={FormatWordCm(first.LeftPadding)}, Right={FormatWordCm(first.RightPadding)}");
             }
             else if (_ctrl.TryGetSelectedTextShapes((object)sel, out List<dynamic> shapes))
             {
                 dynamic tf = shapes[0].TextFrame;
-                sb.AppendLine($"Selected Text Box Margins (cm): Top={GeometryHelpers.PointsToCm(Convert.ToDouble(tf.MarginTop)):F3}, Bottom={GeometryHelpers.PointsToCm(Convert.ToDouble(tf.MarginBottom)):F3}, Left={GeometryHelpers.PointsToCm(Convert.ToDouble(tf.MarginLeft)):F3}, Right={GeometryHelpers.PointsToCm(Convert.ToDouble(tf.MarginRight)):F3}");
+                sb.AppendLine($"Selected Text Box Margins (cm): Top={FormatWordCm(tf.MarginTop)}, Bottom={FormatWordCm(tf.MarginBottom)}, Left={FormatWordCm(tf.MarginLeft)}, Right={FormatWordCm(tf.MarginRight)}");
             }
 
             UiPrompts.ShowInspectReport("OKO - Word Inspect", sb.ToString());
+        }
+
+        private static string FormatWordCm(object val)
+        {
+            if (val == null) return "(Unset)";
+            float f = Convert.ToSingle(val);
+            if (float.IsNaN(f) || float.IsInfinity(f) || Math.Abs(f - 9999999f) < 1f || f < 0f || f > 1584f) return "(Inherited)";
+            return GeometryHelpers.PointsToCm(f).ToString("F3", CultureInfo.InvariantCulture);
         }
 
         private static string FormatWordFloat(object val)

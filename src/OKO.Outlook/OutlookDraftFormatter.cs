@@ -59,11 +59,62 @@ namespace OKO.Outlook
             }
         }
 
+        private static bool TryGetDocumentSelection(dynamic doc, out dynamic sel)
+        {
+            sel = null;
+            if (doc == null) return false;
+            try
+            {
+                dynamic win = doc.ActiveWindow;
+                if (win != null)
+                {
+                    sel = win.Selection;
+                    if (sel != null)
+                    {
+                        try
+                        {
+                            if (!ComHelper.SameComIdentity((object)sel.Document, (object)doc))
+                            {
+                                sel = null;
+                                return false;
+                            }
+                        }
+                        catch { }
+                        return true;
+                    }
+                }
+            }
+            catch { }
+            try
+            {
+                sel = doc.Application.Selection;
+                if (sel != null)
+                {
+                    try
+                    {
+                        if (!ComHelper.SameComIdentity((object)sel.Document, (object)doc))
+                        {
+                            sel = null;
+                            return false;
+                        }
+                    }
+                    catch { }
+                    return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
         private void RunPasteAndFormat(EditableDraftContext ctx, bool allowOverwrite)
         {
             string dialogTitle = allowOverwrite ? "OKO - Paste & Format (Overwrite)" : "OKO - Paste & Format";
             dynamic doc = ctx.WordDocument;
-            dynamic sel = doc.Application.Selection;
+            if (!TryGetDocumentSelection(doc, out dynamic sel))
+            {
+                UiPrompts.ShowWarning(dialogTitle, "Click inside the active email body first.");
+                return;
+            }
 
             if (!IsMainBodyTextSelection(sel))
             {
@@ -180,7 +231,11 @@ namespace OKO.Outlook
         private void RunFormatSelection(EditableDraftContext ctx)
         {
             dynamic doc = ctx.WordDocument;
-            dynamic sel = doc.Application.Selection;
+            if (!TryGetDocumentSelection(doc, out dynamic sel))
+            {
+                UiPrompts.ShowWarning("OKO - Format Selection", "Click inside the active email body first.");
+                return;
+            }
             if (!IsMainBodyTextSelection(sel))
             {
                 UiPrompts.ShowWarning("OKO - Format Selection",
@@ -325,7 +380,8 @@ namespace OKO.Outlook
                     listType = Convert.ToInt32(pRange.ListFormat.ListType);
                     if (listType != 0)
                     {
-                        listId = listType.ToString() + ":" + Convert.ToString(pRange.ListFormat.ListLevelNumber);
+                        // Group multi-level nested items belonging to the same list family together without splitting on ListLevelNumber
+                        listId = listType.ToString(System.Globalization.CultureInfo.InvariantCulture);
                     }
                 }
                 catch { }

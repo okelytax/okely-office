@@ -1285,13 +1285,22 @@ namespace OKO.Excel
             catch { }
         }
 
-        private static void AssignStyleIncludingHiddenRows(dynamic targetRange, string styleName)
+        private void AssignStyleIncludingHiddenRows(dynamic targetRange, string styleName)
         {
             targetRange.Style = styleName;
-            foreach (dynamic area in targetRange.Areas)
+            foreach (dynamic rawArea in targetRange.Areas)
             {
                 try
                 {
+                    dynamic area = rawArea;
+                    long rawCount = Convert.ToInt64(rawArea.CountLarge);
+                    if (rawCount > 10000L)
+                    {
+                        dynamic used = rawArea.Worksheet.UsedRange;
+                        if (used == null) continue;
+                        area = _ctrl.App.Intersect(rawArea, used);
+                        if (area == null) continue;
+                    }
                     long totalCells = Convert.ToInt64(area.CountLarge);
                     if (totalCells <= 1) continue;
                     dynamic visible = null;
