@@ -44,6 +44,7 @@ namespace OKO.Core.Excel
         public string RoleKey { get; set; }
         public string CompactName { get; set; }
         public string UnprefixedName { get; set; }
+        public bool OverwritesBuiltInStyle { get; set; }
         public string Category { get; set; } // "Heading" or "ModelRole"
         public double SizeOffsetPt { get; set; }
         public bool Bold { get; set; }
@@ -133,19 +134,19 @@ namespace OKO.Core.Excel
         private static readonly List<ModelStyleDefinition> Styles = new List<ModelStyleDefinition>
         {
             // Headings (6) — relative size offsets (+6, +4, +2, 0, 0, 0)
-            new ModelStyleDefinition { RoleKey = "Title", CompactName = "_Title", UnprefixedName = "Title", Category = "Heading", SizeOffsetPt = 6, Bold = true, FontColorRole = ModelColorRole.Paper, FillColorRole = ModelColorRole.Primary },
-            new ModelStyleDefinition { RoleKey = "H1", CompactName = "_H1", UnprefixedName = "Heading 1", Category = "Heading", SizeOffsetPt = 4, Bold = true, FontColorRole = ModelColorRole.Paper, FillColorRole = ModelColorRole.Primary },
-            new ModelStyleDefinition { RoleKey = "H2", CompactName = "_H2", UnprefixedName = "Heading 2", Category = "Heading", SizeOffsetPt = 2, Bold = true, FontColorRole = ModelColorRole.Primary, BottomBorder = BorderEdgeStyle.Medium, BorderColorRole = ModelColorRole.Primary },
-            new ModelStyleDefinition { RoleKey = "H3", CompactName = "_H3", UnprefixedName = "Heading 3", Category = "Heading", SizeOffsetPt = 0, Bold = true, FontColorRole = ModelColorRole.Primary, BottomBorder = BorderEdgeStyle.Thin, BorderColorRole = ModelColorRole.Primary },
-            new ModelStyleDefinition { RoleKey = "H4", CompactName = "_H4", UnprefixedName = "Heading 4", Category = "Heading", SizeOffsetPt = 0, Bold = true, FontColorRole = ModelColorRole.Primary },
+            new ModelStyleDefinition { RoleKey = "Title", CompactName = "_Title", UnprefixedName = "Title", OverwritesBuiltInStyle = true, Category = "Heading", SizeOffsetPt = 6, Bold = true, FontColorRole = ModelColorRole.Paper, FillColorRole = ModelColorRole.Primary },
+            new ModelStyleDefinition { RoleKey = "H1", CompactName = "_H1", UnprefixedName = "Heading 1", OverwritesBuiltInStyle = true, Category = "Heading", SizeOffsetPt = 4, Bold = true, FontColorRole = ModelColorRole.Paper, FillColorRole = ModelColorRole.Primary },
+            new ModelStyleDefinition { RoleKey = "H2", CompactName = "_H2", UnprefixedName = "Heading 2", OverwritesBuiltInStyle = true, Category = "Heading", SizeOffsetPt = 2, Bold = true, FontColorRole = ModelColorRole.Primary, BottomBorder = BorderEdgeStyle.Medium, BorderColorRole = ModelColorRole.Primary },
+            new ModelStyleDefinition { RoleKey = "H3", CompactName = "_H3", UnprefixedName = "Heading 3", OverwritesBuiltInStyle = true, Category = "Heading", SizeOffsetPt = 0, Bold = true, FontColorRole = ModelColorRole.Primary, BottomBorder = BorderEdgeStyle.Thin, BorderColorRole = ModelColorRole.Primary },
+            new ModelStyleDefinition { RoleKey = "H4", CompactName = "_H4", UnprefixedName = "Heading 4", OverwritesBuiltInStyle = true, Category = "Heading", SizeOffsetPt = 0, Bold = true, FontColorRole = ModelColorRole.Primary },
             new ModelStyleDefinition { RoleKey = "Table", CompactName = "_Table", UnprefixedName = "Table", Category = "Heading", SizeOffsetPt = 0, Bold = true, FontColorRole = ModelColorRole.Paper, FillColorRole = ModelColorRole.Primary },
 
             // Model roles (21)
-            new ModelStyleDefinition { RoleKey = "Input", CompactName = "_Input", UnprefixedName = "Input", Category = "ModelRole", FontColorRole = ModelColorRole.ModelInput, FillColorRole = ModelColorRole.InputFill, LeftBorder = BorderEdgeStyle.Medium, BorderColorRole = ModelColorRole.ModelInput },
+            new ModelStyleDefinition { RoleKey = "Input", CompactName = "_Input", UnprefixedName = "Input", OverwritesBuiltInStyle = true, Category = "ModelRole", FontColorRole = ModelColorRole.ModelInput, FillColorRole = ModelColorRole.InputFill, LeftBorder = BorderEdgeStyle.Medium, BorderColorRole = ModelColorRole.ModelInput },
             new ModelStyleDefinition { RoleKey = "Import", CompactName = "_Import", UnprefixedName = "Import", Category = "ModelRole", FontColorRole = ModelColorRole.Accent, FillColorRole = ModelColorRole.ImportFill, LeftBorder = BorderEdgeStyle.Medium, BorderColorRole = ModelColorRole.Accent },
-            new ModelStyleDefinition { RoleKey = "Output", CompactName = "_Output", UnprefixedName = "Output", Category = "ModelRole", Bold = true, FontColorRole = ModelColorRole.Primary, BottomBorder = BorderEdgeStyle.Medium, BorderColorRole = ModelColorRole.Primary },
+            new ModelStyleDefinition { RoleKey = "Output", CompactName = "_Output", UnprefixedName = "Output", OverwritesBuiltInStyle = true, Category = "ModelRole", Bold = true, FontColorRole = ModelColorRole.Primary, BottomBorder = BorderEdgeStyle.Medium, BorderColorRole = ModelColorRole.Primary },
             new ModelStyleDefinition { RoleKey = "Export", CompactName = "_Export", UnprefixedName = "Export", Category = "ModelRole", Bold = true, FontColorRole = ModelColorRole.Primary, FillColorRole = ModelColorRole.ExportFill },
-            new ModelStyleDefinition { RoleKey = "Calculation", CompactName = "_Calculation", UnprefixedName = "Calculation", Category = "ModelRole", FontColorRole = ModelColorRole.Ink, FillColorRole = ModelColorRole.CalcFill, LeftBorder = BorderEdgeStyle.Thin, TopBorder = BorderEdgeStyle.Thin, BottomBorder = BorderEdgeStyle.Thin, RightBorder = BorderEdgeStyle.Thin, BorderColorRole = ModelColorRole.ModelMuted },
+            new ModelStyleDefinition { RoleKey = "Calculation", CompactName = "_Calculation", UnprefixedName = "Calculation", OverwritesBuiltInStyle = true, Category = "ModelRole", FontColorRole = ModelColorRole.Ink, FillColorRole = ModelColorRole.CalcFill, LeftBorder = BorderEdgeStyle.Thin, TopBorder = BorderEdgeStyle.Thin, BottomBorder = BorderEdgeStyle.Thin, RightBorder = BorderEdgeStyle.Thin, BorderColorRole = ModelColorRole.ModelMuted },
             new ModelStyleDefinition { RoleKey = "LinkSame", CompactName = "_Link Same", UnprefixedName = "Same-sheet Link", Category = "ModelRole", FontColorRole = ModelColorRole.ModelLink, BottomBorder = BorderEdgeStyle.DottedThin, BorderColorRole = ModelColorRole.ModelLink },
             new ModelStyleDefinition { RoleKey = "LinkSheet", CompactName = "_Link Sheet", UnprefixedName = "Other-sheet Link", Category = "ModelRole", FontColorRole = ModelColorRole.ModelLink, LeftBorder = BorderEdgeStyle.Thin, BorderColorRole = ModelColorRole.ModelLink },
             new ModelStyleDefinition { RoleKey = "LinkBook", CompactName = "_Link Book", UnprefixedName = "External-workbook Link", Category = "ModelRole", FontColorRole = ModelColorRole.ReferenceLink, LeftBorder = BorderEdgeStyle.Double, BorderColorRole = ModelColorRole.ReferenceLink },
@@ -153,15 +154,15 @@ namespace OKO.Core.Excel
             new ModelStyleDefinition { RoleKey = "Units", CompactName = "_Units", UnprefixedName = "Units", Category = "ModelRole", FontColorRole = ModelColorRole.ModelMuted },
             new ModelStyleDefinition { RoleKey = "Sensitivity", CompactName = "_Sensitivity", UnprefixedName = "Sensitivity Input", Category = "ModelRole", FontColorRole = ModelColorRole.Positive, FillColorRole = ModelColorRole.PositiveFill, LeftBorder = BorderEdgeStyle.DashedThin, BorderColorRole = ModelColorRole.Positive },
             new ModelStyleDefinition { RoleKey = "Subtotal", CompactName = "_Subtotal", UnprefixedName = "Subtotal", Category = "ModelRole", FontColorRole = ModelColorRole.Ink, TopBorder = BorderEdgeStyle.Thin, BorderColorRole = ModelColorRole.Primary },
-            new ModelStyleDefinition { RoleKey = "Total", CompactName = "_Total", UnprefixedName = "Total", Category = "ModelRole", Bold = true, FontColorRole = ModelColorRole.Ink, TopBorder = BorderEdgeStyle.Medium, BottomBorder = BorderEdgeStyle.Double, BorderColorRole = ModelColorRole.Primary },
+            new ModelStyleDefinition { RoleKey = "Total", CompactName = "_Total", UnprefixedName = "Total", OverwritesBuiltInStyle = true, Category = "ModelRole", Bold = true, FontColorRole = ModelColorRole.Ink, TopBorder = BorderEdgeStyle.Medium, BottomBorder = BorderEdgeStyle.Double, BorderColorRole = ModelColorRole.Primary },
             new ModelStyleDefinition { RoleKey = "CloseBal", CompactName = "_Close Bal", UnprefixedName = "Closing Balance", Category = "ModelRole", FontColorRole = ModelColorRole.Ink, BottomBorder = BorderEdgeStyle.Double, BorderColorRole = ModelColorRole.Primary },
             new ModelStyleDefinition { RoleKey = "WIP", CompactName = "_WIP", UnprefixedName = "Work in Progress", Category = "ModelRole", FontColorRole = ModelColorRole.ModelInput, FillColorRole = ModelColorRole.InputFill, BottomBorder = BorderEdgeStyle.DashedThin, BorderColorRole = ModelColorRole.ModelInput },
-            new ModelStyleDefinition { RoleKey = "CheckCell", CompactName = "_Check Cell", UnprefixedName = "Check Cell", Category = "ModelRole", FontColorRole = ModelColorRole.Accent, FillColorRole = ModelColorRole.ImportFill, BottomBorder = BorderEdgeStyle.Double, BorderColorRole = ModelColorRole.Accent },
-            new ModelStyleDefinition { RoleKey = "Note", CompactName = "_Note", UnprefixedName = "Note", Category = "ModelRole", FontColorRole = ModelColorRole.ModelNeutral, FillColorRole = ModelColorRole.NeutralFill, LeftBorder = BorderEdgeStyle.Thin, TopBorder = BorderEdgeStyle.Thin, BottomBorder = BorderEdgeStyle.Thin, RightBorder = BorderEdgeStyle.Thin, BorderColorRole = ModelColorRole.ModelMuted },
-            new ModelStyleDefinition { RoleKey = "Explanatory", CompactName = "_Explanatory", UnprefixedName = "Explanatory Text", Category = "ModelRole", Italic = true, FontColorRole = ModelColorRole.ModelMuted },
-            new ModelStyleDefinition { RoleKey = "Good", CompactName = "_Good", UnprefixedName = "Good", Category = "ModelRole", FontColorRole = ModelColorRole.Positive, FillColorRole = ModelColorRole.PositiveFill },
-            new ModelStyleDefinition { RoleKey = "Neutral", CompactName = "_Neutral", UnprefixedName = "Neutral", Category = "ModelRole", FontColorRole = ModelColorRole.ModelNeutral, FillColorRole = ModelColorRole.NeutralFill },
-            new ModelStyleDefinition { RoleKey = "Bad", CompactName = "_Bad", UnprefixedName = "Bad", Category = "ModelRole", FontColorRole = ModelColorRole.NegativeInk, FillColorRole = ModelColorRole.NegativeFill }
+            new ModelStyleDefinition { RoleKey = "CheckCell", CompactName = "_Check Cell", UnprefixedName = "Check Cell", OverwritesBuiltInStyle = true, Category = "ModelRole", FontColorRole = ModelColorRole.Accent, FillColorRole = ModelColorRole.ImportFill, BottomBorder = BorderEdgeStyle.Double, BorderColorRole = ModelColorRole.Accent },
+            new ModelStyleDefinition { RoleKey = "Note", CompactName = "_Note", UnprefixedName = "Note", OverwritesBuiltInStyle = true, Category = "ModelRole", FontColorRole = ModelColorRole.ModelNeutral, FillColorRole = ModelColorRole.NeutralFill, LeftBorder = BorderEdgeStyle.Thin, TopBorder = BorderEdgeStyle.Thin, BottomBorder = BorderEdgeStyle.Thin, RightBorder = BorderEdgeStyle.Thin, BorderColorRole = ModelColorRole.ModelMuted },
+            new ModelStyleDefinition { RoleKey = "Explanatory", CompactName = "_Explanatory", UnprefixedName = "Explanatory Text", OverwritesBuiltInStyle = true, Category = "ModelRole", Italic = true, FontColorRole = ModelColorRole.ModelMuted },
+            new ModelStyleDefinition { RoleKey = "Good", CompactName = "_Good", UnprefixedName = "Good", OverwritesBuiltInStyle = true, Category = "ModelRole", FontColorRole = ModelColorRole.Positive, FillColorRole = ModelColorRole.PositiveFill },
+            new ModelStyleDefinition { RoleKey = "Neutral", CompactName = "_Neutral", UnprefixedName = "Neutral", OverwritesBuiltInStyle = true, Category = "ModelRole", FontColorRole = ModelColorRole.ModelNeutral, FillColorRole = ModelColorRole.NeutralFill },
+            new ModelStyleDefinition { RoleKey = "Bad", CompactName = "_Bad", UnprefixedName = "Bad", OverwritesBuiltInStyle = true, Category = "ModelRole", FontColorRole = ModelColorRole.NegativeInk, FillColorRole = ModelColorRole.NegativeFill }
         };
 
         /// <summary>
@@ -191,6 +192,7 @@ namespace OKO.Core.Excel
         };
 
         public static IReadOnlyList<ModelStyleDefinition> All => Styles;
+        public static IReadOnlyList<ModelStyleDefinition> BuiltInOverlappingStyles => Styles.Where(s => s.OverwritesBuiltInStyle).ToList();
         public static IReadOnlyList<BuiltInQuickStyleSpec> BuiltInQuickStyles => QuickStyles19;
 
         public static ModelStyleDefinition FindByRoleKey(string roleKey)
@@ -204,16 +206,41 @@ namespace OKO.Core.Excel
         }
 
         /// <summary>
+        /// Maps a legacy A_* model style name from an older workbook to its current compact _* equivalent
+        /// so Insert Model Styles can migrate existing cells cleanly before deleting the legacy style.
+        /// </summary>
+        public static bool TryMapLegacyStyleToCompact(string styleName, out string newCompactName)
+        {
+            newCompactName = null;
+            if (string.IsNullOrWhiteSpace(styleName) ||
+                !styleName.StartsWith(LegacyPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            string suffix = styleName.Substring(LegacyPrefix.Length);
+            foreach (ModelStyleDefinition def in Styles)
+            {
+                string compactSuffix = def.CompactName.StartsWith(DefaultPrefix, StringComparison.Ordinal)
+                    ? def.CompactName.Substring(DefaultPrefix.Length)
+                    : def.CompactName;
+                if (string.Equals(suffix, compactSuffix, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(suffix, def.UnprefixedName, StringComparison.OrdinalIgnoreCase))
+                {
+                    newCompactName = def.CompactName;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
         /// Resolves workbook style name from workbook property OKOModelStylePrefix:
-        /// "_" maps to compact names; "A_" retains legacy compact names; blank maps to
-        /// unprefixed names; any other prefix is prepended to UnprefixedName.
+        /// "_" maps to compact names; blank maps to unprefixed names; any other prefix is prepended to UnprefixedName.
         /// </summary>
         public static string GetStyleNameForPrefix(ModelStyleDefinition def, string prefix)
         {
             if (string.IsNullOrEmpty(prefix)) return def.UnprefixedName;
             if (string.Equals(prefix, DefaultPrefix, StringComparison.Ordinal)) return def.CompactName;
-            if (string.Equals(prefix, LegacyPrefix, StringComparison.OrdinalIgnoreCase))
-                return LegacyPrefix + def.CompactName.Substring(DefaultPrefix.Length);
             return prefix + def.UnprefixedName;
         }
 

@@ -89,17 +89,13 @@ namespace OKO.Core.Excel
         public static bool IsRecognizedFinanceStyleName(string name)
         {
             if (string.IsNullOrWhiteSpace(name)) return false;
-            return name.StartsWith("__", StringComparison.Ordinal) ||
-                   name.StartsWith("Z_", StringComparison.OrdinalIgnoreCase) ||
-                   name.StartsWith("FF ", StringComparison.OrdinalIgnoreCase);
+            return name.StartsWith("__", StringComparison.Ordinal);
         }
 
         public static IReadOnlyList<FinanceStyleDefinition> DefaultAll => Build("$");
 
         public static FinanceStyleDefinition FindByName(string name, string currencySymbol = "$")
         {
-            if (name != null && name.StartsWith("Z_", StringComparison.OrdinalIgnoreCase))
-                name = "__" + name.Substring(2);
             return Build(currencySymbol).FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
         }
 

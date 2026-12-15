@@ -206,12 +206,20 @@ namespace OKO.Tests
             Assert.IsTrue(explanatory.Italic);
             Assert.AreEqual(BorderEdgeStyle.DashedThin, wip.BottomBorder);
 
-            // Arbitrary prefix support (Q18)
+            // Prefix resolution & 15 built-in overlapping Excel styles + legacy A_* migration mapping
             Assert.AreEqual("_H1", ModelStyleCatalog.GetStyleNameForPrefix(h1, ModelStyleCatalog.DefaultPrefix));
-            Assert.AreEqual("A_H1", ModelStyleCatalog.GetStyleNameForPrefix(h1, "A_"));
-            Assert.AreEqual("A_Link Same", ModelStyleCatalog.GetStyleNameForPrefix(ModelStyleCatalog.FindByRoleKey("LinkSame"), "a_"));
             Assert.AreEqual("Heading 1", ModelStyleCatalog.GetStyleNameForPrefix(h1, ""));
             Assert.AreEqual("Custom_Heading 1", ModelStyleCatalog.GetStyleNameForPrefix(h1, "Custom_"));
+
+            Assert.AreEqual(15, ModelStyleCatalog.BuiltInOverlappingStyles.Count);
+            foreach (string builtInName in new[] { "Title", "Heading 1", "Heading 2", "Heading 3", "Heading 4", "Input", "Output", "Calculation", "Total", "Check Cell", "Note", "Explanatory Text", "Good", "Neutral", "Bad" })
+            {
+                Assert.IsTrue(ModelStyleCatalog.BuiltInOverlappingStyles.Any(d => d.UnprefixedName == builtInName), "Missing built-in overlap: " + builtInName);
+            }
+            Assert.IsTrue(ModelStyleCatalog.TryMapLegacyStyleToCompact("A_H1", out string mappedH1) && mappedH1 == "_H1");
+            Assert.IsTrue(ModelStyleCatalog.TryMapLegacyStyleToCompact("a_link same", out string mappedLink) && mappedLink == "_Link Same");
+            Assert.IsFalse(ModelStyleCatalog.TryMapLegacyStyleToCompact("_Input", out _));
+            Assert.IsFalse(ModelStyleCatalog.TryMapLegacyStyleToCompact("Input", out _));
 
             // 19 Built-in Quick Styles (Q19)
             Assert.AreEqual(19, ModelStyleCatalog.BuiltInQuickStyles.Count);
@@ -219,18 +227,18 @@ namespace OKO.Tests
             Assert.IsTrue(ModelStyleCatalog.BuiltInQuickStyles.Any(q => q.Name == "Explanatory Text"));
             Assert.IsTrue(ModelStyleCatalog.BuiltInQuickStyles.Any(q => q.Name == "Warning Text"));
 
-            // New finance family with legacy recognition; model names must not be finance styles.
+            // Finance family (__* only; legacy Z_/FF recognition dropped; model names must not be finance styles)
             var fin = FinanceStyleCatalog.DefaultAll;
             Assert.AreEqual(26, fin.Count);
             Assert.IsTrue(fin.All(s => s.Name.StartsWith("__", StringComparison.Ordinal)));
             Assert.IsTrue(ModelStyleCatalog.All.All(s => s.CompactName.StartsWith("_", StringComparison.Ordinal) && !s.CompactName.StartsWith("__", StringComparison.Ordinal)));
             Assert.AreEqual(53, fin.Select(s => s.Name).Concat(ModelStyleCatalog.All.Select(s => s.CompactName)).Distinct(StringComparer.OrdinalIgnoreCase).Count());
             Assert.IsTrue(fin.All(s => s.IncludeNumber && !s.IncludeFont && !s.IncludeAlignment && !s.IncludeBorder && !s.IncludePatterns && !s.IncludeProtection));
-            Assert.IsTrue(FinanceStyleCatalog.IsRecognizedFinanceStyleName("Z_0.00"));
             Assert.IsTrue(FinanceStyleCatalog.IsRecognizedFinanceStyleName("__0.00"));
+            Assert.IsFalse(FinanceStyleCatalog.IsRecognizedFinanceStyleName("Z_0.00"));
+            Assert.IsFalse(FinanceStyleCatalog.IsRecognizedFinanceStyleName("FF 0.00"));
             Assert.IsFalse(FinanceStyleCatalog.IsRecognizedFinanceStyleName("_Input"));
-            Assert.AreEqual(FinanceStyleCatalog.FindByName("__0.00").NumberFormat, FinanceStyleCatalog.FindByName("Z_0.00").NumberFormat);
-            Assert.IsTrue(FinanceStyleCatalog.IsRecognizedFinanceStyleName("FF 0.00"));
+            Assert.IsTrue(FinanceStyleCatalog.FindByName("Z_0.00") == null);
         }
 
         [Test]

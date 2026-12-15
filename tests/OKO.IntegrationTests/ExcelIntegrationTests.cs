@@ -606,32 +606,23 @@ namespace OKO.IntegrationTests
             {
                 dynamic cells = legacy.Worksheets[1].Cells;
                 legacy.Styles.Add("A_Link Same");
-                legacy.Styles.Add("Z_0.0m").NumberFormat = "0.000";
-                cells[1, 1].Style = "Normal";
+                legacy.CustomDocumentProperties.Add("OkelyModelStylePrefix", false, 4, "A_");
                 cells[1, 1].Formula = "=1+1";
                 cells[1, 1].NumberFormat = "0.00";
-                cells[1, 2].Style = "Z_0.0m";
-                cells[1, 1].Select();
-                addInObj.InvokeCommand("ApplyModelRole", "LinkSame");
-                ctx.Check("Excel", "Legacy A_ compact suffix works without a prefix property",
-                    Convert.ToString(cells[1, 1].Style.Name) == "A_Link Same" && Convert.ToString(cells[1, 1].Formula) == "=1+1",
-                    "Legacy role did not resolve to the existing style.");
+                cells[1, 1].Style = "A_Link Same";
 
-                legacy.CustomDocumentProperties.Add("OKOModelStylePrefix", false, 4, "A_");
-                cells[1, 1].Style = "Normal";
-                cells[1, 1].NumberFormat = "0.00";
-                addInObj.InvokeCommand("ApplyModelRole", "LinkSame");
-                ctx.Check("Excel", "Saved legacy A_ prefix remains supported",
-                    Convert.ToString(cells[1, 1].Style.Name) == "A_Link Same", "Saved legacy prefix was ignored.");
+                int origInputColor = Convert.ToInt32(legacy.Styles["Input"].Interior.Color);
                 addInObj.InvokeCommand("LoadModelStyles", "");
-                addInObj.InvokeCommand("LoadFinanceStyles", "");
-                ctx.Check("Excel", "Loading underscore families preserves legacy styles and their applied cells",
-                    HasStyle(legacy, "_Link Same") && HasStyle(legacy, "__0.0m") &&
+                int newInputColor = Convert.ToInt32(legacy.Styles["Input"].Interior.Color);
+
+                ctx.Check("Excel", "Insert model styles overwrites overlapping built-in styles, creates _* styles, migrates A_* cells, and removes legacy A_* styles",
+                    HasStyle(legacy, "_Link Same") && !HasStyle(legacy, "A_Link Same") &&
                     Convert.ToString(legacy.CustomDocumentProperties["OKOModelStylePrefix"].Value) == "_" &&
-                    Convert.ToString(cells[1, 1].Style.Name) == "A_Link Same" && Convert.ToString(cells[1, 1].Formula) == "=1+1" &&
+                    Convert.ToString(cells[1, 1].Style.Name) == "_Link Same" &&
+                    Convert.ToString(cells[1, 1].Formula) == "=1+1" &&
                     Convert.ToString(cells[1, 1].NumberFormat) == "0.00" &&
-                    Convert.ToString(cells[1, 2].Style.Name) == "Z_0.0m" && Convert.ToString(cells[1, 2].NumberFormat) == "0.000",
-                    $"Model={cells[1, 1].Style.Name}, Formula={cells[1, 1].Formula}, Format={cells[1, 1].NumberFormat}; Finance={cells[1, 2].Style.Name}, Format={cells[1, 2].NumberFormat}");
+                    newInputColor != origInputColor,
+                    $"Style={cells[1, 1].Style.Name}, HasLegacy={HasStyle(legacy, "A_Link Same")}, Formula={cells[1, 1].Formula}, Format={cells[1, 1].NumberFormat}, InputColor={origInputColor}->{newInputColor}");
             }
             finally { legacy.Close(false); }
         }

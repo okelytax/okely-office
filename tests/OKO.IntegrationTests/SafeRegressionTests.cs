@@ -63,6 +63,7 @@ namespace OKO.IntegrationTests
                 Check(ctx, "Lifecycle", "Wave 4 atomic store lock safety, installer host/JSON validation, journal commit cleanup, and AfterStartup add-in lifecycle", () => Wave4LifecycleAndInstallerHardening(setupAssembly));
                 Check(ctx, "Excel", "Finance Silent registers Ctrl+1 formats with zero styles/palette changes and prompts on first OKO Formats click", ExcelFinanceSilentAndFirstClickPrompt);
                 Check(ctx, "Excel", "Remembered OKO Formats setup preference persists across sessions and resets cleanly", ExcelFinancePromptRememberAndReset);
+                Check(ctx, "Excel", "Insert model styles overwrites 15 built-ins (with restore backup), installs 27 _* styles without fresh-workbook prompts, and migrates/deletes legacy A_* styles", ExcelModelStylesOverwriteBuiltInsAndMigrateLegacyStyles);
                 Check(ctx, "Word", "Template-free Copy/Paste Table Format works across Word, Outlook, and PowerPoint with custom Total Row, First Column, toolbar presets, and per-program defaults", CrossHostTableFormatCopyPastePresetsAndPerHostDefaults);
                 Check(ctx, "Word", "D8 Clean Table stays in the selected story", CleanWordStory);
                 Check(ctx, "Word", "D8 Convert stays in a header and protects fields", ConvertWordStory);
@@ -1525,6 +1526,240 @@ namespace OKO.IntegrationTests
             }
         }
 
+        private static void ExcelModelStylesOverwriteBuiltInsAndMigrateLegacyStyles()
+        {
+            FakeCom MakeFakeStyle(string name, int fillOle = 16777215, int fillPattern = -4142, int fontOle = 0)
+            {
+                var font = new FakeCom()
+                    .Value("Name", "Calibri").Value("Size", 11.0).Value("Bold", false).Value("Italic", false)
+                    .Value("Color", fontOle).Value("Underline", -4142).Value("TintAndShade", 0.0);
+                var borderDict = new Dictionary<int, FakeCom>();
+                var borders = new FakeCom
+                {
+                    OnIndex = args =>
+                    {
+                        int side = Convert.ToInt32(args[0]);
+                        if (!borderDict.TryGetValue(side, out FakeCom b))
+                        {
+                            b = new FakeCom().Value("LineStyle", -4142).Value("Weight", 2).Value("Color", 0);
+                            borderDict[side] = b;
+                        }
+                        return b;
+                    }
+                };
+                return new FakeCom()
+                    .Value("Name", name)
+                    .Value("IncludeNumber", false)
+                    .Value("IncludeFont", true)
+                    .Value("IncludeAlignment", false)
+                    .Value("IncludeBorder", true)
+                    .Value("IncludePatterns", true)
+                    .Value("IncludeProtection", false)
+                    .Value("NumberFormat", "General")
+                    .Value("Font", font)
+                    .Value("Interior", new FakeCom().Value("Pattern", fillPattern).Value("Color", fillOle).Value("TintAndShade", 0.0))
+                    .Value("Borders", borders);
+            }
+
+            FakeCom BuildWorkbook(bool withLegacyStyles, bool protectSheet,
+                out Dictionary<string, FakeCom> styleMap,
+                out Dictionary<string, FakeCom> customProps,
+                out List<FakeCom> xmlParts,
+                out FakeCom legacyCell1,
+                out FakeCom legacyCell2)
+            {
+                var stylesDict = new Dictionary<string, FakeCom>(StringComparer.OrdinalIgnoreCase);
+                styleMap = stylesDict;
+                // Populate all 19 Excel built-in Quick Styles (including the 15 overlapping model styles) with distinct default Excel colours
+                int origInputFillOle = ColorPalette.ToOleColor(System.Drawing.Color.FromArgb(0xFF, 0xCC, 0x99)); // Excel default peach Input
+                foreach (var spec in ModelStyleCatalog.BuiltInQuickStyles)
+                {
+                    int fill = spec.Name == "Input" ? origInputFillOle : 16777215;
+                    int pat = spec.Name == "Input" ? 1 : -4142;
+                    stylesDict[spec.Name] = MakeFakeStyle(spec.Name, fill, pat, 0);
+                }
+
+                if (withLegacyStyles)
+                {
+                    stylesDict["A_Input"] = MakeFakeStyle("A_Input");
+                    stylesDict["A_Link Same"] = MakeFakeStyle("A_Link Same");
+                }
+
+                var stylesObj = new FakeCom
+                {
+                    OnEnumerate = () => stylesDict.Values.ToList().GetEnumerator(),
+                    OnIndex = args =>
+                    {
+                        string k = Convert.ToString(args[0]);
+                        if (!stylesDict.TryGetValue(k, out FakeCom found)) throw new KeyNotFoundException(k);
+                        return found;
+                    }
+                };
+                stylesObj.Method("Add", args =>
+                {
+                    string name = Convert.ToString(args[0]);
+                    FakeCom st = MakeFakeStyle(name);
+                    st.Method("Delete", _ => { stylesDict.Remove(name); return null; });
+                    stylesDict[name] = st;
+                    return st;
+                });
+                foreach (string k in stylesDict.Keys.ToList())
+                {
+                    string captured = k;
+                    stylesDict[captured].Method("Delete", _ => { stylesDict.Remove(captured); return null; });
+                }
+
+                var propsDict = new Dictionary<string, FakeCom>(StringComparer.OrdinalIgnoreCase);
+                customProps = propsDict;
+                if (withLegacyStyles)
+                {
+                    var legProp = new FakeCom().Value("Name", "OkelyModelStylePrefix").Value("Value", "A_");
+                    legProp.Method("Delete", _ => { propsDict.Remove("OkelyModelStylePrefix"); return null; });
+                    propsDict["OkelyModelStylePrefix"] = legProp;
+                }
+                var propsObj = new FakeCom
+                {
+                    OnIndex = args =>
+                    {
+                        string k = Convert.ToString(args[0]);
+                        if (!propsDict.TryGetValue(k, out FakeCom found)) throw new KeyNotFoundException(k);
+                        return found;
+                    }
+                };
+                propsObj.Method("Add", args =>
+                {
+                    string k = Convert.ToString(args[0]);
+                    object v = args[3];
+                    var p = new FakeCom().Value("Name", k).Value("Value", v);
+                    p.Method("Delete", _ => { propsDict.Remove(k); return null; });
+                    propsDict[k] = p;
+                    return p;
+                });
+
+                var xmlList = new List<FakeCom>();
+                xmlParts = xmlList;
+                var partsObj = new FakeCom
+                {
+                    OnGet = n => n == "Count" ? (object)xmlList.Count : null,
+                    OnIndex = args => xmlList[Convert.ToInt32(args[0]) - 1]
+                };
+                partsObj.Method("Add", args =>
+                {
+                    string xml = Convert.ToString(args[0]);
+                    FakeCom item = null;
+                    item = new FakeCom()
+                        .Value("NamespaceURI", "urn:oko:excel:profile-quick-styles:v1")
+                        .Value("XML", xml)
+                        .Method("Delete", _ => { xmlList.Remove(item); return null; });
+                    xmlList.Add(item);
+                    return item;
+                });
+
+                FakeCom MakeCell(string initialStyle, string formula, string numFmt)
+                {
+                    var cell = new FakeCom().Value("Formula", formula).Value("NumberFormat", numFmt);
+                    cell.Values["Style"] = stylesDict[initialStyle];
+                    cell.OnSet = (prop, val) =>
+                    {
+                        if (prop == "Style" && val is string styleName)
+                        {
+                            cell.Values["Style"] = stylesDict[styleName];
+                        }
+                        else
+                        {
+                            cell.Values[prop] = val;
+                        }
+                    };
+                    return cell;
+                }
+
+                legacyCell1 = withLegacyStyles ? MakeCell("A_Link Same", "=1+1", "0.00") : MakeCell("Normal", "", "General");
+                legacyCell2 = withLegacyStyles ? MakeCell("A_Input", "123", "#,##0") : MakeCell("Normal", "", "General");
+                var used = new FakeCom().Value("CountLarge", 2L).Value("Cells", new FakeList(legacyCell1, legacyCell2));
+                var ws = new FakeCom().Value("Name", "Sheet1").Value("ProtectContents", protectSheet).Value("UsedRange", used);
+
+                return new FakeCom()
+                    .Value("Name", "ModelBook.xlsx")
+                    .Value("FullName", @"C:\Temp\ModelBook.xlsx")
+                    .Value("Styles", stylesObj)
+                    .Value("CustomDocumentProperties", propsObj)
+                    .Value("CustomXMLParts", partsObj)
+                    .Value("Worksheets", new FakeList(ws));
+            }
+
+            try
+            {
+                // 1. Fresh workbook: LoadModelStyles runs with 0 confirmation prompts, creates 27 _* styles, overwrites all 15 built-ins, and saves backup XML
+                var wb1 = BuildWorkbook(withLegacyStyles: false, protectSheet: false, out var styles1, out var props1, out var xml1, out _, out _);
+                int origInputFill = Convert.ToInt32(((FakeCom)styles1["Input"].Values["Interior"]).Values["Color"]);
+                var hook1 = new CountingConfirmHook(result: true);
+                UiPrompts.AutomationHook = hook1;
+
+                var app1 = new FakeCom().Value("ActiveWorkbook", wb1).Value("ScreenUpdating", true);
+                object ctrl1 = Create("Excel", "ExcelController", app1);
+                Call(ctrl1, "ExecuteStyleAction", "LoadModelStyles");
+
+                Require(hook1.ConfirmCount == 0); // Zero popup for Excel's untouched built-in defaults!
+                foreach (var def in ModelStyleCatalog.All)
+                {
+                    Require(styles1.ContainsKey(def.CompactName));
+                }
+                foreach (var def in ModelStyleCatalog.BuiltInOverlappingStyles)
+                {
+                    Require(styles1.ContainsKey(def.UnprefixedName));
+                    Require(!Convert.ToBoolean(styles1[def.UnprefixedName].Values["IncludeNumber"]));
+                    Require(!Convert.ToBoolean(styles1[def.UnprefixedName].Values["IncludeAlignment"]));
+                }
+                int updatedInputFill = Convert.ToInt32(((FakeCom)styles1["Input"].Values["Interior"]).Values["Color"]);
+                int compactInputFill = Convert.ToInt32(((FakeCom)styles1["_Input"].Values["Interior"]).Values["Color"]);
+                Require(updatedInputFill != origInputFill && updatedInputFill == compactInputFill);
+                Require(xml1.Count == 1 && Convert.ToString(xml1[0].Values["XML"]).Contains("<Styles>"));
+                Require(Convert.ToString(props1["OKOModelStylePrefix"].Values["Value"]) == "_");
+
+                // 2. Second click on same workbook MUST prompt for confirmation (and Cancel leaves styles intact)
+                var cancelHook = new CountingConfirmHook(result: false);
+                UiPrompts.AutomationHook = cancelHook;
+                Call(ctrl1, "ExecuteStyleAction", "LoadModelStyles");
+                Require(cancelHook.ConfirmCount == 1);
+
+                // 3. Restore Built-in Excel Styles reverts Input back to its exact original pre-OKO fill from saved XML backup with 0 modified-warning prompts
+                var restoreHook = new CountingConfirmHook(result: true);
+                UiPrompts.AutomationHook = restoreHook;
+                Call(ctrl1, "ExecuteStyleAction", "ResetProfileQuickStyles");
+                Require(restoreHook.ConfirmCount == 0);
+                Require(Convert.ToInt32(((FakeCom)styles1["Input"].Values["Interior"]).Values["Color"]) == origInputFill);
+                Require(xml1.Count == 0);
+
+                // 4. Older workbook with legacy A_* styles: cells migrate to _* preserving formulas/formats, A_* styles & OkelyModelStylePrefix deleted
+                var wb2 = BuildWorkbook(withLegacyStyles: true, protectSheet: false, out var styles2, out var props2, out _, out var legCell1, out var legCell2);
+                var hook2 = new CountingConfirmHook(result: true);
+                UiPrompts.AutomationHook = hook2;
+                var app2 = new FakeCom().Value("ActiveWorkbook", wb2).Value("ScreenUpdating", true);
+                object ctrl2 = Create("Excel", "ExcelController", app2);
+                Call(ctrl2, "ExecuteStyleAction", "LoadModelStyles");
+
+                Require(hook2.ConfirmCount == 0);
+                Require(styles2.ContainsKey("_Link Same") && styles2.ContainsKey("_Input"));
+                Require(!styles2.ContainsKey("A_Link Same") && !styles2.ContainsKey("A_Input"));
+                Require(!props2.ContainsKey("OkelyModelStylePrefix"));
+                Require(Convert.ToString(((FakeCom)legCell1.Values["Style"]).Values["Name"]) == "_Link Same");
+                Require(Convert.ToString(legCell1.Values["Formula"]) == "=1+1");
+                Require(Convert.ToString(legCell1.Values["NumberFormat"]) == "0.00");
+                Require(Convert.ToString(((FakeCom)legCell2.Values["Style"]).Values["Name"]) == "_Input");
+
+                // 5. Protected worksheet safety: legacy A_* styles are NOT deleted when a sheet is protected (prevents silent reset to Normal)
+                var wb3 = BuildWorkbook(withLegacyStyles: true, protectSheet: true, out var styles3, out _, out _, out _, out _);
+                var app3 = new FakeCom().Value("ActiveWorkbook", wb3).Value("ScreenUpdating", true);
+                object ctrl3 = Create("Excel", "ExcelController", app3);
+                Call(ctrl3, "ExecuteStyleAction", "LoadModelStyles");
+                Require(styles3.ContainsKey("_Input") && styles3.ContainsKey("A_Input"));
+            }
+            finally
+            {
+                UiPrompts.AutomationHook = null;
+            }
+        }
+
         private static object WordController(FakeCom selection, FakeCom doc)
         {
             var app = new FakeCom().Value("Documents", new FakeList(doc)).Value("ActiveWindow", new FakeCom().Value("Selection", selection).Value("Document", doc));
@@ -2931,6 +3166,21 @@ namespace OKO.IntegrationTests
         public BasisPointsChoice PromptBasisPoints() => BasisPointsChoice.Cancel;
         public List<string> PromptNamePicker(IReadOnlyList<DefinedNameSpec> names) => null;
         public SaveFolderChoice PromptSaveFolder(string currentFolder, string defaultDownloads) => _handler(currentFolder, defaultDownloads);
+        public FinanceFormatPromptResult PromptFinanceFormatMode() => new FinanceFormatPromptResult { Action = FinanceFormatPromptAction.FormatSelectionOnly };
+        public void Notify(string level, string title, string message) { }
+    }
+
+    internal sealed class CountingConfirmHook : IUiAutomationHook
+    {
+        private readonly bool _result;
+        public int ConfirmCount { get; private set; }
+        public CountingConfirmHook(bool result) { _result = result; }
+        public bool? Confirm(string title, string message) { ConfirmCount++; return _result; }
+        public string PromptText(string title, string prompt, string initial) => initial;
+        public ConvertAmountsOptions PromptConvertAmounts(bool showPlainGeneralOptIn) => null;
+        public BasisPointsChoice PromptBasisPoints() => BasisPointsChoice.Cancel;
+        public List<string> PromptNamePicker(IReadOnlyList<DefinedNameSpec> names) => null;
+        public SaveFolderChoice PromptSaveFolder(string currentFolder, string defaultDownloads) => null;
         public FinanceFormatPromptResult PromptFinanceFormatMode() => new FinanceFormatPromptResult { Action = FinanceFormatPromptAction.FormatSelectionOnly };
         public void Notify(string level, string title, string message) { }
     }

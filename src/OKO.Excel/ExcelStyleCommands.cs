@@ -122,6 +122,8 @@ namespace OKO.Excel
 
             var defs = ModelStyleCatalog.All;
             var existingNames = GetWorkbookStyleNames(wb);
+
+            // Check collisions only against OKO's own target custom styles (never prompt for Excel's untouched built-in defaults).
             var collisions = defs
                 .Select(d => ModelStyleCatalog.GetStyleName(d, useUnprefixed))
                 .Where(n => existingNames.Contains(n))
@@ -131,7 +133,7 @@ namespace OKO.Excel
             {
                 string preview = string.Join(", ", collisions.Take(10)) + (collisions.Count > 10 ? $" (+{collisions.Count - 10} more)" : "");
                 if (!UiPrompts.ShowConfirm("OKO - Update Existing Model Styles",
-                    $"The active workbook already contains {collisions.Count} matching style(s): {preview}.\n\n" +
+                    $"The active workbook already contains {collisions.Count} matching OKO model style(s): {preview}.\n\n" +
                     "Updating existing style definitions may change the appearance of cells currently using them. Unrelated styles will be preserved.\n\nProceed?"))
                 {
                     return;
@@ -140,37 +142,52 @@ namespace OKO.Excel
 
             ReadWorkbookNormalFont(wb, out string baseFontName, out double baseFontSize);
 
-            foreach (ModelStyleDefinition def in defs)
+            // Snapshot Excel's pre-OKO built-in styles into CustomXMLParts before overwriting the 15 overlapping built-ins,
+            // so Style Options -> Restore Built-in Excel Styles can revert them anytime.
+            string marker = string.IsNullOrWhiteSpace(_ctrl.Profile.ModelBackupMarker)
+                ? ProfileConfig.DefaultModelBackupMarker
+                : _ctrl.Profile.ModelBackupMarker;
+            string preBackupStylesXml = CaptureOrPreserveQuickStylesBackupBeforeBuiltInOverwrite(wb, marker, out dynamic priorBackupPart);
+
+            try
             {
-                string styleName = ModelStyleCatalog.GetStyleName(def, useUnprefixed);
-                dynamic style = GetOrAddStyle(wb, styleName);
-
-                // Strictly preserve number format, alignment, wrapping, and protection!
-                style.IncludeNumber = false;
-                style.IncludeAlignment = false;
-                style.IncludeProtection = false;
-                style.IncludeFont = true;
-                style.IncludePatterns = true;
-                style.IncludeBorder = true;
-
-                style.Font.Name = baseFontName;
-                style.Font.Size = Math.Max(6.0, baseFontSize + def.SizeOffsetPt);
-                style.Font.Bold = def.Bold;
-                style.Font.Italic = def.Italic;
-                style.Font.Color = ColorPalette.ToOleColor(def.ResolveFontColor(_ctrl.Profile));
-
-                Color? fill = def.ResolveFillColor(_ctrl.Profile);
-                if (fill.HasValue)
+                // 1. Create / update all 27 compact _* OKO model styles
+                foreach (ModelStyleDefinition def in defs)
                 {
-                    style.Interior.Pattern = 1; // xlPatternSolid
-                    style.Interior.Color = ColorPalette.ToOleColor(fill.Value);
-                }
-                else
-                {
-                    style.Interior.Pattern = -4142; // xlPatternNone
+                    string styleName = ModelStyleCatalog.GetStyleName(def, useUnprefixed);
+                    dynamic style = GetOrAddStyle(wb, styleName);
+                    ApplyModelStyleDefinition(style, def, baseFontName, baseFontSize);
                 }
 
-                ApplyFourBorders(style, def.LeftBorder, def.TopBorder, def.BottomBorder, def.RightBorder, ColorPalette.ToOleColor(def.ResolveBorderColor(_ctrl.Profile)));
+                // 2. Overwrite Excel's 15 overlapping built-in model styles in place (Title, Heading 1-4, Input, Output,
+                //    Calculation, Total, Check Cell, Note, Explanatory Text, Good, Neutral, Bad) so native Excel styles match OKO!
+                if (!useUnprefixed)
+                {
+                    foreach (ModelStyleDefinition def in ModelStyleCatalog.BuiltInOverlappingStyles)
+                    {
+                        if (!WorkbookHasStyle(wb, def.UnprefixedName)) continue;
+                        try
+                        {
+                            dynamic builtInStyle = wb.Styles[def.UnprefixedName];
+                            ApplyModelStyleDefinition(builtInStyle, def, baseFontName, baseFontSize);
+                        }
+                        catch { }
+                    }
+                }
+
+                // Refresh the Custom XML backup signature so Restore Built-in Excel Styles restores cleanly without false modified warnings.
+                PersistQuickStylesBackupAfterBuiltInOverwrite(wb, marker, preBackupStylesXml, priorBackupPart);
+
+                // 3. Migrate cells using legacy A_* model styles to their new _* equivalents, then delete the legacy A_* styles
+                //    (preserving legacy styles on any workbook with protected sheets that could not be safely migrated).
+                if (!useUnprefixed)
+                {
+                    MigrateAndDeleteLegacyModelStyles(wb, existingNames);
+                }
+            }
+            finally
+            {
+                ComHelper.SafeRelease((object)priorBackupPart);
             }
 
             string prefix = useUnprefixed ? string.Empty : ModelStyleCatalog.DefaultPrefix;
@@ -184,6 +201,231 @@ namespace OKO.Excel
                 _workbookPrefixCache[prefixKey] = prefix;
             }
             SaveWorkbookPrefixProperty(wb, prefix);
+            try { wb.CustomDocumentProperties[LegacyModelStylePrefixPropertyName].Delete(); } catch { }
+        }
+
+        private void ApplyModelStyleDefinition(dynamic style, ModelStyleDefinition def, string baseFontName, double baseFontSize)
+        {
+            // Strictly preserve number format, alignment, wrapping, and protection!
+            style.IncludeNumber = false;
+            style.IncludeAlignment = false;
+            style.IncludeProtection = false;
+            style.IncludeFont = true;
+            style.IncludePatterns = true;
+            style.IncludeBorder = true;
+
+            style.Font.Name = baseFontName;
+            style.Font.Size = Math.Max(6.0, baseFontSize + def.SizeOffsetPt);
+            style.Font.Bold = def.Bold;
+            style.Font.Italic = def.Italic;
+            try { style.Font.TintAndShade = 0.0; } catch { }
+            style.Font.Color = ColorPalette.ToOleColor(def.ResolveFontColor(_ctrl.Profile));
+
+            Color? fill = def.ResolveFillColor(_ctrl.Profile);
+            if (fill.HasValue)
+            {
+                style.Interior.Pattern = 1; // xlPatternSolid
+                try { style.Interior.TintAndShade = 0.0; } catch { }
+                style.Interior.Color = ColorPalette.ToOleColor(fill.Value);
+            }
+            else
+            {
+                style.Interior.Pattern = -4142; // xlPatternNone
+            }
+
+            ApplyFourBorders(style, def.LeftBorder, def.TopBorder, def.BottomBorder, def.RightBorder, ColorPalette.ToOleColor(def.ResolveBorderColor(_ctrl.Profile)));
+        }
+
+        private string CaptureOrPreserveQuickStylesBackupBeforeBuiltInOverwrite(dynamic wb, string marker, out dynamic priorBackupPart)
+        {
+            priorBackupPart = null;
+            try
+            {
+                priorBackupPart = FindQuickStyleBackupXmlPart(wb, marker);
+                if (priorBackupPart != null)
+                {
+                    string inner = ExtractInnerStylesXml(Convert.ToString(priorBackupPart.XML));
+                    if (!string.IsNullOrWhiteSpace(inner)) return inner;
+                }
+                return CaptureBuiltInQuickStylesBackupXml(wb);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private void PersistQuickStylesBackupAfterBuiltInOverwrite(dynamic wb, string marker, string preBackupStylesXml, dynamic priorBackupPart)
+        {
+            if (string.IsNullOrWhiteSpace(preBackupStylesXml)) return;
+            dynamic addParts = null;
+            dynamic completedPart = null;
+            try
+            {
+                string signature = ComputeQuickStylesSignature(wb);
+                string fullXml =
+                    $"<OKOProfileQuickStyles xmlns=\"{QuickStyleBackupXmlNamespace}\" marker=\"{SecurityEscape(marker)}\" " +
+                    $"profile=\"{SecurityEscape(_ctrl.Profile.Label)}\" signature=\"{signature}\">" +
+                    preBackupStylesXml +
+                    "</OKOProfileQuickStyles>";
+                addParts = wb.CustomXMLParts;
+                if (addParts == null) return;
+                completedPart = addParts.Add(fullXml);
+                if (completedPart != null &&
+                    string.Equals(ExtractXmlAttribute(Convert.ToString(completedPart.XML), "signature"), signature, StringComparison.Ordinal) &&
+                    priorBackupPart != null)
+                {
+                    try { priorBackupPart.Delete(); } catch { }
+                }
+            }
+            catch { }
+            finally
+            {
+                ComHelper.SafeRelease((object)completedPart);
+                ComHelper.SafeRelease((object)addParts);
+            }
+        }
+
+        private void MigrateAndDeleteLegacyModelStyles(dynamic wb, HashSet<string> existingStyleNames)
+        {
+            var legacyMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string existing in existingStyleNames)
+            {
+                if (ModelStyleCatalog.TryMapLegacyStyleToCompact(existing, out string newCompact))
+                {
+                    legacyMap[existing] = newCompact;
+                }
+            }
+            if (legacyMap.Count == 0) return;
+
+            bool anyProtectedSheet = false;
+            var failedLegacyStyles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            bool origUpdating = true;
+            bool hasUpdating = false;
+            try
+            {
+                origUpdating = Convert.ToBoolean(_ctrl.App.ScreenUpdating);
+                hasUpdating = true;
+                _ctrl.App.ScreenUpdating = false;
+            }
+            catch { }
+
+            try
+            {
+                dynamic worksheets = null;
+                try { worksheets = wb.Worksheets; } catch { }
+                if (worksheets != null)
+                {
+                    foreach (dynamic ws in worksheets)
+                    {
+                        bool isProtected = false;
+                        try { isProtected = Convert.ToBoolean(ws.ProtectContents); } catch { }
+                        if (isProtected)
+                        {
+                            anyProtectedSheet = true;
+                            continue;
+                        }
+
+                        dynamic used = null;
+                        try { used = ws.UsedRange; } catch { }
+                        if (used == null) continue;
+
+                        try
+                        {
+                            long cellCount = 0;
+                            try { cellCount = Convert.ToInt64(used.CountLarge); } catch { }
+                            bool usedRowFastPath = false;
+                            if (cellCount > 2000L)
+                            {
+                                try
+                                {
+                                    foreach (dynamic row in used.Rows)
+                                    {
+                                        object rowStyleObj = null;
+                                        try { rowStyleObj = row.Style; } catch { }
+                                        if (rowStyleObj != null && !(rowStyleObj is DBNull))
+                                        {
+                                            string rowStyleName = null;
+                                            try { rowStyleName = Convert.ToString(((dynamic)rowStyleObj).Name); } catch { }
+                                            if (!string.IsNullOrEmpty(rowStyleName) && legacyMap.TryGetValue(rowStyleName, out string rowTarget))
+                                            {
+                                                try { row.Style = rowTarget; }
+                                                catch { failedLegacyStyles.Add(rowStyleName); }
+                                            }
+                                            continue;
+                                        }
+                                        MigrateRangeCellsFromLegacyStyles(row.Cells, legacyMap, failedLegacyStyles);
+                                    }
+                                    usedRowFastPath = true;
+                                }
+                                catch { }
+                            }
+                            if (!usedRowFastPath)
+                            {
+                                MigrateRangeCellsFromLegacyStyles(used.Cells, legacyMap, failedLegacyStyles);
+                            }
+                        }
+                        catch
+                        {
+                            anyProtectedSheet = true;
+                        }
+                    }
+                }
+
+                // Delete migrated legacy A_* styles only when every worksheet was safely scanned (preventing silent Normal reset on protected sheets).
+                if (!anyProtectedSheet)
+                {
+                    foreach (string legacyName in legacyMap.Keys)
+                    {
+                        if (failedLegacyStyles.Contains(legacyName)) continue;
+                        try
+                        {
+                            if (WorkbookHasStyle(wb, legacyName))
+                            {
+                                wb.Styles[legacyName].Delete();
+                            }
+                        }
+                        catch { }
+                    }
+                }
+            }
+            finally
+            {
+                if (hasUpdating)
+                {
+                    try { _ctrl.App.ScreenUpdating = origUpdating; } catch { }
+                }
+            }
+
+            if (anyProtectedSheet || failedLegacyStyles.Count > 0)
+            {
+                UiPrompts.ShowInfo("OKO - Legacy Model Styles",
+                    "Installed OKO model styles and migrated unprotected sheets. One or more legacy A_* styles were kept because this workbook contains protected sheets or locked cells.");
+            }
+        }
+
+        private static void MigrateRangeCellsFromLegacyStyles(
+            dynamic cells,
+            Dictionary<string, string> legacyMap,
+            HashSet<string> failedLegacyStyles)
+        {
+            foreach (dynamic cell in cells)
+            {
+                string curStyleName = null;
+                try { curStyleName = Convert.ToString(cell.Style.Name); } catch { }
+                if (!string.IsNullOrEmpty(curStyleName) && legacyMap.TryGetValue(curStyleName, out string targetCompact))
+                {
+                    try
+                    {
+                        cell.Style = targetCompact;
+                    }
+                    catch
+                    {
+                        failedLegacyStyles.Add(curStyleName);
+                    }
+                }
+            }
         }
 
         public void InstallWorkbookPaletteColors(bool notify = true)
@@ -723,7 +965,7 @@ namespace OKO.Excel
                 {
                     doc.Load(xr);
                 }
-                XmlNodeList nodes = doc.SelectNodes("//Styles/Style");
+                XmlNodeList nodes = doc.SelectNodes("//*[local-name()='Styles']/*[local-name()='Style']");
                 if (nodes == null || nodes.Count == 0) return false;
 
                 foreach (XmlNode node in nodes)
@@ -1353,30 +1595,26 @@ namespace OKO.Excel
 
         private string ResolveWorkbookPrefix(dynamic wb)
         {
-            foreach (string propName in new[] { ModelStylePrefixPropertyName, LegacyModelStylePrefixPropertyName })
+            try
             {
-                try
+                object val = wb.CustomDocumentProperties[ModelStylePrefixPropertyName].Value;
+                if (val != null)
                 {
-                    object val = wb.CustomDocumentProperties[propName].Value;
-                    if (val != null)
+                    string saved = Convert.ToString(val) ?? string.Empty;
+                    if (!string.Equals(saved, ModelStyleCatalog.LegacyPrefix, StringComparison.OrdinalIgnoreCase))
                     {
-                        return Convert.ToString(val) ?? string.Empty;
+                        return saved;
                     }
                 }
-                catch { }
             }
+            catch { }
 
             string wbKey = GetActiveWorkbookKey();
-            if (_workbookPrefixCache.TryGetValue(wbKey, out string cached))
+            if (_workbookPrefixCache.TryGetValue(wbKey, out string cached) &&
+                !string.Equals(cached, ModelStyleCatalog.LegacyPrefix, StringComparison.OrdinalIgnoreCase))
             {
                 return cached;
             }
-            // Workbooks predating the prefix property can still use their legacy styles.
-            // Prefer the current family when both are present; never rename applied styles.
-            var names = GetWorkbookStyleNames(wb);
-            if (!ModelStyleCatalog.All.Any(d => names.Contains(d.CompactName)) &&
-                ModelStyleCatalog.All.Any(d => names.Contains(ModelStyleCatalog.GetStyleNameForPrefix(d, ModelStyleCatalog.LegacyPrefix))))
-                return ModelStyleCatalog.LegacyPrefix;
             return ModelStyleCatalog.DefaultPrefix;
         }
 
