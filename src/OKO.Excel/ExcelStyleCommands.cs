@@ -219,8 +219,7 @@ namespace OKO.Excel
                 }
             }
 
-            ApplyPaletteSlots(wb);
-
+            // Do not overwrite workbook palette slots 10/11 (none of the 26 __* finance styles use [Color10]/[Color11]).
             foreach (FinanceStyleDefinition def in defs)
             {
                 dynamic style = GetOrAddStyle(wb, def.Name);
@@ -403,7 +402,8 @@ namespace OKO.Excel
                     {
                         _ctrl.SetFinanceFormatPreference(FinanceFormatSetupMode.FormatSelectionOnly);
                     }
-                    SaveWorkbookFinanceFormatMode(wb, FinanceFormatSetupMode.FormatSelectionOnly);
+                    // Keep FormatSelectionOnly strictly in memory (zero CustomDocumentProperties write / zero workbook dirtying).
+                    CacheWorkbookFinanceFormatMode(wb, FinanceFormatSetupMode.FormatSelectionOnly);
                     return true;
 
                 default:
@@ -482,13 +482,15 @@ namespace OKO.Excel
             if (!enable)
             {
                 bool showedModifiedWarning = false;
+                string backupXml = null;
                 dynamic existingPart = null;
                 try
                 {
                     existingPart = FindQuickStyleBackupXmlPart(wb, marker);
                     if (existingPart != null)
                     {
-                        string storedSignature = ExtractXmlAttribute(Convert.ToString(existingPart.XML), "signature");
+                        backupXml = Convert.ToString(existingPart.XML);
+                        string storedSignature = ExtractXmlAttribute(backupXml, "signature");
                         string currentSignature = ComputeQuickStylesSignature(wb);
                         if (!string.IsNullOrEmpty(storedSignature) &&
                             !string.Equals(storedSignature, currentSignature, StringComparison.OrdinalIgnoreCase))
@@ -496,10 +498,19 @@ namespace OKO.Excel
                             showedModifiedWarning = true;
                             if (!UiPrompts.ShowConfirm("OKO - Restore Built-in Excel Styles",
                                 "One or more built-in Excel styles appear to have been modified since the profile was applied.\n\n" +
-                                "Restoring built-in Excel styles will replace the 19 built-in styles with fresh Excel defaults, which may overwrite later edits. Continue?"))
+                                "Restoring built-in Excel styles will overwrite later edits on those 19 styles. Continue?"))
                             {
                                 return;
                             }
+                        }
+                    }
+                    else
+                    {
+                        if (!UiPrompts.ShowConfirm("OKO - Restore Built-in Excel Styles",
+                            "No OKO style backup was found in this workbook.\n\n" +
+                            "Continuing will reset Excel's 19 built-in styles (including Normal) to fresh blank-workbook defaults. Continue?"))
+                        {
+                            return;
                         }
                     }
                 }
@@ -508,13 +519,21 @@ namespace OKO.Excel
                     ComHelper.SafeRelease((object)existingPart);
                 }
 
-                if (ResetBuiltInQuickStylesToFreshExcelDefaults(wb))
+                // Prefer restoring the workbook's exact original styles from the saved <Styles> backup (zero temp workbook spawn!).
+                bool restored = TryRestoreBuiltInQuickStylesFromBackupXml(wb, backupXml, out bool hadBackupStyles);
+                if (!hadBackupStyles)
+                {
+                    restored = ResetBuiltInQuickStylesToFreshExcelDefaults(wb);
+                }
+                if (restored)
                 {
                     DeleteQuickStyleBackupXmlParts(wb, marker);
                     if (!showedModifiedWarning)
                     {
                         UiPrompts.ShowInfo("OKO - Restore Built-in Excel Styles",
-                            "Restored built-in Excel Cell Styles to fresh Excel defaults.");
+                            hadBackupStyles
+                                ? "Restored the workbook's original built-in Excel Cell Styles from backup."
+                                : "Restored built-in Excel Cell Styles to fresh Excel defaults.");
                     }
                 }
                 return;
@@ -677,16 +696,116 @@ namespace OKO.Excel
             }
         }
 
+        private bool TryRestoreBuiltInQuickStylesFromBackupXml(dynamic wb, string backupXml, out bool hadBackupStyles)
+        {
+            hadBackupStyles = false;
+            if (string.IsNullOrWhiteSpace(backupXml)) return false;
+
+            var parsedStyles = new Dictionary<string, StyleAppearance>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                var doc = new XmlDocument { XmlResolver = null };
+                using (var sr = new System.IO.StringReader(backupXml))
+                using (var xr = XmlReader.Create(sr, new XmlReaderSettings
+                {
+                    DtdProcessing = DtdProcessing.Prohibit,
+                    XmlResolver = null,
+                    MaxCharactersInDocument = 4 * 1024 * 1024
+                }))
+                {
+                    doc.Load(xr);
+                }
+                XmlNodeList nodes = doc.SelectNodes("//Styles/Style");
+                if (nodes == null || nodes.Count == 0) return false;
+
+                foreach (XmlNode node in nodes)
+                {
+                    if (!(node is XmlElement el)) continue;
+                    string name = el.GetAttribute("name");
+                    if (string.IsNullOrWhiteSpace(name)) continue;
+
+                    var app = new StyleAppearance
+                    {
+                        FontName = el.GetAttribute("fontName"),
+                        FontSize = double.TryParse(el.GetAttribute("fontSize"), NumberStyles.Float, CultureInfo.InvariantCulture, out double fs) ? fs : 11.0,
+                        Bold = bool.TryParse(el.GetAttribute("bold"), out bool b) && b,
+                        Italic = bool.TryParse(el.GetAttribute("italic"), out bool it) && it,
+                        Underline = int.TryParse(el.GetAttribute("underline"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int ul) ? ul : -4142,
+                        FontColor = int.TryParse(el.GetAttribute("fontColor"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int fc) ? fc : 0,
+                        IncludeFont = !bool.TryParse(el.GetAttribute("includeFont"), out bool incF) || incF,
+                        IncludePatterns = !bool.TryParse(el.GetAttribute("includePatterns"), out bool incP) || incP,
+                        IncludeBorder = !bool.TryParse(el.GetAttribute("includeBorder"), out bool incB) || incB,
+                        Pattern = int.TryParse(el.GetAttribute("fillPattern"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int pat) ? pat : -4142,
+                        FillColor = int.TryParse(el.GetAttribute("fillColor"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int fillCol) ? fillCol : -1
+                    };
+
+                    string bordersAttr = el.GetAttribute("borders") ?? string.Empty;
+                    foreach (string seg in bordersAttr.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        string[] parts = seg.Split(':');
+                        if (parts.Length >= 2 && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int edgeId))
+                        {
+                            if (string.Equals(parts[1], "none", StringComparison.OrdinalIgnoreCase))
+                            {
+                                app.Borders.Add(new[] { edgeId, -4142 });
+                            }
+                            else if (parts.Length >= 4 &&
+                                int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int ls) &&
+                                int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int wt) &&
+                                int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out int col))
+                            {
+                                app.Borders.Add(new[] { edgeId, ls, wt, col });
+                            }
+                        }
+                    }
+                    parsedStyles[name] = app;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+
+            if (parsedStyles.Count == 0) return false;
+            hadBackupStyles = true;
+
+            bool prevUpdating = true;
+            try
+            {
+                try { prevUpdating = Convert.ToBoolean(_ctrl.App.ScreenUpdating); _ctrl.App.ScreenUpdating = false; } catch { }
+                foreach (var kvp in parsedStyles)
+                {
+                    if (!WorkbookHasStyle(wb, kvp.Key)) continue;
+                    WriteStyleAppearance(kvp.Value, wb.Styles[kvp.Key]);
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                try { _ctrl.App.ScreenUpdating = prevUpdating; } catch { }
+                UiPrompts.ShowError("OKO - Restore Built-in Excel Styles",
+                    "Could not restore built-in Excel Cell Styles from backup. Recovery XML was retained: " + ex.Message);
+                return false;
+            }
+            finally
+            {
+                try { _ctrl.App.ScreenUpdating = prevUpdating; } catch { }
+            }
+        }
+
         private bool ResetBuiltInQuickStylesToFreshExcelDefaults(dynamic wb)
         {
             dynamic tempWb = null;
             bool prevAlerts = true;
             bool prevUpdating = true;
+            bool prevEvents = true;
             string phase = "opening fresh defaults";
+            string failureMessage = null;
             try
             {
                 prevAlerts = Convert.ToBoolean(_ctrl.App.DisplayAlerts);
                 prevUpdating = Convert.ToBoolean(_ctrl.App.ScreenUpdating);
+                try { prevEvents = Convert.ToBoolean(_ctrl.App.EnableEvents); _ctrl.App.EnableEvents = false; } catch { }
                 _ctrl.App.DisplayAlerts = false;
                 _ctrl.App.ScreenUpdating = false;
 
@@ -723,8 +842,7 @@ namespace OKO.Excel
             }
             catch (Exception ex)
             {
-                UiPrompts.ShowError("OKO - Restore Built-in Excel Styles",
-                    "Could not restore built-in Excel Cell Styles to fresh defaults while " + phase + ". Recovery XML was retained: " + ex.Message);
+                failureMessage = "Could not restore built-in Excel Cell Styles to fresh defaults while " + phase + ". Recovery XML was retained: " + ex.Message;
                 return false;
             }
             finally
@@ -735,8 +853,13 @@ namespace OKO.Excel
                     ComHelper.SafeRelease((object)tempWb);
                 }
                 try { wb.Activate(); } catch { }
+                try { _ctrl.App.EnableEvents = prevEvents; } catch { }
                 try { _ctrl.App.DisplayAlerts = prevAlerts; } catch { }
                 try { _ctrl.App.ScreenUpdating = prevUpdating; } catch { }
+                if (failureMessage != null)
+                {
+                    UiPrompts.ShowError("OKO - Restore Built-in Excel Styles", failureMessage);
+                }
             }
         }
 
@@ -793,17 +916,25 @@ namespace OKO.Excel
 
         private static void WriteStyleAppearance(StyleAppearance source, dynamic target)
         {
-            target.IncludeFont = source.IncludeFont; target.IncludePatterns = source.IncludePatterns; target.IncludeBorder = source.IncludeBorder;
-            target.Font.Name = source.FontName; target.Font.Size = source.FontSize;
-            target.Font.Bold = source.Bold; target.Font.Italic = source.Italic;
-            target.Font.Underline = source.Underline; target.Font.Color = source.FontColor; target.Font.TintAndShade = source.FontTint;
+            // Write Font/Interior/Borders BEFORE Include* flags because setting Interior.Pattern or Borders.LineStyle
+            // in Excel COM implicitly flips IncludePatterns / IncludeBorder back to true.
+            // Do not re-apply Font.TintAndShade / Interior.TintAndShade after writing resolved RGB Font.Color / Interior.Color.
+            if (!string.IsNullOrEmpty(source.FontName)) target.Font.Name = source.FontName;
+            if (source.FontSize > 0) target.Font.Size = source.FontSize;
+            target.Font.Bold = source.Bold;
+            target.Font.Italic = source.Italic;
+            target.Font.Underline = source.Underline;
+            target.Font.Color = source.FontColor;
             target.Interior.Pattern = source.Pattern;
-            if (source.Pattern != -4142) { target.Interior.Color = source.FillColor; target.Interior.TintAndShade = source.FillTint; }
+            if (source.Pattern != -4142 && source.FillColor >= 0) { target.Interior.Color = source.FillColor; }
             foreach (int[] border in source.Borders)
             {
                 target.Borders[border[0]].LineStyle = border[1];
                 if (border.Length == 4) { target.Borders[border[0]].Weight = border[2]; target.Borders[border[0]].Color = border[3]; }
             }
+            target.IncludeFont = source.IncludeFont;
+            target.IncludePatterns = source.IncludePatterns;
+            target.IncludeBorder = source.IncludeBorder;
         }
 
         private static string CaptureBuiltInQuickStylesBackupXml(dynamic wb)
@@ -1046,26 +1177,10 @@ namespace OKO.Excel
                 if (WorkbookHasStyle(wb, "Normal"))
                 {
                     dynamic normal = wb.Styles["Normal"];
-                    bool origNum = Convert.ToBoolean(normal.IncludeNumber);
-                    bool origAlign = Convert.ToBoolean(normal.IncludeAlignment);
-                    bool origProt = Convert.ToBoolean(normal.IncludeProtection);
-                    try
-                    {
-                        dynamic local = GetOrAddStyle(wb, "OKO Workbook Normal");
-                        CopyAppearanceOnly(normal, local);
-                        AssignStyleIncludingHiddenRows(rng, local.Name);
-                        ResetDirectAppearanceOverrides(rng, local);
-                    }
-                    finally
-                    {
-                        try
-                        {
-                            normal.IncludeNumber = origNum;
-                            normal.IncludeAlignment = origAlign;
-                            normal.IncludeProtection = origProt;
-                        }
-                        catch { }
-                    }
+                    dynamic local = GetOrAddStyle(wb, "OKO Workbook Normal");
+                    CopyAppearanceOnly(normal, local);
+                    AssignStyleIncludingHiddenRows(rng, local.Name);
+                    ResetDirectAppearanceOverrides(rng, local);
                 }
                 return;
             }

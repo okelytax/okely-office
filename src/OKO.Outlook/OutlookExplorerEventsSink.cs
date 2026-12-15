@@ -82,7 +82,7 @@ namespace OKO.Outlook
 
         public void SelectionChange()
         {
-            try { _controller.InvalidateAllRibbons(); } catch { }
+            // No Outlook Ribbon callback depends on Explorer.Selection; avoid cross-window invalidation churn on arrow-key navigation.
         }
 
         public void InlineResponse(object item)

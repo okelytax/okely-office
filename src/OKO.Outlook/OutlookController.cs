@@ -40,6 +40,7 @@ namespace OKO.Outlook
 
         // Session-only export folder: defaults to OS Downloads (including redirected) and resets on next Outlook session!
         private string _sessionExportFolder;
+        private string _cachedManagePromptsSupertip;
 
         public OutlookController(object application)
         {
@@ -129,6 +130,7 @@ namespace OKO.Outlook
                 return false;
             }
             SetStoredPromptLabel(kind, Path.GetFileName(sourceFilePath));
+            _cachedManagePromptsSupertip = null;
             InvalidateAllRibbons();
             return true;
         }
@@ -137,20 +139,26 @@ namespace OKO.Outlook
         {
             bool removed = PromptTemplates.ResetPromptToDefault(kind, GetUserPromptsDirectory());
             SetStoredPromptLabel(kind, string.Empty);
+            _cachedManagePromptsSupertip = null;
             InvalidateAllRibbons();
             return removed;
         }
 
         public string GetManagePromptsSupertip()
         {
+            if (_cachedManagePromptsSupertip != null)
+            {
+                return _cachedManagePromptsSupertip;
+            }
             PromptSlotStatus r = GetPromptSlotStatus(PromptExportKind.Respond);
             PromptSlotStatus rv = GetPromptSlotStatus(PromptExportKind.ReviewDraft);
             PromptSlotStatus ch = GetPromptSlotStatus(PromptExportKind.ChangeDraft);
-            return
+            _cachedManagePromptsSupertip =
                 "Load custom .txt or .md prompt files for Respond, Review draft, or Change draft (or reset to built-in defaults).\n" +
                 $"Respond: {(r.IsCustom ? "Custom (" + r.DisplayName + ")" : "Default")} | " +
                 $"Review draft: {(rv.IsCustom ? "Custom (" + rv.DisplayName + ")" : "Default")} | " +
                 $"Change draft: {(ch.IsCustom ? "Custom (" + ch.DisplayName + ")" : "Default")}";
+            return _cachedManagePromptsSupertip;
         }
 
         public void ShowManagePromptsDialog()

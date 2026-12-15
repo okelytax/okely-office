@@ -1305,7 +1305,8 @@ namespace OKO.IntegrationTests
                 Call(ctrl1, "ExecuteFormatAction", "Negatives");
                 Require(promptCount == 2);
                 Require(Convert.ToString(h1.Cell.Values["NumberFormat"]).Contains("(#,##0"));
-                Require(Convert.ToString(h1.CustomProps["OKOFinanceFormatMode"].Values["Value"]) == "FormatOnly");
+                // FormatSelectionOnly keeps zero workbook metadata pollution (remembered in memory for this session only)
+                Require(h1.CustomProps.Count == 0);
                 Require(h1.Styles.Count == 0 && h1.PaletteWrites.Count == 0);
 
                 // Second click on same workbook must NOT prompt again
@@ -1338,7 +1339,7 @@ namespace OKO.IntegrationTests
                 Call(ctrl2, "ExecuteFormatAction", "ScaleThousands");
                 Require(promptCount2 == 1 && h2.TransientStylesAdded == 2 && h2.TransientStylesDeleted == 2 && h2.Styles.Count == 0 && h2.PaletteWrites.Count == 0);
 
-                // 3. FinanceStyles branch: installs all 26 __* styles + sets palette slots 10 & 11 + formats selection
+                // 3. FinanceStyles branch: installs all 26 __* styles without clobbering workbook palette slots 10 & 11 + formats selection
                 var h3 = new FakeExcelFinanceHarness(@"C:\Temp\BookStyles.xlsx", "BookStyles.xlsx");
                 object ctrl3 = Create("Excel", "ExcelController", h3.App);
                 int promptCount3 = 0;
@@ -1349,7 +1350,7 @@ namespace OKO.IntegrationTests
                 });
                 Call(ctrl3, "ExecuteFormatAction", "ScaleThousands");
                 Require(promptCount3 == 1 && h3.Styles.Count == 26 && h3.Styles.ContainsKey("__0.0m"));
-                Require(h3.PaletteWrites.ContainsKey(10) && h3.PaletteWrites.ContainsKey(11));
+                Require(h3.PaletteWrites.Count == 0);
                 Require(Convert.ToString(h3.CustomProps["OKOFinanceFormatMode"].Values["Value"]) == "Styles");
                 Require(Convert.ToString(h3.Cell.Values["NumberFormat"]).Contains("\"k\""));
 

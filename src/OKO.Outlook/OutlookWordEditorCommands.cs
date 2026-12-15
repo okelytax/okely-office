@@ -663,37 +663,28 @@ namespace OKO.Outlook
             int trailingChar = geom.UsesTrailingSpace ? 1 : 0; // wdTrailingSpace=1 (<0.15 cm), wdTrailingTab=0 (>=0.15 cm)
             if (ensureBulletApplied)
             {
-                dynamic gallery = wordApp.ListGalleries[1];
-                dynamic template = gallery.ListTemplates[1];
-                dynamic level = template.ListLevels[1];
-                level.NumberPosition = (float)geom.MarkerPositionPt;
-                level.TextPosition = (float)geom.TextPositionPt;
-                level.TabPosition = (float)geom.TextPositionPt;
-                level.TrailingCharacter = trailingChar;
-                if (!string.IsNullOrWhiteSpace(bulletFont))
+                // Use a document-local ListTemplate instead of mutating Word/Outlook's global ListGalleries[1].ListTemplates[1].
+                try
                 {
-                    try { level.Font.Name = bulletFont; } catch { }
+                    dynamic doc = range.Document;
+                    dynamic template = doc.ListTemplates.Add(OutlineNumbered: false);
+                    dynamic level = template.ListLevels[1];
+                    level.NumberFormat = "\uF0B7";
+                    level.NumberStyle = 23; // wdListNumberStyleBullet
+                    level.NumberPosition = (float)geom.MarkerPositionPt;
+                    level.TextPosition = (float)geom.TextPositionPt;
+                    level.TabPosition = (float)geom.TextPositionPt;
+                    level.TrailingCharacter = trailingChar;
+                    try { level.Font.Name = !string.IsNullOrWhiteSpace(bulletFont) ? bulletFont : "Symbol"; } catch { }
+                    range.ListFormat.ApplyListTemplateWithLevel(template, ContinuePreviousList: false, ApplyTo: 0, DefaultListBehavior: 2);
                 }
-                range.ListFormat.ApplyListTemplateWithLevel(template, ContinuePreviousList: false, ApplyTo: 0, DefaultListBehavior: 2);
-            }
-            try
-            {
-                if (range.ListFormat.ListTemplate != null)
+                catch
                 {
-                    int lvlNum = 1;
-                    try { lvlNum = Math.Max(1, Convert.ToInt32(range.ListFormat.ListLevelNumber)); } catch { }
-                    dynamic lvl = range.ListFormat.ListTemplate.ListLevels[lvlNum];
-                    lvl.NumberPosition = (float)geom.MarkerPositionPt;
-                    lvl.TextPosition = (float)geom.TextPositionPt;
-                    lvl.TabPosition = (float)geom.TextPositionPt;
-                    lvl.TrailingCharacter = trailingChar;
-                    if (!string.IsNullOrWhiteSpace(bulletFont))
-                    {
-                        try { lvl.Font.Name = bulletFont; } catch { }
-                    }
+                    try { range.ListFormat.ApplyBulletDefault(); } catch { }
                 }
             }
-            catch { }
+            // Adjust per-paragraph indents directly so unselected paragraphs sharing a ListTemplate are never shifted,
+            // and numbered lists are never corrupted with a bullet symbol font.
             foreach (dynamic p in range.Paragraphs)
             {
                 p.Format.LeftIndent = (float)geom.TextPositionPt;

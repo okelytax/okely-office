@@ -105,7 +105,7 @@ namespace OKO.PowerPoint
                         SetLegacyBullet(u.Shape, tr.Paragraphs[i], -1);
                         pf.LeftIndent = (float)g.TextPositionPt;
                         pf.FirstLineIndent = (float)g.HangingIndentPt;
-                        SyncShapeRulerLevel(u.Shape, pf, g);
+                        if (u.SelectedTextRange2 == null) SyncShapeRulerLevel(u.Shape, pf, g);
                         continue;
                     }
 
@@ -120,7 +120,7 @@ namespace OKO.PowerPoint
 
                     pf.LeftIndent = (float)current.TextPositionPt;
                     pf.FirstLineIndent = (float)current.HangingIndentPt;
-                    SyncShapeRulerLevel(u.Shape, pf, current);
+                    if (u.SelectedTextRange2 == null) SyncShapeRulerLevel(u.Shape, pf, current);
                 }
             }
         }
@@ -129,9 +129,9 @@ namespace OKO.PowerPoint
         {
             try
             {
-                int lvl = 1;
-                try { lvl = Math.Max(1, Math.Min(5, Convert.ToInt32(pf.IndentLevel))); } catch { }
-                dynamic rulerLvl = shape.TextFrame.Ruler.Levels[lvl];
+                int rawLvl = Convert.ToInt32(pf.IndentLevel);
+                if (rawLvl < 1 || rawLvl > 5) return; // Legacy TextFrame.Ruler only supports levels 1..5
+                dynamic rulerLvl = shape.TextFrame.Ruler.Levels[rawLvl];
                 rulerLvl.FirstMargin = (float)geom.MarkerPositionPt;
                 rulerLvl.LeftMargin = (float)geom.TextPositionPt;
             }
@@ -140,11 +140,15 @@ namespace OKO.PowerPoint
 
         private static void SetLegacyBullet(dynamic shape, dynamic paragraph2, int visible)
         {
-            // TextRange2.Start is relative to the shape, even when the selection begins mid-shape.
-            int start = Convert.ToInt32(paragraph2.Start);
-            int length = Math.Max(1, Convert.ToInt32(paragraph2.Length));
-            dynamic legacy = shape.TextFrame.TextRange.Characters(start, length);
-            legacy.ParagraphFormat.Bullet.Visible = visible;
+            try
+            {
+                // TextRange2.Start is relative to the shape, even when the selection begins mid-shape.
+                int start = Convert.ToInt32(paragraph2.Start);
+                int length = Math.Max(1, Convert.ToInt32(paragraph2.Length));
+                dynamic legacy = shape.TextFrame.TextRange.Characters(start, length);
+                legacy.ParagraphFormat.Bullet.Visible = visible;
+            }
+            catch { }
         }
 
         // ---- Clean Table (reaches EVERY cell including last cell; idempotent; preserves bullets/data/neighbouring tables) ----

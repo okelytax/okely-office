@@ -22,10 +22,18 @@ namespace OKO.Excel
         private DebitCreditStyle _lastDrCrStyle = DebitCreditStyle.Off;
         private string _lastArrowSelectionKey;
         private MovementArrowStyle _lastArrowStyle = MovementArrowStyle.Off;
+        private List<string> _cachedSampleFormats;
+        private string _cachedSampleKey;
 
         public ExcelFormatCommands(ExcelController ctrl)
         {
             _ctrl = ctrl;
+        }
+
+        public void InvalidateFormatSampleCache()
+        {
+            _cachedSampleFormats = null;
+            _cachedSampleKey = null;
         }
 
         // ---- Scope resolution ----
@@ -124,6 +132,11 @@ namespace OKO.Excel
 
         private List<string> SampleActiveFormats()
         {
+            string cacheKey = _ctrl.GetSelectionKey() + "|" + _ctrl.Scope;
+            if (_cachedSampleFormats != null && string.Equals(cacheKey, _cachedSampleKey, StringComparison.Ordinal))
+            {
+                return _cachedSampleFormats;
+            }
             var list = new List<string>();
             try
             {
@@ -133,6 +146,8 @@ namespace OKO.Excel
                     {
                         list.Add(Convert.ToString(pf.NumberFormat) ?? "General");
                     }
+                    _cachedSampleFormats = list;
+                    _cachedSampleKey = cacheKey;
                     return list;
                 }
 
@@ -150,6 +165,8 @@ namespace OKO.Excel
                 if (uniform != null && !(uniform is DBNull))
                 {
                     list.Add(Convert.ToString(uniform) ?? "General");
+                    _cachedSampleFormats = list;
+                    _cachedSampleKey = cacheKey;
                     return list;
                 }
 
@@ -159,11 +176,18 @@ namespace OKO.Excel
                     foreach (dynamic cell in area.Cells)
                     {
                         list.Add(Convert.ToString(cell.NumberFormat) ?? "General");
-                        if (++seen >= 64) return list;
+                        if (++seen >= 64)
+                        {
+                            _cachedSampleFormats = list;
+                            _cachedSampleKey = cacheKey;
+                            return list;
+                        }
                     }
                 }
             }
             catch { }
+            _cachedSampleFormats = list;
+            _cachedSampleKey = cacheKey;
             return list;
         }
 

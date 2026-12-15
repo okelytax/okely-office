@@ -103,9 +103,27 @@ namespace OKO.Excel
             _ribbon = ribbon;
         }
 
+        private static readonly string[] SelectionDynamicControlIds =
+        {
+            "homeThousands", "homeMillions", "homeUnscaled", "homeDecimals", "homeNegatives", "homeCurrency", "homeZerosMenu",
+            "btnThousands", "btnMillions", "btnBillions", "btnTrillions", "btnUnscaled", "btnDecimals", "btnDateFormat", "btnNegatives", "btnCurrency", "mnuZeros",
+            "homeMoreScopeTableColumn", "homeMoreScopePivot", "moreScopeTableColumn", "moreScopePivot"
+        };
+
         public void InvalidateRibbon()
         {
+            _formatCommands.InvalidateFormatSampleCache();
             try { _ribbon?.Invalidate(); } catch { }
+        }
+
+        private void InvalidateSelectionDynamicControls()
+        {
+            _formatCommands.InvalidateFormatSampleCache();
+            if (_ribbon == null) return;
+            foreach (string id in SelectionDynamicControlIds)
+            {
+                try { _ribbon.InvalidateControl(id); } catch { }
+            }
         }
 
         public void InitializeHostHooks()
@@ -143,7 +161,7 @@ namespace OKO.Excel
             _capturedRightClickTarget = null;
             _capturedRightClickHwnd = 0;
             _capturedRightClickSelectionKey = null;
-            InvalidateRibbon();
+            InvalidateSelectionDynamicControls();
         }
 
         public void OnBeforeRightClick(object sh, object target)

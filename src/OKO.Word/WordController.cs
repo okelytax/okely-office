@@ -10,33 +10,6 @@ using OKO.Core;
 
 namespace OKO.Word
 {
-    [ComImport]
-    [Guid("00020A01-0000-0000-C000-000000000046")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIDispatch)]
-    internal interface IWordApplicationEvents4
-    {
-        [DispId(6)]
-        void DocumentBeforeClose([MarshalAs(UnmanagedType.IDispatch)] object doc, ref bool cancel);
-    }
-
-    [ComVisible(true)]
-    [ClassInterface(ClassInterfaceType.None)]
-    internal sealed class WordAppEventsSink : IWordApplicationEvents4
-    {
-        public static readonly Guid AppEvents4Guid = new Guid("00020A01-0000-0000-C000-000000000046");
-        private readonly WordController _controller;
-
-        public WordAppEventsSink(WordController controller)
-        {
-            _controller = controller;
-        }
-
-        public void DocumentBeforeClose(object doc, ref bool cancel)
-        {
-            try { _controller.OnDocumentClosing(doc); } catch { }
-        }
-    }
-
     /// <summary>
     /// Coordinates all Word Ribbon commands on the active document selection,
     /// wrapping multi-step operations in native Word UndoRecord blocks.
@@ -52,8 +25,6 @@ namespace OKO.Word
         private readonly WordTableAndBulletCommands _tableAndBullet;
 
         private IRibbonUI _ribbon;
-        private ComEventSubscription _appEventsSubscription;
-        private WordAppEventsSink _appEventsSink;
         private bool _colorText = true;
         private bool _colorFill = false;
 
@@ -88,36 +59,11 @@ namespace OKO.Word
 
         public void OnRibbonLoad(IRibbonUI ribbon) => _ribbon = ribbon;
         public void InvalidateRibbon() { try { _ribbon?.Invalidate(); } catch { } }
-        public void InitializeHostHooks()
-        {
-            try
-            {
-                if (_appEventsSubscription == null && _app != null)
-                {
-                    _appEventsSink = new WordAppEventsSink(this);
-                    _appEventsSubscription = ComEventSubscription.TryAdvise((object)_app, WordAppEventsSink.AppEvents4Guid, _appEventsSink);
-                }
-            }
-            catch { }
-        }
-
-        public void OnDocumentClosing(object doc)
-        {
-            _tableAndBullet.OnDocumentClosing(doc);
-        }
+        public void InitializeHostHooks() { }
 
         public void CleanupHostHooks()
         {
-            try
-            {
-                _tableAndBullet.ClearSnapshot();
-                _appEventsSubscription?.Dispose();
-                _appEventsSubscription = null;
-                _appEventsSink = null;
-                ComHelper.SafeRelease(_ribbon);
-                _ribbon = null;
-            }
-            catch { }
+            _ribbon = null;
         }
 
         public void SetColorTextMode(bool pressed) { _colorText = pressed; InvalidateRibbon(); }

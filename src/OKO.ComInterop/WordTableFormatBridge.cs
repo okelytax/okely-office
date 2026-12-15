@@ -434,15 +434,11 @@ namespace OKO.ComInterop
                                 isOverlay: true);
                         }
 
-                        if (uniformGrid && opts.SmartNumericAlignment && colIdx > 0 && rightAlignCols.Contains(colIdx))
+                        if (uniformGrid && opts.SmartNumericAlignment && colIdx > 0 && rightAlignCols.Contains(colIdx) && !(rowZone?.HorizontalAlign.HasValue ?? false))
                         {
                             try
                             {
                                 cell.Range.ParagraphFormat.Alignment = 2; // wdAlignParagraphRight
-                                if (!isHeader && !(rowZone?.VerticalAlign.HasValue ?? false))
-                                {
-                                    cell.VerticalAlignment = 0; // wdCellAlignVerticalTop
-                                }
                             }
                             catch { }
                         }
@@ -492,22 +488,18 @@ namespace OKO.ComInterop
                 if (zone.RightBorder != null && zone.RightBorder.IsExplicit) ApplyComBorder(cell, WdBorderRight, zone.RightBorder);
             }
 
-            // Paragraph spacing & clean indents (only on primary pass, never duplicating on overlay)
-            if (opts.ApplyPaddingAndSpacing && !isOverlay)
+            // Paragraph spacing (only apply captured SpaceBefore/SpaceAfter; do not clobber uncaptured document line spacing)
+            if (opts.ApplyPaddingAndSpacing && !isOverlay && (zone?.SpaceBeforePt.HasValue == true || zone?.SpaceAfterPt.HasValue == true))
             {
                 float spBefore = zone?.SpaceBeforePt ?? 0f;
                 float spAfter = zone?.SpaceAfterPt ?? 0f;
                 try
                 {
-                    foreach (dynamic para in rng.Paragraphs)
-                    {
-                        dynamic pf = para.Format;
-                        pf.SpaceBefore = spBefore;
-                        pf.SpaceAfter = spAfter;
-                        pf.SpaceBeforeAuto = 0;
-                        pf.SpaceAfterAuto = 0;
-                        pf.LineSpacingRule = 0; // wdLineSpaceSingle
-                    }
+                    dynamic pf = rng.ParagraphFormat;
+                    pf.SpaceBefore = spBefore;
+                    pf.SpaceAfter = spAfter;
+                    pf.SpaceBeforeAuto = 0;
+                    pf.SpaceAfterAuto = 0;
                 }
                 catch { }
             }

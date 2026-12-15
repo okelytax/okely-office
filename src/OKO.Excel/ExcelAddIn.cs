@@ -38,6 +38,7 @@ namespace OKO.Excel
                 try
                 {
                     string name = new AssemblyName(args.Name).Name;
+                    if (string.IsNullOrEmpty(name) || !name.StartsWith("OKO.", StringComparison.OrdinalIgnoreCase)) return null;
                     string path = Path.Combine(baseDir, name + ".dll");
                     if (File.Exists(path)) return Assembly.LoadFrom(path);
                 }

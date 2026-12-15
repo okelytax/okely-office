@@ -259,7 +259,7 @@
           <button id="btnBreaks" label="Breaks" imageMso="PageBreakInsertOrRemove" onAction="OnToolAction" tag="Breaks" screentip="Toggle page breaks" supertip="Toggle dotted print-preview page-break indicators across every worksheet." />
           <button id="btnCopyDate" label="Date" imageMso="DateAndTimeInsert" onAction="OnToolAction" tag="CopyDate" screentip="Copy local date" getSupertip="GetCopyDateSupertip" />
           <button id="btnCopyTime" getLabel="GetCopyTimeLabel" imageMso="TimeInsert" onAction="OnToolAction" tag="CopyTime" screentip="Copy timestamp" getSupertip="GetCopyTimeSupertip" />
-          <menu id="mnuAdvanced" label="Advanced" keytip="UT" imageMso="ControlsGallery">
+          <menu id="mnuAdvanced" label="Advanced" keytip="AV" imageMso="ControlsGallery">
             <button id="btnWorkbookPalette" label="Workbook palette" imageMso="ThemeColorsGallery" onAction="OnToolAction" tag="WorkbookPalette" supertip="Set workbook colour slots 10 and 11 to the Positive and Negative finance colours." />
             <menuSeparator id="sepAdvCopyRef" />
             <button id="btnCopySheetRef" label="Copy sheet and cell reference" imageMso="Copy" onAction="OnToolAction" tag="CopySheetRef" supertip="Copy the quoted sheet and relative cell range text (e.g. 'Sheet1'!B2:C5) to the clipboard." />
