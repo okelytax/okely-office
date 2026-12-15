@@ -31,6 +31,7 @@
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="PowerPointAddIn.cs" />
     <Compile Include="PowerPointController.cs" />
+    <Compile Include="PowerPointTableFormatBridge.cs" />
     <Compile Include="PowerPointTableAndBulletCommands.cs" />
     <EmbeddedResource Include="Ribbon\PowerPointRibbon.xml" />
   </ItemGroup>

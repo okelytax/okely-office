@@ -138,16 +138,75 @@ namespace OKO.IntegrationTests
                     v1 == 0 && v2 == 1 && v3 == 3 && v4 == 0,
                     $"VerticalAlignments=({v1},{v2},{v3},{v4})");
 
-                // Copy Table / Paste Table preserves target cell text
-                t1.TopPadding = 5.0f;
-                t1.Cell(1, 1).Select();
-                addInObj.InvokeCommand("Tool", "CopyTable");
-                t2.Cell(1, 1).Select();
-                addInObj.InvokeCommand("Tool", "PasteTable");
-                ctx.Check("Word", "Copy/Paste Table copies padding while preserving target text",
-                    Math.Abs(Convert.ToSingle(t2.TopPadding) - 5.0f) < 0.2f &&
-                    StripCellMarker(Convert.ToString(t2.Cell(1, 1).Range.Text)).Contains("Untouched Neighbor"),
-                    $"t2.TopPadding={t2.TopPadding}");
+                // Template-free Copy Table Format / Paste Table Format: custom header fill, custom bold First Col, custom bold Total Row (without native style flags)
+                dynamic endRange3 = doc.Range(doc.Content.End - 1, doc.Content.End - 1);
+                endRange3.InsertAfter("\r");
+                dynamic srcTbl = doc.Tables.Add(doc.Range(doc.Content.End - 1, doc.Content.End - 1), 4, 3);
+                srcTbl.TopPadding = 5.0f;
+                srcTbl.BottomPadding = 5.0f;
+                srcTbl.LeftPadding = 6.0f;
+                srcTbl.RightPadding = 6.0f;
+                srcTbl.ApplyStyleLastRow = false;
+                srcTbl.ApplyStyleFirstColumn = false;
+                string[,] srcData = {
+                    { "Category", "FY26", "FY27" },
+                    { "Revenue", "$100", "$120" },
+                    { "Costs", "$40", "$45" },
+                    { "Total", "$60", "$75" }
+                };
+                int navyOle = 0x5F3A1E; // #1E3A5F
+                int totalOle = 0xF0E8E2; // #E2E8F0
+                for (int r = 1; r <= 4; r++)
+                {
+                    for (int c = 1; c <= 3; c++)
+                    {
+                        srcTbl.Cell(r, c).Range.Text = srcData[r - 1, c - 1];
+                        if (r == 1)
+                        {
+                            srcTbl.Cell(r, c).Shading.BackgroundPatternColor = navyOle;
+                            srcTbl.Cell(r, c).Range.Font.Bold = -1;
+                            srcTbl.Cell(r, c).Range.Font.Color = 0xFFFFFF;
+                        }
+                        else if (r == 4)
+                        {
+                            srcTbl.Cell(r, c).Shading.BackgroundPatternColor = totalOle;
+                            srcTbl.Cell(r, c).Range.Font.Bold = -1;
+                            srcTbl.Cell(r, c).Borders[-3].LineStyle = 7; // Double bottom border
+                        }
+                        else if (c == 1)
+                        {
+                            srcTbl.Cell(r, c).Range.Font.Bold = -1;
+                        }
+                    }
+                }
+
+                dynamic endRange4 = doc.Range(doc.Content.End - 1, doc.Content.End - 1);
+                endRange4.InsertAfter("\r");
+                dynamic dstTbl = doc.Tables.Add(doc.Range(doc.Content.End - 1, doc.Content.End - 1), 4, 3);
+                string[,] dstData = {
+                    { "Metric", "Q1", "Q2" },
+                    { "Income", "$200", "$250" },
+                    { "Expense", "$80", "$90" },
+                    { "Total", "$120", "$160" }
+                };
+                for (int r = 1; r <= 4; r++)
+                {
+                    for (int c = 1; c <= 3; c++) dstTbl.Cell(r, c).Range.Text = dstData[r - 1, c - 1];
+                }
+
+                srcTbl.Cell(1, 1).Select();
+                addInObj.InvokeCommand("TablePreset", "CopyTableFormat");
+                dstTbl.Cell(1, 1).Select();
+                addInObj.InvokeCommand("TablePreset", "PasteTableFormat");
+                ctx.Check("Word", "Template-free Copy/Paste Table Format sniffs custom header, First Col, Total Row, and padding while preserving target text",
+                    Math.Abs(Convert.ToSingle(dstTbl.TopPadding) - 5.0f) < 0.25f &&
+                    Convert.ToInt32(dstTbl.Cell(1, 1).Shading.BackgroundPatternColor) == navyOle &&
+                    Convert.ToInt32(dstTbl.Cell(2, 1).Range.Font.Bold) == -1 &&
+                    Convert.ToInt32(dstTbl.Cell(2, 2).Range.Font.Bold) == 0 &&
+                    Convert.ToInt32(dstTbl.Cell(4, 1).Range.Font.Bold) == -1 &&
+                    Convert.ToInt32(dstTbl.Cell(4, 2).Shading.BackgroundPatternColor) == totalOle &&
+                    StripCellMarker(Convert.ToString(dstTbl.Cell(2, 1).Range.Text)) == "Income",
+                    $"pad={dstTbl.TopPadding}, hdrFill={dstTbl.Cell(1, 1).Shading.BackgroundPatternColor}, fcBold={dstTbl.Cell(2, 1).Range.Font.Bold}, totBold={dstTbl.Cell(4, 1).Range.Font.Bold}, totFill={dstTbl.Cell(4, 2).Shading.BackgroundPatternColor}");
             }
             catch (Exception ex)
             {

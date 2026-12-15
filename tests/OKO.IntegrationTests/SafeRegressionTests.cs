@@ -61,8 +61,7 @@ namespace OKO.IntegrationTests
                 Check(ctx, "Excel", "D6 Show Names reads the calculated value", NameValue);
                 Check(ctx, "Excel", "Finance Silent registers Ctrl+1 formats with zero styles/palette changes and prompts on first OKO Formats click", ExcelFinanceSilentAndFirstClickPrompt);
                 Check(ctx, "Excel", "Remembered OKO Formats setup preference persists across sessions and resets cleanly", ExcelFinancePromptRememberAndReset);
-                Check(ctx, "Word", "D7 Copy Table reads supported Flat OPC style XML", CopyWordStyle);
-                Check(ctx, "Word", "D7 partial transfer restores style XML and all four paddings", WordTransferRollback);
+                Check(ctx, "Word", "Template-free Copy/Paste Table Format works across Word, Outlook, and PowerPoint with custom Total Row, First Column, toolbar presets, and per-program defaults", CrossHostTableFormatCopyPastePresetsAndPerHostDefaults);
                 Check(ctx, "Word", "D8 Clean Table stays in the selected story", CleanWordStory);
                 Check(ctx, "Word", "D8 Convert stays in a header and protects fields", ConvertWordStory);
                 Check(ctx, "Word", "D9 changing horizontal alignment starts at Top", WordAlignment);
@@ -244,6 +243,18 @@ namespace OKO.IntegrationTests
             Require(!wordXml.Contains("GetBuildIndicatorLabel") && wordXml.Contains("tag=\"BuildInfo\""));
             Require(!pptXml.Contains("GetBuildIndicatorLabel") && pptXml.Contains("tag=\"BuildInfo\""));
             Require(!olCmpXml.Contains("GetBuildIndicatorLabel") && olCmpXml.Contains("tag=\"BuildInfo\""));
+
+            // Verify legacy CopyTable/PasteTable buttons are replaced by CopyTableFormat, PasteTableFormat, SetDefaultTable, and dynamic Table Presets menus across Word, PowerPoint, and Outlook
+            foreach (string hostXml in new[] { wordXml, pptXml, olCmpXml, olExpXml })
+            {
+                var hDoc = XDocument.Parse(hostXml);
+                Require(!hDoc.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "CopyTable" || (string)b.Attribute("tag") == "PasteTable"));
+                Require(hDoc.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "CopyTableFormat"));
+                Require(hDoc.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "PasteTableFormat"));
+                Require(hDoc.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "SetDefaultTable"));
+                var dynMenus = hDoc.Descendants(ns + "dynamicMenu").Where(m => (string)m.Attribute("getContent") == "GetTablePresetsMenuXml").ToList();
+                Require(dynMenus.Count == 1 && (string)dynMenus[0].Attribute("invalidateContentOnDrop") == "true");
+            }
 
             foreach (string olXml in new[] { olExpXml, olCmpXml, olReadXml })
             {
@@ -1263,17 +1274,187 @@ namespace OKO.IntegrationTests
             return Create("Word", "WordController", app);
         }
 
-        private static void CopyWordStyle()
+        private static void CrossHostTableFormatCopyPastePresetsAndPerHostDefaults()
         {
-            const string xml = "<root xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:styles><w:style w:type=\"table\" w:styleId=\"Test\"><w:name w:val=\"Test Table\"/></w:style></w:styles><w:tblStyle w:val=\"Test\"/></root>";
-            var table = new FakeCom().Value("Style", new FakeCom().Value("NameLocal", "Test Table"))
-                .Value("Range", new FakeCom().Value("WordOpenXML", xml).Value("Document", new FakeCom()))
-                .Value("TopPadding", 1f).Value("BottomPadding", 2f).Value("LeftPadding", 3f).Value("RightPadding", 4f);
-            var selection = SelectionForCell(null, table);
-            object commands = Create("Word", "WordTableAndBulletCommands", WordController(selection, new FakeCom()));
-            Call(commands, "CopyTable");
-            object snapshot = commands.GetType().GetField("_tableSnapshot", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(commands);
-            Require(snapshot != null && ((Dictionary<string, string>)snapshot.GetType().GetProperty("Definitions").GetValue(snapshot)).Count == 1);
+            const string styledXml =
+                "<pkg:package xmlns:pkg=\"http://schemas.microsoft.com/office/2006/xmlPackage\" " +
+                "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" " +
+                "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">" +
+                "<a:clrScheme name=\"Office\"><a:accent1><a:srgbClr val=\"1E3A5F\"/></a:accent1></a:clrScheme>" +
+                "<w:styles><w:style w:type=\"table\" w:styleId=\"ExecTbl\"><w:name w:val=\"Exec\"/>" +
+                "<w:tblPr><w:tblBorders><w:top w:val=\"none\"/><w:bottom w:val=\"none\"/><w:left w:val=\"none\"/><w:right w:val=\"none\"/>" +
+                "<w:insideH w:val=\"single\" w:sz=\"4\" w:color=\"CBD5E1\"/><w:insideV w:val=\"single\" w:sz=\"4\" w:color=\"CBD5E1\"/></w:tblBorders>" +
+                "<w:tblCellMar><w:top w:w=\"60\" w:type=\"dxa\"/><w:bottom w:w=\"60\" w:type=\"dxa\"/><w:left w:w=\"120\" w:type=\"dxa\"/><w:right w:w=\"120\" w:type=\"dxa\"/></w:tblCellMar></w:tblPr>" +
+                "<w:tblStylePr w:type=\"firstRow\"><w:tcPr><w:shd w:val=\"clear\" w:themeFill=\"accent1\"/></w:tcPr><w:rPr><w:b/><w:color w:val=\"FFFFFF\"/></w:rPr></w:tblStylePr>" +
+                "<w:tblStylePr w:type=\"band2Horz\"><w:tcPr><w:shd w:val=\"clear\" w:fill=\"F1F5F9\"/></w:tcPr></w:tblStylePr>" +
+                "</w:style></w:styles>" +
+                "<w:tbl><w:tblPr><w:tblStyle w:val=\"ExecTbl\"/><w:tblLook w:firstRow=\"1\" w:lastRow=\"0\" w:firstColumn=\"0\" w:noHBand=\"0\"/></w:tblPr>" +
+                "<w:tr><w:tc><w:p><w:r><w:t>Item</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Amount</w:t></w:r></w:p></w:tc></w:tr>" +
+                "<w:tr><w:tc><w:tcPr><w:shd w:val=\"clear\" w:fill=\"EEF2FF\"/></w:tcPr><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>Revenue</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>$100</w:t></w:r></w:p></w:tc></w:tr>" +
+                "<w:tr><w:tc><w:tcPr><w:shd w:val=\"clear\" w:fill=\"EEF2FF\"/></w:tcPr><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>Costs</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>$40</w:t></w:r></w:p></w:tc></w:tr>" +
+                "<w:tr><w:tc><w:tcPr><w:shd w:val=\"clear\" w:fill=\"E2E8F0\"/><w:tcBorders><w:bottom w:val=\"double\" w:sz=\"6\" w:color=\"1E3A5F\"/></w:tcBorders></w:tcPr><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>Total</w:t></w:r></w:p></w:tc>" +
+                "<w:tc><w:tcPr><w:shd w:val=\"clear\" w:fill=\"E2E8F0\"/><w:tcBorders><w:bottom w:val=\"double\" w:sz=\"6\" w:color=\"1E3A5F\"/></w:tcBorders></w:tcPr><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>$60</w:t></w:r></w:p></w:tc></w:tr>" +
+                "</w:tbl></pkg:package>";
+
+            string isolatedDir = Path.Combine(Path.GetDirectoryName(_payload), "tbl_presets_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(isolatedDir);
+            string prevData = Environment.GetEnvironmentVariable("OKO_DATA_DIR");
+            Environment.SetEnvironmentVariable("OKO_DATA_DIR", isolatedDir);
+
+            FakeCom MakeFakeWordTable(string[,] texts, out FakeCom[,] cellMap)
+            {
+                int rows = texts.GetLength(0), cols = texts.GetLength(1);
+                var map = new FakeCom[rows, cols];
+                cellMap = map;
+                var rowList = new List<object>();
+                for (int r = 0; r < rows; r++)
+                {
+                    var cellsInRow = new List<object>();
+                    for (int c = 0; c < cols; c++)
+                    {
+                        var font = new FakeCom().Value("Name", "Calibri").Value("Size", 11f).Value("Bold", 0).Value("Italic", 0).Value("Color", 0);
+                        var pf = new FakeCom().Value("SpaceBefore", 6f).Value("SpaceAfter", 6f).Value("SpaceBeforeAuto", 0).Value("SpaceAfterAuto", 0).Value("LineSpacingRule", 1).Value("Alignment", 0);
+                        var para = new FakeCom().Value("Format", pf);
+                        var rng = new FakeCom().Value("Text", texts[r, c] + "\r\a").Value("Font", font).Value("ParagraphFormat", pf).Value("Paragraphs", new FakeList(para));
+                        var shading = new FakeCom().Value("Texture", 0).Value("BackgroundPatternColor", -16777216);
+                        var borderDict = new Dictionary<int, FakeCom>();
+                        var borders = new FakeCom
+                        {
+                            OnIndex = args =>
+                            {
+                                int k = Convert.ToInt32(args[0]);
+                                if (!borderDict.TryGetValue(k, out FakeCom b)) { b = new FakeCom().Value("LineStyle", 0).Value("LineWidth", 4).Value("Color", 0); borderDict[k] = b; }
+                                return b;
+                            }
+                        };
+                        var cell = new FakeCom()
+                            .Value("ColumnIndex", c + 1)
+                            .Value("TopPadding", 0f).Value("BottomPadding", 0f).Value("LeftPadding", 0f).Value("RightPadding", 0f)
+                            .Value("VerticalAlignment", 0)
+                            .Value("Range", rng)
+                            .Value("Shading", shading)
+                            .Value("Borders", borders)
+                            .Value("_BorderDict", borderDict);
+                        map[r, c] = cell;
+                        cellsInRow.Add(cell);
+                    }
+                    rowList.Add(new FakeCom().Value("HeadingFormat", 0).Value("Cells", new FakeList(cellsInRow.ToArray())));
+                }
+                var tblBordersDict = new Dictionary<int, FakeCom>();
+                var tblBorders = new FakeCom
+                {
+                    OnIndex = args =>
+                    {
+                        int k = Convert.ToInt32(args[0]);
+                        if (!tblBordersDict.TryGetValue(k, out FakeCom b)) { b = new FakeCom().Value("LineStyle", 0).Value("LineWidth", 4).Value("Color", 0); tblBordersDict[k] = b; }
+                        return b;
+                    }
+                };
+                var colList = new object[cols];
+                for (int c = 0; c < cols; c++) colList[c] = new FakeCom();
+                var tbl = new FakeCom()
+                    .Value("Rows", new FakeList(rowList.ToArray()))
+                    .Value("Columns", new FakeList(colList))
+                    .Value("AllowAutoFit", true)
+                    .Value("TopPadding", 0f).Value("BottomPadding", 0f).Value("LeftPadding", 0f).Value("RightPadding", 0f)
+                    .Value("Borders", tblBorders)
+                    .Value("_TblBorderDict", tblBordersDict)
+                    .Method("Cell", args => map[Convert.ToInt32(args[0]) - 1, Convert.ToInt32(args[1]) - 1]);
+                return tbl;
+            }
+
+            try
+            {
+                // 1. Copy Table Format in Word from styled OOXML table (Total Row + First Col custom without flags)
+                var srcTable = new FakeCom()
+                    .Value("Range", new FakeCom().Value("WordOpenXML", styledXml).Value("Document", new FakeCom()))
+                    .Value("AllowAutoFit", false)
+                    .Value("TopPadding", 3f).Value("BottomPadding", 3f).Value("LeftPadding", 6f).Value("RightPadding", 6f);
+                object wordCtrl = WordController(SelectionForCell(null, srcTable), new FakeCom());
+                Call(wordCtrl, "ExecuteTablePresetAction", "CopyTableFormat");
+
+                // Save Preset to toolbar via automated save dialog + Set Default for Outlook ONLY
+                TablePresetDialogs.AutomationSaveHandler = sniffed =>
+                {
+                    Require(sniffed.HasDistinctTotalRow && sniffed.HasDistinctFirstColumn && sniffed.HasAlternatingRows);
+                    var p = sniffed.Clone();
+                    p.Name = "Board Summary";
+                    return new SaveTablePresetResult { Confirmed = true, Preset = p, OpenSetDefaultAfterSave = true };
+                };
+                TablePresetDialogs.AutomationSetDefaultHandler = (lib, host) =>
+                {
+                    var found = lib.Presets.First(x => x.Name == "Board Summary");
+                    return new SetDefaultTableResult { Confirmed = true, SelectedPresetId = found.Id, ApplyToOutlook = true, ApplyToWord = false, ApplyToPowerPoint = false };
+                };
+                Call(wordCtrl, "ExecuteTablePresetAction", "SaveTablePreset");
+
+                var store = new TablePresetStore(isolatedDir);
+                Require(store.GetDefaultPresetName(TableHostKind.Outlook) == "Board Summary");
+                Require(store.GetDefaultPresetName(TableHostKind.Word) == "Built-in OKO Default");
+                Require(store.GetDefaultPresetName(TableHostKind.PowerPoint) == "Built-in OKO Default");
+
+                // 2. Cross-app Paste Table Format in Classic Outlook (onto a 4x2 table WITH "Total" row)
+                var olStore = MakeStore("outbox-tbl-cross");
+                var olDrafts = MakeFolder("Drafts", "drafts-tbl-cross", olStore);
+                var olDraft = MakeMailHarness(olDrafts, entryId: "draft-tbl-1", sent: false, submitted: false);
+                var olTargetTbl = MakeFakeWordTable(new[,] { { "Line", "FY26" }, { "Sales", "$100" }, { "Cost", "$40" }, { "Total", "$60" } }, out FakeCom[,] olCells);
+                olDraft.Word.Selection.Value("Tables", new FakeList(olTargetTbl));
+                object olCtrl = Create("Outlook", "OutlookController", new FakeCom());
+
+                Call(olCtrl, "ExecuteTablePresetAction", "PasteTableFormat", olDraft.Inspector);
+
+                // Verify Header fill (#1E3A5F -> OLE 0x5F3A1E), First Col bold, Total Row bold + double bottom border (LineStyle=7), and smart numeric right-alignment on Col 2!
+                int navyOle = ColorPalette.ToOleColor(System.Drawing.Color.FromArgb(0x1E, 0x3A, 0x5F));
+                int totalFillOle = ColorPalette.ToOleColor(System.Drawing.Color.FromArgb(0xE2, 0xE8, 0xF0));
+                Require(Convert.ToInt32(((FakeCom)olCells[0, 0].Values["Shading"]).Values["BackgroundPatternColor"]) == navyOle);
+                Require(Convert.ToInt32(((FakeCom)((FakeCom)olCells[1, 0].Values["Range"]).Values["Font"]).Values["Bold"]) == -1);
+                Require(Convert.ToInt32(((FakeCom)((FakeCom)olCells[1, 1].Values["Range"]).Values["Font"]).Values["Bold"]) == 0);
+                Require(Convert.ToInt32(((FakeCom)((FakeCom)olCells[3, 0].Values["Range"]).Values["Font"]).Values["Bold"]) == -1);
+                Require(Convert.ToInt32(((FakeCom)olCells[3, 1].Values["Shading"]).Values["BackgroundPatternColor"]) == totalFillOle);
+                var totalBorders = (Dictionary<int, FakeCom>)olCells[3, 1].Values["_BorderDict"];
+                Require(Convert.ToInt32(totalBorders[-3].Values["LineStyle"]) == 7); // wdLineStyleDouble
+                Require(Convert.ToInt32(((FakeCom)((FakeCom)olCells[1, 1].Values["Range"]).Values["ParagraphFormat"]).Values["Alignment"]) == 2); // right-aligned numeric col
+
+                // 3. Outlook AutoDetect Total Row protects a non-financial table (last row "Bob Smith" does NOT get Total Row fill/bold!)
+                var nonTotalTbl = MakeFakeWordTable(new[,] { { "Name", "Role" }, { "Alice", "Lead" }, { "Bob Smith", "Analyst" } }, out FakeCom[,] nonTotalCells);
+                olDraft.Word.Selection.Value("Tables", new FakeList(nonTotalTbl));
+                Call(olCtrl, "ExecuteTablePresetAction", "ApplyDefaultTable", olDraft.Inspector);
+                Require(Convert.ToInt32(((FakeCom)nonTotalCells[0, 0].Values["Shading"]).Values["BackgroundPatternColor"]) == navyOle);
+                Require(Convert.ToInt32(((FakeCom)nonTotalCells[2, 1].Values["Shading"]).Values["BackgroundPatternColor"]) != totalFillOle);
+                Require(Convert.ToInt32(((FakeCom)((FakeCom)nonTotalCells[2, 1].Values["Range"]).Values["Font"]).Values["Bold"]) == 0);
+
+                // 4. PowerPoint strictly rejects non-table text boxes (2A) and supports dynamic menu listing the preset saved in Word!
+                var plainTextBox = new FakeCom().Value("HasTable", 0).Value("HasTextFrame", -1);
+                var pptSel = new FakeCom().Value("Type", 2).Value("ShapeRange", new FakeList(plainTextBox));
+                var pptApp = new FakeCom().Value("Presentations", new FakeCom().Value("Count", 1))
+                    .Value("ActiveWindow", new FakeCom().Value("Selection", pptSel))
+                    .Method("StartNewUndoEntry", _ => null);
+                object pptCtrl = Create("PowerPoint", "PowerPointController", pptApp);
+                Call(pptCtrl, "ExecuteTablePresetAction", "CopyTableFormat");
+                Require((UiPrompts.LastNotification ?? "").Contains("tables only"));
+
+                // Verify generated dynamic menu XML is valid Ribbon customUI across all 3 hosts and reflects per-host defaults!
+                string olMenu = (string)Call(olCtrl, "GetTablePresetsMenuXml", "olTest");
+                string wdMenu = (string)Call(wordCtrl, "GetTablePresetsMenuXml", "wdTest");
+                string pptMenu = (string)Call(pptCtrl, "GetTablePresetsMenuXml", "pptTest");
+                foreach (string m in new[] { olMenu, wdMenu, pptMenu })
+                {
+                    var docMenu = XDocument.Parse(m);
+                    Require(docMenu.Root.Name.LocalName == "menu");
+                    Require(m.Contains("Board Summary"));
+                    Require(m.Contains("SaveTablePreset") && m.Contains("SetDefaultTable") && m.Contains("ManageTablePresets"));
+                }
+                Require(olMenu.Contains("Apply Default (Board Summary)"));
+                Require(wdMenu.Contains("Apply Default (Built-in OKO Default)"));
+                Require(pptMenu.Contains("Apply Default (Built-in OKO Default)"));
+            }
+            finally
+            {
+                TablePresetDialogs.AutomationSaveHandler = null;
+                TablePresetDialogs.AutomationSetDefaultHandler = null;
+                Environment.SetEnvironmentVariable("OKO_DATA_DIR", prevData);
+                try { Directory.Delete(isolatedDir, true); } catch { }
+            }
         }
 
         private static void CleanWordStory()
@@ -1282,46 +1463,6 @@ namespace OKO.IntegrationTests
             var range = new FakeRange(story, 0, story.Text.Length);
             Call(TypeFor("Word", "WordTableAndBulletCommands"), "CleanSingleCell", new FakeCom().Value("Range", range));
             Require(story.Text == "Header text\r");
-        }
-
-        private static void WordTransferRollback()
-        {
-            const string sourceXml = "<root xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:styles><w:style w:type=\"table\" w:styleId=\"Test\"><w:name w:val=\"Test Table\"/><w:tblPr><w:tblInd w:w=\"20\"/></w:tblPr></w:style></w:styles><w:tblStyle w:val=\"Test\"/></root>";
-            string beforeXml = sourceXml.Replace("w:w=\"20\"", "w:w=\"0\"");
-            string currentXml = beforeXml;
-            string file = Path.Combine(Path.GetDirectoryName(_payload), "target.docx"); File.WriteAllText(file, "Synthetic saved target");
-            var sourceDoc = new FakeCom();
-            var targetDoc = new FakeCom().Value("FullName", file).Value("Saved", true).Value("ReadOnly", false)
-                .Value("Content", new FakeCom { OnGet = name => name == "WordOpenXML" ? currentXml : null });
-            FakeCom MakeTable(FakeCom doc, string xml, float padding) => new FakeCom()
-                .Value("Style", new FakeCom().Value("NameLocal", "Test Table"))
-                .Value("Range", new FakeCom().Value("WordOpenXML", xml).Value("Document", doc).Value("Start", 0).Value("End", 10))
-                .Value("TopPadding", padding).Value("BottomPadding", padding).Value("LeftPadding", padding).Value("RightPadding", padding);
-            FakeCom source = MakeTable(sourceDoc, sourceXml, 4f), target = MakeTable(targetDoc, beforeXml, 1f);
-            bool fail = true;
-            target.OnSet = (name, value) =>
-            {
-                if (name == "Style") target.Values[name] = new FakeCom().Value("NameLocal", value);
-                if (name == "TopPadding" && Convert.ToSingle(value) == 4f && fail) { fail = false; throw new IOException("Injected padding failure after transfer"); }
-            };
-            int transfers = 0, restores = 0;
-            var staging = new FakeCom().Value("Content", new FakeCom().Value("WordOpenXML", sourceXml).Method("InsertXML", args => null))
-                .Method("SaveAs2", args => { File.WriteAllText((string)args[0], "Synthetic staged source"); return null; }).Method("Close", args => null);
-            var window = new FakeCom().Value("Selection", SelectionForCell(null, source)).Value("Document", sourceDoc);
-            var app = new FakeCom().Value("Documents", new FakeCom().Value("Count", 2).Method("Add", args => staging)).Value("ActiveWindow", window)
-                .Method("OrganizerCopy", args =>
-                {
-                    if (((string)args[0]).Contains("target-before")) { restores++; currentXml = beforeXml; }
-                    else { transfers++; currentXml = sourceXml; }
-                    return null;
-                });
-            var commands = Create("Word", "WordTableAndBulletCommands", Create("Word", "WordController", app));
-            Call(commands, "CopyTable");
-            window.Value("Selection", SelectionForCell(null, target)).Value("Document", targetDoc);
-            Call(commands, "PasteTable");
-            Require(transfers == 1 && restores == 1 && currentXml == beforeXml &&
-                new[] { "TopPadding", "BottomPadding", "LeftPadding", "RightPadding" }.All(n => Convert.ToSingle(target.Values[n]) == 1f) &&
-                (UiPrompts.LastNotification ?? "").Contains("restored and verified"));
         }
 
         private static void ConvertWordStory()
@@ -2259,6 +2400,9 @@ namespace OKO.IntegrationTests
                 Call(controller, "ExecuteDraftAction", "FormatSelection", explorer);
                 Call(controller, "ExecuteDraftAction", "PasteFormatOverwrite", explorer);
                 Call(controller, "ExecuteEditorAction", "Spacing0", explorer);
+                Call(controller, "ExecuteTablePresetAction", "CopyTableFormat", explorer);
+                Call(controller, "ExecuteTablePresetAction", "PasteTableFormat", explorer);
+                Call(controller, "ExecuteTablePresetAction", "ApplyDefaultTable", explorer);
                 Call(controller, "ExecuteExportOrApprovalAction", "Approval", explorer);
                 Call(controller, "ExecuteExportOrApprovalAction", "SafeReplyAll", explorer);
                 Call(controller, "ExecuteExportOrApprovalAction", "Respond", explorer);

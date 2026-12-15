@@ -116,5 +116,7 @@ namespace OKO.PowerPoint
         public void OnSwatchAction(IRibbonControl control) => Controller.ApplySwatch(control.Tag);
 
         public void OnToolAction(IRibbonControl control) => Controller.ExecuteToolAction(control.Tag);
+        public void OnTablePresetAction(IRibbonControl control) => Controller.ExecuteTablePresetAction(control.Tag);
+        public string GetTablePresetsMenuXml(IRibbonControl control) => Controller.GetTablePresetsMenuXml(control?.Id ?? "pptTbl");
     }
 }

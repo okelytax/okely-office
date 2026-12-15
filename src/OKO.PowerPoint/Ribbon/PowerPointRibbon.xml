@@ -68,13 +68,19 @@
           <button id="btnPptSwatchInk" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Ink" />
         </group>
 
+        <!-- Table Formats -->
+        <group id="grpPptTableFormats" label="Table Formats">
+          <button id="btnPptCleanTable" label="Clean Table" keytip="CT" imageMso="TableDeleteRowsAndColumnsMenu" onAction="OnToolAction" tag="CleanTable" screentip="Clean Table" supertip="Clean every cell of a selected table (including the final cell) or only selected cells; leaves neighbouring tables untouched." />
+          <button id="btnPptCopyTableFmt" label="Copy Table Format" imageMso="FormatPainter" onAction="OnTablePresetAction" tag="CopyTableFormat" screentip="Copy Table Format" supertip="Sniff applied borders, fills, banding, padding, Total Row, and First Column from the selected table (works across PowerPoint, Word, and Outlook)." />
+          <button id="btnPptPasteTableFmt" label="Paste Table Format" imageMso="PasteSpecial" onAction="OnTablePresetAction" tag="PasteTableFormat" screentip="Paste Table Format" supertip="Apply the last copied table format to selected tables in one undoable step." />
+          <dynamicMenu id="mnuPptTablePresets" label="Table Presets" imageMso="TableStyleGallery" getContent="GetTablePresetsMenuXml" invalidateContentOnDrop="true" screentip="Table Presets" supertip="Apply saved table presets, save the selected table to the toolbar, set per-program defaults, or manage presets." />
+          <button id="btnPptSetDefaultTable" label="Set Default Table" imageMso="TableProperties" onAction="OnTablePresetAction" tag="SetDefaultTable" screentip="Set Default Table" supertip="Choose the default table preset for All programs or individually for Outlook, Word, and PowerPoint." />
+        </group>
+
         <!-- Tools -->
         <group id="grpPptTools" label="Tools">
           <button id="btnPptDate" label="Date" imageMso="DateAndTimeInsert" onAction="OnToolAction" tag="Date" supertip="Copy today's date (YYYY-MM-DD) in your configured time zone to the clipboard." />
           <button id="btnPptTime" label="Time" imageMso="TimeInsert" onAction="OnToolAction" tag="Time" supertip="Copy the current ISO-8601 timestamp in your configured time zone to the clipboard." />
-          <button id="btnPptCleanTable" label="Clean Table" keytip="CT" imageMso="TableDeleteRowsAndColumnsMenu" onAction="OnToolAction" tag="CleanTable" screentip="Clean Table" supertip="Clean every cell of a selected table (including the final cell) or only selected cells; leaves neighbouring tables untouched." />
-          <button id="btnPptCopyTable" label="Copy Table" imageMso="FormatPainter" onAction="OnToolAction" tag="CopyTable" screentip="Copy shape or table style" supertip="Capture the current shape or table styling and padding." />
-          <button id="btnPptPasteTable" label="Paste Table" imageMso="PasteSpecial" onAction="OnToolAction" tag="PasteTable" screentip="Paste shape or table style" supertip="Apply the copied shape or table styling and padding to selected shapes or tables." />
           <button id="btnPptPane" label="Pane" imageMso="FormatObjectTaskPane" onAction="OnToolAction" tag="Pane" supertip="Open the PowerPoint Format Shape pane." />
           <button id="btnPptInspect" label="Inspect" imageMso="Info" onAction="OnToolAction" tag="Inspect" supertip="Inspect current selection formatting details." />
           <button id="btnPptBuildInfo" label="Build info" imageMso="Info" onAction="OnToolAction" tag="BuildInfo" />

@@ -26,7 +26,10 @@
     <Compile Include="ProfileConfig.cs" />
     <Compile Include="NameInstallationTransaction.cs" />
     <Compile Include="ExportLocationTarget.cs" />
-    <Compile Include="WordStyleXml.cs" />
+    <Compile Include="TableFormatPreset.cs" />
+    <Compile Include="TableZoneAnalyzer.cs" />
+    <Compile Include="WordOpenXmlTableSniffer.cs" />
+    <Compile Include="TablePresetStore.cs" />
     <Compile Include="SettingsStore.cs" />
     <Compile Include="GeometryHelpers.cs" />
     <Compile Include="AlignmentCycleEngine.cs" />

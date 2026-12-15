@@ -27,6 +27,7 @@ namespace OKO.Outlook
         private readonly SettingsStore _settingsStore;
         private readonly OkoSettings _settings;
         private readonly ProfileConfig _profile;
+        private readonly TablePresetStore _tablePresets;
         private readonly List<IRibbonUI> _ribbons = new List<IRibbonUI>();
         private readonly OutlookDraftFormatter _draftFormatter;
         private readonly OutlookWordEditorCommands _editorCommands;
@@ -46,6 +47,7 @@ namespace OKO.Outlook
             _settingsStore = new SettingsStore();
             _settings = _settingsStore.Load();
             _profile = _settingsStore.LoadActiveProfile(_settings);
+            _tablePresets = new TablePresetStore(Path.GetDirectoryName(_settingsStore.SettingsFilePath));
             _sessionExportFolder = KnownFolderHelper.GetDownloadsFolder();
 
             _draftFormatter = new OutlookDraftFormatter(this);
@@ -57,6 +59,7 @@ namespace OKO.Outlook
 
         public dynamic App => _app;
         public ProfileConfig Profile => _profile;
+        public TablePresetStore TablePresets => _tablePresets;
         public bool ZuluUtc => _settings.OutlookZuluUtc;
         public TimeZoneInfo ActiveTimeZone => TimeService.ResolveTimeZone(_settings.TimeZoneId);
         public string ActiveTimeZoneLabel => TimeService.ResolveDisplayLabel(ActiveTimeZone, _settings.TimeZoneLabel);
@@ -842,6 +845,11 @@ namespace OKO.Outlook
 
         public void ExecuteDraftAction(string tag, object context) => _draftFormatter.Execute(tag, context);
         public void ExecuteEditorAction(string tag, object context) => _editorCommands.ExecuteEditorAction(tag, context);
+        public void ExecuteTablePresetAction(string tag, object context) => _editorCommands.ExecuteTablePresetAction(tag, context);
+        public string GetTablePresetsMenuXml(string idPrefix) =>
+            WordTableFormatBridge.BuildTablePresetsMenuXml(_tablePresets, TableHostKind.Outlook, "OnTablePresetAction", idPrefix);
+        public void ApplyBuiltInExecutiveTable(dynamic tbl, string fontFamily, float bodySizePt) =>
+            _draftFormatter.ApplyBuiltInExecutiveTable(tbl, fontFamily, bodySizePt);
         public void ExecuteMarginAction(string tag, object context) => _editorCommands.ExecuteMarginAction(tag, context);
         public void ExecuteBulletAction(string tag, object context) => _editorCommands.ExecuteBulletAction(tag, context);
         public void ExecuteAlignmentAction(string tag, object context) => _editorCommands.ExecuteAlignmentAction(tag, context);
@@ -895,6 +903,8 @@ namespace OKO.Outlook
                 {
                     case "Draft": ExecuteDraftAction(arg, ctx); return "OK";
                     case "Editor": ExecuteEditorAction(arg, ctx); return "OK";
+                    case "TablePreset": ExecuteTablePresetAction(arg, ctx); return "OK";
+                    case "GetTableMenu": return GetTablePresetsMenuXml(string.IsNullOrEmpty(arg) ? "autoOl" : arg);
                     case "Margin": ExecuteMarginAction(arg, ctx); return "OK";
                     case "Bullet": ExecuteBulletAction(arg, ctx); return "OK";
                     case "Align": ExecuteAlignmentAction(arg, ctx); return "OK";

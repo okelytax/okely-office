@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using OKO.ComInterop;
 using OKO.ComInterop.Dialogs;
 using OKO.Core;
@@ -24,6 +25,7 @@ namespace OKO.PowerPoint
         private readonly SettingsStore _settingsStore;
         private readonly OkoSettings _settings;
         private readonly ProfileConfig _profile;
+        private readonly TablePresetStore _tablePresets;
         private readonly AlignmentCycleEngine _alignmentCycle = new AlignmentCycleEngine(OfficeHostKind.PowerPoint);
         private readonly PowerPointTableAndBulletCommands _commands;
 
@@ -37,11 +39,13 @@ namespace OKO.PowerPoint
             _settingsStore = new SettingsStore();
             _settings = _settingsStore.Load();
             _profile = _settingsStore.LoadActiveProfile(_settings);
+            _tablePresets = new TablePresetStore(Path.GetDirectoryName(_settingsStore.SettingsFilePath));
             _commands = new PowerPointTableAndBulletCommands(this);
         }
 
         public dynamic App => _app;
         public ProfileConfig Profile => _profile;
+        public TablePresetStore TablePresets => _tablePresets;
         public TimeZoneInfo ActiveTimeZone => TimeService.ResolveTimeZone(_settings.TimeZoneId);
         public bool ColorTextMode => _colorText;
         public bool ColorFillMode => _colorFill;
@@ -210,6 +214,58 @@ namespace OKO.PowerPoint
 
             error = "Unsupported selection type.";
             return false;
+        }
+
+        public bool TryResolveSelectedTables(out List<dynamic> tableShapes, out string error)
+        {
+            tableShapes = new List<dynamic>();
+            error = null;
+            dynamic sel;
+            try
+            {
+                if (_app == null || Convert.ToInt32(_app.Presentations.Count) == 0 || _app.ActiveWindow == null)
+                {
+                    error = "No active PowerPoint presentation.";
+                    return false;
+                }
+                sel = _app.ActiveWindow.Selection;
+                if (sel == null)
+                {
+                    error = "Select a PowerPoint table first.";
+                    return false;
+                }
+            }
+            catch
+            {
+                error = "No active PowerPoint selection.";
+                return false;
+            }
+
+            int selType = Convert.ToInt32(sel.Type);
+            if (selType == 2 || selType == 3)
+            {
+                try
+                {
+                    dynamic sr = sel.ShapeRange;
+                    int count = Convert.ToInt32(sr.Count);
+                    for (int i = 1; i <= count; i++)
+                    {
+                        dynamic shp = sr[i];
+                        if (IsTableShape(shp))
+                        {
+                            tableShapes.Add(shp);
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            if (tableShapes.Count == 0)
+            {
+                error = "Select a PowerPoint table first (Copy/Paste Table Format and Table Presets apply to tables only).";
+                return false;
+            }
+            return true;
         }
 
         private static bool IsTableShape(dynamic shp)
@@ -491,10 +547,15 @@ namespace OKO.PowerPoint
                     _commands.CleanTable();
                     break;
                 case "CopyTable":
-                    _commands.CopyTable();
+                case "CopyTableFormat":
+                    _commands.CopyTableFormat();
                     break;
                 case "PasteTable":
-                    _commands.PasteTable();
+                case "PasteTableFormat":
+                    _commands.PasteTableFormat();
+                    break;
+                case "SetDefaultTable":
+                    _commands.SetDefaultTable();
                     break;
                 case "Pane":
                     if (!ComHelper.TryExecuteMso(_app.CommandBars, "ObjectFormatDialog"))
@@ -520,6 +581,10 @@ namespace OKO.PowerPoint
             }
         }
 
+        public void ExecuteTablePresetAction(string tag) => _commands.ExecuteTablePresetAction(tag);
+        public string GetTablePresetsMenuXml(string idPrefix) =>
+            WordTableFormatBridge.BuildTablePresetsMenuXml(_tablePresets, TableHostKind.PowerPoint, "OnTablePresetAction", idPrefix);
+
         public string InvokeCommandForAutomation(string commandId, string arg)
         {
             try
@@ -536,6 +601,8 @@ namespace OKO.PowerPoint
                         return "OK";
                     case "Swatch": ApplySwatch(arg); return "OK";
                     case "Tool": ExecuteToolAction(arg); return "OK";
+                    case "TablePreset": ExecuteTablePresetAction(arg); return "OK";
+                    case "GetTableMenu": return GetTablePresetsMenuXml(string.IsNullOrEmpty(arg) ? "autoPpt" : arg);
                     default: return "UNKNOWN:" + commandId;
                 }
             }

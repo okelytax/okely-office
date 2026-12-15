@@ -1,41 +1,16 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using OKO.ComInterop.Dialogs;
 using OKO.Core;
 
 namespace OKO.PowerPoint
 {
-    internal sealed class PptFormatSnapshot
-    {
-        public string FontName { get; set; }
-        public float FontSize { get; set; }
-        public int Bold { get; set; }
-        public int Italic { get; set; }
-        public int? FontColorRgb { get; set; }
-        public bool FillVisible { get; set; }
-        public int? FillColorRgb { get; set; }
-        public bool LineVisible { get; set; }
-        public int? LineColorRgb { get; set; }
-        public float MarginTop { get; set; }
-        public float MarginBottom { get; set; }
-        public float MarginLeft { get; set; }
-        public float MarginRight { get; set; }
-        public int HorizontalAlignment { get; set; }
-        public int VerticalAnchor { get; set; }
-        public float SpaceBefore { get; set; }
-        public float SpaceAfter { get; set; }
-        public float SpaceWithin { get; set; }
-        public bool HasCellBorders { get; set; }
-        public float? BorderWeight { get; set; }
-        public int? BorderColorRgb { get; set; }
-    }
-
     internal sealed class PowerPointTableAndBulletCommands
     {
         private readonly PowerPointController _ctrl;
-        private PptFormatSnapshot _snapshot;
 
         public PowerPointTableAndBulletCommands(PowerPointController ctrl)
         {
@@ -218,188 +193,154 @@ namespace OKO.PowerPoint
             }
         }
 
-        // ---- Copy Table / Paste Table ----
+        // ---- Template-Free Copy/Paste Table Format & Toolbar Presets (Tables Only) ----
 
-        public void CopyTable()
+        public void ExecuteTablePresetAction(string tag)
         {
-            if (!_ctrl.TryResolveTargets(allowSlideBulk: false, out var units, out _, out string err))
+            if (string.IsNullOrWhiteSpace(tag)) return;
+            if (tag == "CopyTableFormat" || tag == "CopyTable")
             {
-                if (!string.IsNullOrEmpty(err)) UiPrompts.ShowWarning("OKO - Copy Table", err);
-                return;
+                CopyTableFormat();
             }
-
-            PptTargetUnit src = units[0];
-            dynamic shp = src.Shape;
-            dynamic tf2 = shp.TextFrame2;
-            dynamic tr = tf2.TextRange;
-            dynamic font = tr.Font;
-            dynamic pf = tr.ParagraphFormat;
-
-            var snap = new PptFormatSnapshot
+            else if (tag == "PasteTableFormat" || tag == "PasteTable")
             {
-                FontName = Convert.ToString(font.Name),
-                FontSize = Convert.ToSingle(font.Size),
-                Bold = Convert.ToInt32(font.Bold),
-                Italic = Convert.ToInt32(font.Italic),
-                MarginTop = Convert.ToSingle(tf2.MarginTop),
-                MarginBottom = Convert.ToSingle(tf2.MarginBottom),
-                MarginLeft = Convert.ToSingle(tf2.MarginLeft),
-                MarginRight = Convert.ToSingle(tf2.MarginRight),
-                HorizontalAlignment = Convert.ToInt32(pf.Alignment),
-                VerticalAnchor = Convert.ToInt32(tf2.VerticalAnchor),
-                SpaceBefore = Convert.ToSingle(pf.SpaceBefore),
-                SpaceAfter = Convert.ToSingle(pf.SpaceAfter),
-                SpaceWithin = Convert.ToSingle(pf.SpaceWithin)
-            };
-
-            try
-            {
-                if (Convert.ToInt32(font.Fill.Visible) == -1)
-                {
-                    snap.FontColorRgb = Convert.ToInt32(font.Fill.ForeColor.RGB);
-                }
+                PasteTableFormat();
             }
-            catch { }
-
-            try
+            else if (tag == "ApplyDefaultTable")
             {
-                snap.FillVisible = Convert.ToInt32(shp.Fill.Visible) == -1;
-                if (snap.FillVisible)
-                {
-                    snap.FillColorRgb = Convert.ToInt32(shp.Fill.ForeColor.RGB);
-                }
+                ApplyDefaultTable();
             }
-            catch { }
-
-            try
+            else if (tag == "SaveTablePreset")
             {
-                snap.LineVisible = Convert.ToInt32(shp.Line.Visible) == -1;
-                if (snap.LineVisible)
-                {
-                    snap.LineColorRgb = Convert.ToInt32(shp.Line.ForeColor.RGB);
-                }
+                SaveTablePreset();
             }
-            catch { }
-
-            if (src.IsTableCell)
+            else if (tag == "SetDefaultTable")
             {
-                try
-                {
-                    dynamic border = src.Cell.Borders[3]; // ppBorderBottom = 3
-                    if (Convert.ToInt32(border.Visible) == -1)
-                    {
-                        snap.HasCellBorders = true;
-                        snap.BorderWeight = Convert.ToSingle(border.Weight);
-                        snap.BorderColorRgb = Convert.ToInt32(border.ForeColor.RGB);
-                    }
-                }
-                catch { }
+                SetDefaultTable();
             }
-
-            _snapshot = snap;
+            else if (tag == "ManageTablePresets")
+            {
+                TablePresetDialogs.ShowManageTablePresetsDialog(_ctrl.TablePresets, TableHostKind.PowerPoint);
+                _ctrl.InvalidateRibbon();
+            }
+            else if (tag.StartsWith("ApplyTablePreset:", StringComparison.Ordinal))
+            {
+                ApplySavedPreset(tag.Substring("ApplyTablePreset:".Length));
+            }
         }
 
-        public void PasteTable()
+        public void CopyTableFormat()
         {
-            if (_snapshot == null)
+            if (!_ctrl.TryResolveSelectedTables(out List<dynamic> tables, out string err))
             {
-                UiPrompts.ShowWarning("OKO - Paste Table", "No formatting snapshot has been copied yet. Use Copy Table first.");
+                UiPrompts.ShowWarning("OKO - Copy Table Format", err);
                 return;
             }
-            if (!_ctrl.TryResolveTargets(allowSlideBulk: false, out var units, out _, out string err))
+            if (tables.Count != 1)
             {
-                if (!string.IsNullOrEmpty(err)) UiPrompts.ShowWarning("OKO - Paste Table", err);
+                UiPrompts.ShowWarning("OKO - Copy Table Format", "Select a single PowerPoint table to copy its formatting.");
                 return;
             }
+            try
+            {
+                TableFormatPreset preset = PowerPointTableFormatBridge.SniffTable(tables[0], TableCaptureMode.EffectiveApplied, "Copied Table Format");
+                _ctrl.TablePresets.SaveClipboardPreset(preset);
+            }
+            catch (Exception ex)
+            {
+                UiPrompts.ShowError("OKO - Copy Table Format", "Could not copy table format: " + ex.Message);
+            }
+        }
 
-            var unsupportedNotes = new HashSet<string>();
+        public void PasteTableFormat()
+        {
+            TableFormatPreset preset = _ctrl.TablePresets.LoadClipboardPreset();
+            if (preset == null)
+            {
+                UiPrompts.ShowWarning("OKO - Paste Table Format", "No table format has been copied yet. Use Copy Table Format in PowerPoint, Word, or Outlook first.");
+                return;
+            }
+            ApplyPresetToSelectedTables(preset, "OKO - Paste Table Format");
+        }
+
+        public void ApplyDefaultTable()
+        {
+            TableFormatPreset preset = _ctrl.TablePresets.GetDefaultPreset(TableHostKind.PowerPoint)
+                ?? TableFormatPreset.CreateBuiltInDefault(_ctrl.Profile);
+            ApplyPresetToSelectedTables(preset, "OKO - Apply Default Table");
+        }
+
+        public void ApplySavedPreset(string presetId)
+        {
+            TableFormatPreset preset = _ctrl.TablePresets.LoadLibrary().FindById(presetId);
+            if (preset == null)
+            {
+                UiPrompts.ShowWarning("OKO - Table Presets", "The selected table preset could not be found.");
+                _ctrl.InvalidateRibbon();
+                return;
+            }
+            ApplyPresetToSelectedTables(preset, "OKO - Table Presets");
+        }
+
+        public void SaveTablePreset()
+        {
+            if (!_ctrl.TryResolveSelectedTables(out List<dynamic> tables, out string err))
+            {
+                UiPrompts.ShowWarning("OKO - Save Table Format", err);
+                return;
+            }
+            if (tables.Count != 1)
+            {
+                UiPrompts.ShowWarning("OKO - Save Table Format", "Select a single PowerPoint table to save.");
+                return;
+            }
+            try
+            {
+                dynamic sourceTbl = tables[0];
+                TableFormatPreset sniffed = PowerPointTableFormatBridge.SniffTable(sourceTbl, TableCaptureMode.EffectiveApplied);
+                var existingNames = _ctrl.TablePresets.LoadLibrary().Presets.Select(p => p.Name).ToList();
+                SaveTablePresetResult res = TablePresetDialogs.PromptSaveTablePreset(
+                    sniffed,
+                    existingNames,
+                    TableHostKind.PowerPoint,
+                    reSniffCallback: mode => PowerPointTableFormatBridge.SniffTable(sourceTbl, mode));
+                if (res == null || !res.Confirmed || res.Preset == null) return;
+
+                TableFormatPreset saved = _ctrl.TablePresets.UpsertPreset(res.Preset);
+                _ctrl.InvalidateRibbon();
+                if (res.OpenSetDefaultAfterSave)
+                {
+                    SetDefaultTable(saved.Id);
+                }
+            }
+            catch (Exception ex)
+            {
+                UiPrompts.ShowError("OKO - Save Table Format", "Could not capture table format: " + ex.Message);
+            }
+        }
+
+        public void SetDefaultTable(string preselectPresetId = null)
+        {
+            SetDefaultTableResult res = TablePresetDialogs.PromptSetDefaultTable(
+                _ctrl.TablePresets.LoadLibrary(),
+                TableHostKind.PowerPoint,
+                preselectPresetId);
+            if (res == null || !res.Confirmed) return;
+            _ctrl.TablePresets.SetDefaultPreset(res.SelectedPresetId, res.ApplyToOutlook, res.ApplyToWord, res.ApplyToPowerPoint);
+            _ctrl.InvalidateRibbon();
+        }
+
+        private void ApplyPresetToSelectedTables(TableFormatPreset preset, string dialogTitle)
+        {
+            if (!_ctrl.TryResolveSelectedTables(out List<dynamic> tables, out string err))
+            {
+                UiPrompts.ShowWarning(dialogTitle, err);
+                return;
+            }
             _ctrl.StartUndo();
-
-            foreach (var u in units)
+            foreach (dynamic tblShape in tables)
             {
-                dynamic shp = u.Shape;
-                dynamic tf2 = shp.TextFrame2;
-                dynamic tr = tf2.TextRange;
-
-                // Preserve content, position, and dimensions strictly!
-                tf2.MarginTop = _snapshot.MarginTop;
-                tf2.MarginBottom = _snapshot.MarginBottom;
-                tf2.MarginLeft = _snapshot.MarginLeft;
-                tf2.MarginRight = _snapshot.MarginRight;
-                tf2.VerticalAnchor = _snapshot.VerticalAnchor;
-
-                if (_snapshot.FillVisible && _snapshot.FillColorRgb.HasValue)
-                {
-                    shp.Fill.Visible = -1;
-                    shp.Fill.Solid();
-                    shp.Fill.ForeColor.RGB = _snapshot.FillColorRgb.Value;
-                }
-                else
-                {
-                    try { shp.Fill.Visible = 0; } catch { }
-                }
-
-                try
-                {
-                    if (_snapshot.LineVisible && _snapshot.LineColorRgb.HasValue)
-                    {
-                        shp.Line.Visible = -1;
-                        shp.Line.ForeColor.RGB = _snapshot.LineColorRgb.Value;
-                    }
-                    else
-                    {
-                        shp.Line.Visible = 0;
-                    }
-                }
-                catch { }
-
-                if (!string.IsNullOrEmpty(_snapshot.FontName)) tr.Font.Name = _snapshot.FontName;
-                if (_snapshot.FontSize > 0) tr.Font.Size = _snapshot.FontSize;
-                if (_snapshot.Bold == 0 || _snapshot.Bold == -1) tr.Font.Bold = _snapshot.Bold;
-                if (_snapshot.Italic == 0 || _snapshot.Italic == -1) tr.Font.Italic = _snapshot.Italic;
-                if (_snapshot.FontColorRgb.HasValue)
-                {
-                    tr.Font.Fill.Visible = -1;
-                    tr.Font.Fill.Solid();
-                    tr.Font.Fill.ForeColor.RGB = _snapshot.FontColorRgb.Value;
-                }
-
-                int pCount = Convert.ToInt32(tr.Paragraphs.Count);
-                for (int i = 1; i <= pCount; i++)
-                {
-                    dynamic pf = tr.Paragraphs[i].ParagraphFormat;
-                    if (_snapshot.HorizontalAlignment > 0) pf.Alignment = _snapshot.HorizontalAlignment;
-                    if (_snapshot.SpaceBefore >= 0) pf.SpaceBefore = _snapshot.SpaceBefore;
-                    if (_snapshot.SpaceAfter >= 0) pf.SpaceAfter = _snapshot.SpaceAfter;
-                    if (_snapshot.SpaceWithin > 0) pf.SpaceWithin = _snapshot.SpaceWithin;
-                }
-
-                if (_snapshot.HasCellBorders)
-                {
-                    if (u.IsTableCell)
-                    {
-                        for (int b = 1; b <= 4; b++)
-                        {
-                            try
-                            {
-                                dynamic edge = u.Cell.Borders[b];
-                                edge.Visible = -1;
-                                if (_snapshot.BorderWeight.HasValue) edge.Weight = _snapshot.BorderWeight.Value;
-                                if (_snapshot.BorderColorRgb.HasValue) edge.ForeColor.RGB = _snapshot.BorderColorRgb.Value;
-                            }
-                            catch { }
-                        }
-                    }
-                    else
-                    {
-                        unsupportedNotes.Add("Table cell borders cannot be applied to non-table text shapes.");
-                    }
-                }
-            }
-
-            if (unsupportedNotes.Count > 0)
-            {
-                UiPrompts.ShowInfo("OKO - Paste Table Notes", string.Join(Environment.NewLine, unsupportedNotes));
+                PowerPointTableFormatBridge.ApplyPreset(tblShape, preset);
             }
         }
 

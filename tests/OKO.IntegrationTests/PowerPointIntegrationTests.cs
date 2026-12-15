@@ -127,16 +127,74 @@ namespace OKO.IntegrationTests
                 ctx.Check("PowerPoint", "Top Left cycles vertical Top->Middle->Bottom",
                     v1 == 1 && v2 == 3 && v3 == 4, $"VerticalAnchors=({v1},{v2},{v3})");
 
-                // Copy Table / Paste Table between text boxes preserves target text!
-                addInObj.InvokeCommand("SetColorModes", "true,true");
-                addInObj.InvokeCommand("Swatch", "Primary");
-                addInObj.InvokeCommand("Tool", "CopyTable");
-                tb2.Select();
-                addInObj.InvokeCommand("Tool", "PasteTable");
-                ctx.Check("PowerPoint", "Copy/Paste Table transfers style while preserving target text",
-                    Convert.ToString(tb2.TextFrame2.TextRange.Text) == "Target Text Box" &&
-                    Math.Abs(Convert.ToSingle(tb2.TextFrame2.MarginTop) - mTop) < 0.05f,
-                    $"tb2Text='{tb2.TextFrame2.TextRange.Text}', tb2Top={tb2.TextFrame2.MarginTop}");
+                // Copy/Paste Table Format strictly targets tables only and transfers sniffed header, First Col, Total Row, and padding!
+                dynamic slide2 = pres.Slides.Add(2, 12);
+                dynamic srcTblShape = slide2.Shapes.AddTable(4, 3, 20, 20, 320, 180);
+                dynamic dstTblShape = slide2.Shapes.AddTable(4, 3, 360, 20, 320, 180);
+                dynamic st = srcTblShape.Table;
+                dynamic dt = dstTblShape.Table;
+                st.LastRow = false;
+                st.FirstCol = false;
+                int navyRgb = 0x5F3A1E; // #1E3A5F
+                int totalRgb = 0xF0E8E2; // #E2E8F0
+                string[,] srcVals = {
+                    { "Item", "FY26", "FY27" },
+                    { "Sales", "$100", "$120" },
+                    { "Cost", "$40", "$45" },
+                    { "Total", "$60", "$75" }
+                };
+                string[,] dstVals = {
+                    { "Line", "Q1", "Q2" },
+                    { "Alpha", "$10", "$20" },
+                    { "Beta", "$5", "$8" },
+                    { "Total", "$15", "$28" }
+                };
+                for (int r = 1; r <= 4; r++)
+                {
+                    for (int c = 1; c <= 3; c++)
+                    {
+                        dynamic sc = st.Cell(r, c).Shape;
+                        sc.TextFrame2.TextRange.Text = srcVals[r - 1, c - 1];
+                        sc.TextFrame2.MarginTop = 4.0f;
+                        sc.TextFrame2.MarginBottom = 4.0f;
+                        if (r == 1)
+                        {
+                            sc.Fill.Visible = -1; sc.Fill.Solid(); sc.Fill.ForeColor.RGB = navyRgb;
+                            sc.TextFrame2.TextRange.Font.Bold = -1;
+                        }
+                        else if (r == 4)
+                        {
+                            sc.Fill.Visible = -1; sc.Fill.Solid(); sc.Fill.ForeColor.RGB = totalRgb;
+                            sc.TextFrame2.TextRange.Font.Bold = -1;
+                        }
+                        else
+                        {
+                            sc.Fill.Visible = 0;
+                            sc.TextFrame2.TextRange.Font.Bold = (c == 1) ? -1 : 0;
+                        }
+                        dt.Cell(r, c).Shape.TextFrame2.TextRange.Text = dstVals[r - 1, c - 1];
+                    }
+                }
+
+                // Plain text box is rejected (tables only)
+                tb1.Select();
+                addInObj.InvokeCommand("TablePreset", "CopyTableFormat");
+
+                // Styled table -> plain table transfers header fill, bold First Col, bold Total Row + fill, padding, and preserves text!
+                app.ActiveWindow.View.GotoSlide(2);
+                srcTblShape.Select();
+                addInObj.InvokeCommand("TablePreset", "CopyTableFormat");
+                dstTblShape.Select();
+                addInObj.InvokeCommand("TablePreset", "PasteTableFormat");
+                ctx.Check("PowerPoint", "Template-free Copy/Paste Table Format transfers header, First Col, Total Row, and padding while preserving target text",
+                    Convert.ToString(dt.Cell(2, 1).Shape.TextFrame2.TextRange.Text) == "Alpha" &&
+                    Math.Abs(Convert.ToSingle(dt.Cell(1, 1).Shape.TextFrame2.MarginTop) - 4.0f) < 0.25f &&
+                    Convert.ToInt32(dt.Cell(1, 1).Shape.Fill.ForeColor.RGB) == navyRgb &&
+                    Convert.ToInt32(dt.Cell(2, 1).Shape.TextFrame2.TextRange.Font.Bold) == -1 &&
+                    Convert.ToInt32(dt.Cell(2, 2).Shape.TextFrame2.TextRange.Font.Bold) == 0 &&
+                    Convert.ToInt32(dt.Cell(4, 1).Shape.TextFrame2.TextRange.Font.Bold) == -1 &&
+                    Convert.ToInt32(dt.Cell(4, 2).Shape.Fill.ForeColor.RGB) == totalRgb,
+                    $"text='{dt.Cell(2, 1).Shape.TextFrame2.TextRange.Text}', mTop={dt.Cell(1, 1).Shape.TextFrame2.MarginTop}, hdr={dt.Cell(1, 1).Shape.Fill.ForeColor.RGB}, fcBold={dt.Cell(2, 1).Shape.TextFrame2.TextRange.Font.Bold}, totFill={dt.Cell(4, 2).Shape.Fill.ForeColor.RGB}");
             }
             catch (Exception ex)
             {

@@ -1,31 +1,23 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
+using OKO.ComInterop;
 using OKO.ComInterop.Dialogs;
 using OKO.Core;
 
 namespace OKO.Outlook
 {
-    internal sealed class OutlookTableSnapshot
-    {
-        public string StyleName { get; set; }
-        public float TopPaddingPt { get; set; }
-        public float BottomPaddingPt { get; set; }
-        public float LeftPaddingPt { get; set; }
-        public float RightPaddingPt { get; set; }
-    }
-
     /// <summary>
     /// Implements Outlook WordEditor editing controls: Spacing 0, Indent 0, Margins &amp; Table Layout
     /// (All 0, All 0.01, Set, Top/Bottom/LR +0.01, Fixed layout, Cell indents 0), Bullets &amp; Fixed Positioning,
-    /// Profile Colours, Clean Table, Copy Table, Paste Table, and Inspect.
+    /// Profile Colours, Clean Table, template-free Copy/Paste Table Format &amp; Toolbar Presets, and Inspect.
     /// </summary>
     internal sealed class OutlookWordEditorCommands
     {
         private readonly OutlookController _ctrl;
         private readonly AlignmentCycleEngine _fixedAlignment = new AlignmentCycleEngine(OfficeHostKind.Outlook);
-        private OutlookTableSnapshot _tableSnapshot;
 
         public OutlookWordEditorCommands(OutlookController ctrl)
         {
@@ -57,14 +49,65 @@ namespace OKO.Outlook
                     RunCleanTable(ctx, doc, sel);
                     break;
                 case "CopyTable":
-                    RunCopyTable(sel);
+                case "CopyTableFormat":
+                    RunCopyTableFormat(sel);
                     break;
                 case "PasteTable":
-                    RunPasteTable(ctx, doc, sel);
+                case "PasteTableFormat":
+                    RunPasteTableFormat(ctx, doc, sel);
                     break;
                 case "Inspect":
                     RunInspect(doc, sel);
                     break;
+            }
+        }
+
+        public void ExecuteTablePresetAction(string tag, object context)
+        {
+            if (string.IsNullOrWhiteSpace(tag)) return;
+
+            // Dialog-only management actions do not mutate any mail item and work without an active table selection
+            if (tag == "SetDefaultTable")
+            {
+                RunSetDefaultTable();
+                return;
+            }
+            if (tag == "ManageTablePresets")
+            {
+                TablePresetDialogs.ShowManageTablePresetsDialog(_ctrl.TablePresets, TableHostKind.Outlook);
+                _ctrl.InvalidateAllRibbons();
+                return;
+            }
+
+            if (!_ctrl.TryResolveEditableDraft(context, out EditableDraftContext ctx, out string reason))
+            {
+                UiPrompts.ShowWarning("OKO - Table Presets", reason);
+                return;
+            }
+
+            dynamic doc = ctx.WordDocument;
+            dynamic sel = doc.Application.Selection;
+
+            if (tag == "CopyTableFormat" || tag == "CopyTable")
+            {
+                RunCopyTableFormat(sel);
+            }
+            else if (tag == "PasteTableFormat" || tag == "PasteTable")
+            {
+                RunPasteTableFormat(ctx, doc, sel);
+            }
+            else if (tag == "ApplyDefaultTable")
+            {
+                RunApplyDefaultTable(ctx, doc, sel);
+            }
+            else if (tag == "SaveTablePreset")
+            {
+                RunSaveTablePreset(sel);
+            }
+            else if (tag.StartsWith("ApplyTablePreset:", StringComparison.Ordinal))
+            {
+                string presetId = tag.Substring("ApplyTablePreset:".Length);
+                RunApplySavedPreset(ctx, doc, sel, presetId);
             }
         }
 
@@ -449,52 +492,130 @@ namespace OKO.Outlook
             });
         }
 
-        private void RunCopyTable(dynamic sel)
+        private void RunCopyTableFormat(dynamic sel)
         {
             if (!TryResolveSingleTable(sel, out dynamic tbl))
             {
-                UiPrompts.ShowWarning("OKO - Copy Table", "Place the caret in or select a single unambiguous table.");
+                UiPrompts.ShowWarning("OKO - Copy Table Format", "Place the caret in or select a single unambiguous table.");
                 return;
             }
-
-            string styleName = null;
-            try { styleName = Convert.ToString(tbl.Style.NameLocal); } catch { }
-            _tableSnapshot = new OutlookTableSnapshot
+            try
             {
-                StyleName = styleName,
-                TopPaddingPt = Convert.ToSingle(tbl.TopPadding),
-                BottomPaddingPt = Convert.ToSingle(tbl.BottomPadding),
-                LeftPaddingPt = Convert.ToSingle(tbl.LeftPadding),
-                RightPaddingPt = Convert.ToSingle(tbl.RightPadding)
-            };
+                TableFormatPreset preset = WordTableFormatBridge.SniffTable(tbl, TableHostKind.Outlook, TableCaptureMode.EffectiveApplied, "Copied Table Format");
+                _ctrl.TablePresets.SaveClipboardPreset(preset);
+            }
+            catch (Exception ex)
+            {
+                UiPrompts.ShowError("OKO - Copy Table Format", "Could not copy table format: " + ex.Message);
+            }
         }
 
-        private void RunPasteTable(EditableDraftContext ctx, dynamic doc, dynamic sel)
+        private void RunPasteTableFormat(EditableDraftContext ctx, dynamic doc, dynamic sel)
         {
-            if (_tableSnapshot == null)
+            TableFormatPreset preset = _ctrl.TablePresets.LoadClipboardPreset();
+            if (preset == null)
             {
-                UiPrompts.ShowWarning("OKO - Paste Table", "No table snapshot has been copied yet. Use Copy Table first.");
+                UiPrompts.ShowWarning("OKO - Paste Table Format", "No table format has been copied yet. Use Copy Table Format in Outlook, Word, or PowerPoint first.");
                 return;
             }
+            ApplyTablePresetToSelection(ctx, doc, sel, preset, "OKO Paste Table Format", "OKO - Paste Table Format");
+        }
+
+        private void RunApplyDefaultTable(EditableDraftContext ctx, dynamic doc, dynamic sel)
+        {
             if (!TryResolveSingleTable(sel, out dynamic tbl))
             {
-                UiPrompts.ShowWarning("OKO - Paste Table", "Place the caret in or select a target table first.");
+                UiPrompts.ShowWarning("OKO - Apply Default Table", "Place the caret in or select a target table first.");
                 return;
             }
+            if (!EnsureStillEditable(ctx, "OKO - Apply Default Table")) return;
 
-            if (!EnsureStillEditable(ctx, "OKO - Paste Table")) return;
+            TableFormatPreset custom = _ctrl.TablePresets.GetDefaultPreset(TableHostKind.Outlook);
+            string overrideFont = _ctrl.Profile.IsExternalProfileLoaded ? _ctrl.Profile.PreferredFontFamily : null;
+            float bodySizePt = _ctrl.Profile.GetOutlookMailFontSizePt();
 
-            RunWithUndo((object)doc, "OKO Paste Table", () =>
+            RunWithUndo((object)doc, "OKO Apply Default Table", () =>
             {
-                if (!string.IsNullOrEmpty(_tableSnapshot.StyleName))
+                if (custom != null)
                 {
-                    try { tbl.Style = _tableSnapshot.StyleName; } catch { }
+                    WordTableFormatBridge.ApplyPreset(tbl, custom, overrideFont, bodySizePt);
                 }
-                tbl.TopPadding = _tableSnapshot.TopPaddingPt;
-                tbl.BottomPadding = _tableSnapshot.BottomPaddingPt;
-                tbl.LeftPadding = _tableSnapshot.LeftPaddingPt;
-                tbl.RightPadding = _tableSnapshot.RightPaddingPt;
+                else
+                {
+                    _ctrl.ApplyBuiltInExecutiveTable(tbl, overrideFont, bodySizePt);
+                }
             });
+        }
+
+        private void RunApplySavedPreset(EditableDraftContext ctx, dynamic doc, dynamic sel, string presetId)
+        {
+            TableFormatPreset preset = _ctrl.TablePresets.LoadLibrary().FindById(presetId);
+            if (preset == null)
+            {
+                UiPrompts.ShowWarning("OKO - Table Presets", "The selected table preset could not be found.");
+                _ctrl.InvalidateAllRibbons();
+                return;
+            }
+            ApplyTablePresetToSelection(ctx, doc, sel, preset, "OKO Apply Table Preset", "OKO - Table Presets");
+        }
+
+        private void ApplyTablePresetToSelection(EditableDraftContext ctx, dynamic doc, dynamic sel, TableFormatPreset preset, string undoName, string dialogTitle)
+        {
+            if (!TryResolveSingleTable(sel, out dynamic tbl))
+            {
+                UiPrompts.ShowWarning(dialogTitle, "Place the caret in or select a target table first.");
+                return;
+            }
+            if (!EnsureStillEditable(ctx, dialogTitle)) return;
+
+            string overrideFont = _ctrl.Profile.IsExternalProfileLoaded ? _ctrl.Profile.PreferredFontFamily : null;
+            float bodySizePt = _ctrl.Profile.GetOutlookMailFontSizePt();
+            RunWithUndo((object)doc, undoName, () =>
+            {
+                WordTableFormatBridge.ApplyPreset(tbl, preset, overrideFont, bodySizePt);
+            });
+        }
+
+        private void RunSaveTablePreset(dynamic sel)
+        {
+            if (!TryResolveSingleTable(sel, out dynamic tbl))
+            {
+                UiPrompts.ShowWarning("OKO - Save Table Format", "Place the caret in or select a single table to capture.");
+                return;
+            }
+            try
+            {
+                TableFormatPreset sniffed = WordTableFormatBridge.SniffTable(tbl, TableHostKind.Outlook, TableCaptureMode.EffectiveApplied);
+                var existingNames = _ctrl.TablePresets.LoadLibrary().Presets.Select(p => p.Name).ToList();
+                SaveTablePresetResult res = TablePresetDialogs.PromptSaveTablePreset(
+                    sniffed,
+                    existingNames,
+                    TableHostKind.Outlook,
+                    reSniffCallback: mode => WordTableFormatBridge.SniffTable(tbl, TableHostKind.Outlook, mode));
+                if (res == null || !res.Confirmed || res.Preset == null) return;
+
+                TableFormatPreset saved = _ctrl.TablePresets.UpsertPreset(res.Preset);
+                _ctrl.InvalidateAllRibbons();
+                if (res.OpenSetDefaultAfterSave)
+                {
+                    RunSetDefaultTable(saved.Id);
+                }
+            }
+            catch (Exception ex)
+            {
+                UiPrompts.ShowError("OKO - Save Table Format", "Could not capture table format: " + ex.Message);
+            }
+        }
+
+        private void RunSetDefaultTable(string preselectPresetId = null)
+        {
+            SetDefaultTableResult res = TablePresetDialogs.PromptSetDefaultTable(
+                _ctrl.TablePresets.LoadLibrary(),
+                TableHostKind.Outlook,
+                preselectPresetId);
+            if (res == null || !res.Confirmed) return;
+            _ctrl.TablePresets.SetDefaultPreset(res.SelectedPresetId, res.ApplyToOutlook, res.ApplyToWord, res.ApplyToPowerPoint);
+            _ctrl.InvalidateAllRibbons();
         }
 
         private void RunInspect(dynamic doc, dynamic sel)

@@ -10,48 +10,25 @@ using OKO.Core;
 
 namespace OKO.Word
 {
-    internal sealed class WordTableStyleSnapshot
-    {
-        public string StyleName { get; set; }
-        public object SourceDocument { get; set; }
-        public object SourceTable { get; set; }
-        public string TableOpenXml { get; set; }
-        public Dictionary<string, string> Definitions { get; set; }
-        public float TopPaddingPt { get; set; }
-        public float BottomPaddingPt { get; set; }
-        public float LeftPaddingPt { get; set; }
-        public float RightPaddingPt { get; set; }
-    }
-
     /// <summary>
     /// Handles Word table cell padding / text-box insets (including whole-table + per-cell padding and grouped shapes),
     /// bullet geometry (M&gt;B, B&gt;T with 0.1 cm floor, trailing space &lt;0.15 cm vs tab &gt;=0.15 cm, BulletFont, Off, Profile default),
     /// Clean Table (500-char leading whitespace cap, merged-cell safety, selection restore),
-    /// Copy/Paste Table formatting snapshots with style XML conflict prompt &amp; rollback, and Inspect reporting.
+    /// template-free Copy/Paste Table Format &amp; saved Toolbar Presets, and Inspect reporting.
     /// </summary>
     internal sealed class WordTableAndBulletCommands
     {
         private const int MaxLeadingWhitespaceDeletes = 500;
         private readonly WordController _ctrl;
-        private WordTableStyleSnapshot _tableSnapshot;
 
         public WordTableAndBulletCommands(WordController ctrl)
         {
             _ctrl = ctrl;
         }
 
-        public void ClearSnapshot()
-        {
-            _tableSnapshot = null;
-        }
+        public void ClearSnapshot() { }
 
-        public void OnDocumentClosing(object doc)
-        {
-            if (_tableSnapshot != null && doc != null && ComHelper.SameComIdentity(doc, _tableSnapshot.SourceDocument))
-            {
-                _tableSnapshot = null;
-            }
-        }
+        public void OnDocumentClosing(object doc) { }
 
         // ---- Target resolution ----
 
@@ -467,164 +444,144 @@ namespace OKO.Word
             }
         }
 
-        public void CopyTable()
+        public void ExecuteTablePresetAction(string tag)
+        {
+            if (string.IsNullOrWhiteSpace(tag)) return;
+            if (tag == "CopyTableFormat" || tag == "CopyTable")
+            {
+                CopyTableFormat();
+            }
+            else if (tag == "PasteTableFormat" || tag == "PasteTable")
+            {
+                PasteTableFormat();
+            }
+            else if (tag == "ApplyDefaultTable")
+            {
+                ApplyDefaultTable();
+            }
+            else if (tag == "SaveTablePreset")
+            {
+                SaveTablePreset();
+            }
+            else if (tag == "SetDefaultTable")
+            {
+                SetDefaultTable();
+            }
+            else if (tag == "ManageTablePresets")
+            {
+                TablePresetDialogs.ShowManageTablePresetsDialog(_ctrl.TablePresets, TableHostKind.Word);
+                _ctrl.InvalidateRibbon();
+            }
+            else if (tag.StartsWith("ApplyTablePreset:", StringComparison.Ordinal))
+            {
+                ApplySavedPreset(tag.Substring("ApplyTablePreset:".Length));
+            }
+        }
+
+        public void CopyTableFormat()
         {
             if (!_ctrl.TryGetSelection(out dynamic sel, out _)) return;
             if (!TryResolveSingleContainingTable(sel, out dynamic tbl))
             {
-                UiPrompts.ShowWarning("OKO - Copy Table", "Place the caret in or select one table.");
+                UiPrompts.ShowWarning("OKO - Copy Table Format", "Place the caret in or select one table.");
                 return;
             }
             try
             {
-                string name = Convert.ToString(tbl.Style.NameLocal);
-                string xml = Convert.ToString(tbl.Range.WordOpenXML);
-                _tableSnapshot = new WordTableStyleSnapshot
-                {
-                    StyleName = name, TableOpenXml = xml, Definitions = WordStyleXml.ReadTableClosure(xml, name),
-                    SourceDocument = tbl.Range.Document, SourceTable = tbl,
-                    TopPaddingPt = Convert.ToSingle(tbl.TopPadding), BottomPaddingPt = Convert.ToSingle(tbl.BottomPadding),
-                    LeftPaddingPt = Convert.ToSingle(tbl.LeftPadding), RightPaddingPt = Convert.ToSingle(tbl.RightPadding)
-                };
+                TableFormatPreset preset = WordTableFormatBridge.SniffTable(tbl, TableHostKind.Word, TableCaptureMode.EffectiveApplied, "Copied Table Format");
+                _ctrl.TablePresets.SaveClipboardPreset(preset);
             }
             catch (Exception ex)
             {
-                _tableSnapshot = null;
-                UiPrompts.ShowError("OKO - Copy Table", "No snapshot was retained: " + ex.Message);
+                UiPrompts.ShowError("OKO - Copy Table Format", "Could not capture table format: " + ex.Message);
             }
         }
 
-        public void PasteTable()
+        public void PasteTableFormat()
         {
-            if (_tableSnapshot == null) { UiPrompts.ShowWarning("OKO - Paste Table", "Use Copy Table first."); return; }
-            if (!_ctrl.TryGetSelection(out dynamic sel, out dynamic targetDoc)) return;
-            if (!TryResolveSingleContainingTable(sel, out dynamic tbl)) return;
+            TableFormatPreset preset = _ctrl.TablePresets.LoadClipboardPreset();
+            if (preset == null)
+            {
+                UiPrompts.ShowWarning("OKO - Paste Table Format", "No table format has been copied yet. Use Copy Table Format in Word, Outlook, or PowerPoint first.");
+                return;
+            }
+            ApplyPresetToSelectedTable(preset, "OKO Paste Table Format", "OKO - Paste Table Format");
+        }
 
-            string oldStyle = Convert.ToString(tbl.Style.NameLocal);
-            float[] oldPadding = { Convert.ToSingle(tbl.TopPadding), Convert.ToSingle(tbl.BottomPadding), Convert.ToSingle(tbl.LeftPadding), Convert.ToSingle(tbl.RightPadding) };
-            string backup = null, targetPath = null;
-            bool transferAttempted = false;
-            Dictionary<string, string> originalDefinitions = null;
+        public void ApplyDefaultTable()
+        {
+            TableFormatPreset preset = _ctrl.TablePresets.GetDefaultPreset(TableHostKind.Word)
+                ?? TableFormatPreset.CreateBuiltInDefault(_ctrl.Profile);
+            ApplyPresetToSelectedTable(preset, "OKO Apply Default Table", "OKO - Apply Default Table");
+        }
+
+        public void ApplySavedPreset(string presetId)
+        {
+            TableFormatPreset preset = _ctrl.TablePresets.LoadLibrary().FindById(presetId);
+            if (preset == null)
+            {
+                UiPrompts.ShowWarning("OKO - Table Presets", "The selected table preset could not be found.");
+                _ctrl.InvalidateRibbon();
+                return;
+            }
+            ApplyPresetToSelectedTable(preset, "OKO Apply Table Preset", "OKO - Table Presets");
+        }
+
+        public void SaveTablePreset()
+        {
+            if (!_ctrl.TryGetSelection(out dynamic sel, out _)) return;
+            if (!TryResolveSingleContainingTable(sel, out dynamic tbl))
+            {
+                UiPrompts.ShowWarning("OKO - Save Table Format", "Place the caret in or select one table to capture.");
+                return;
+            }
             try
             {
-                dynamic sourceTable = _tableSnapshot.SourceTable;
-                if (!WordStyleXml.Equivalent(_tableSnapshot.Definitions,
-                    WordStyleXml.ReadTableClosure(Convert.ToString(sourceTable.Range.WordOpenXML), _tableSnapshot.StyleName)))
-                    throw new InvalidOperationException("The source style changed after Copy Table. Copy it again.");
+                TableFormatPreset sniffed = WordTableFormatBridge.SniffTable(tbl, TableHostKind.Word, TableCaptureMode.EffectiveApplied);
+                var existingNames = _ctrl.TablePresets.LoadLibrary().Presets.Select(p => p.Name).ToList();
+                SaveTablePresetResult res = TablePresetDialogs.PromptSaveTablePreset(
+                    sniffed,
+                    existingNames,
+                    TableHostKind.Word,
+                    reSniffCallback: mode => WordTableFormatBridge.SniffTable(tbl, TableHostKind.Word, mode));
+                if (res == null || !res.Confirmed || res.Preset == null) return;
 
-                bool sameDocument = ReferenceEquals((object)targetDoc, _tableSnapshot.SourceDocument);
-                if (!sameDocument)
+                TableFormatPreset saved = _ctrl.TablePresets.UpsertPreset(res.Preset);
+                _ctrl.InvalidateRibbon();
+                if (res.OpenSetDefaultAfterSave)
                 {
-                    string targetXml = Convert.ToString(targetDoc.Content.WordOpenXML);
-                    originalDefinitions = WordStyleXml.ReadAll(targetXml);
-                    bool needsTransfer = _tableSnapshot.Definitions.Any(pair =>
-                        !originalDefinitions.TryGetValue(pair.Key, out string existing) || existing != pair.Value);
-                    if (needsTransfer)
-                    {
-                        targetPath = Convert.ToString(targetDoc.FullName);
-                        if (Convert.ToBoolean(targetDoc.ReadOnly) || !Convert.ToBoolean(targetDoc.Saved) || !File.Exists(targetPath))
-                            throw new InvalidOperationException("Save the writable target document before transferring styles. No padding was changed.");
-                        string[] conflicts = _tableSnapshot.Definitions.Keys.Where(originalDefinitions.ContainsKey)
-                            .Where(n => originalDefinitions[n] != _tableSnapshot.Definitions[n]).ToArray();
-                        if (conflicts.Length > 0 && !UiPrompts.ShowConfirm("OKO - Replace Conflicting Table Styles",
-                            "Replace these style definitions throughout the target document? " + string.Join(", ", conflicts) +
-                            "\nA verified local document backup will be retained before transfer.")) return;
-
-                        string folder = Path.Combine(SettingsStore.GetDefaultDataDirectory(), "Recovery", "Word", Guid.NewGuid().ToString("N"));
-                        Directory.CreateDirectory(folder);
-                        backup = Path.Combine(folder, "target-before" + Path.GetExtension(targetPath));
-                        File.Copy(targetPath, backup, false);
-                        if (!File.ReadAllBytes(targetPath).SequenceEqual(File.ReadAllBytes(backup)))
-                            throw new IOException("The target recovery copy could not be verified.");
-
-                        // Stage the captured live range; never read a stale saved source document for transfer.
-                        string stagedSource = Path.Combine(folder, "copied-table.docx");
-                        dynamic staging = null;
-                        dynamic stagingContent = null;
-                        try
-                        {
-                            staging = _ctrl.App.Documents.Add(Visible: false);
-                            stagingContent = staging.Content;
-                            stagingContent.InsertXML(_tableSnapshot.TableOpenXml);
-                            if (!WordStyleXml.Equivalent(_tableSnapshot.Definitions,
-                                WordStyleXml.ReadTableClosure(Convert.ToString(stagingContent.WordOpenXML), _tableSnapshot.StyleName)))
-                                throw new InvalidOperationException("The staged style/dependency definitions do not match the copy snapshot.");
-                            staging.SaveAs2(stagedSource, 12); // wdFormatXMLDocument
-                        }
-                        finally
-                        {
-                            ComHelper.SafeRelease((object)stagingContent);
-                            if (staging != null)
-                            {
-                                try { staging.Close(0); } catch { }
-                                ComHelper.SafeRelease((object)staging);
-                            }
-                        }
-
-                        transferAttempted = true; // OrganizerCopy can fail after a partial style mutation.
-                        foreach (string name in _tableSnapshot.Definitions.Keys)
-                            _ctrl.App.OrganizerCopy(stagedSource, targetPath, name, 3);
-                        var transferred = WordStyleXml.ReadAll(Convert.ToString(targetDoc.Content.WordOpenXML));
-                        if (_tableSnapshot.Definitions.Any(pair => !transferred.TryGetValue(pair.Key, out string value) || value != pair.Value))
-                            throw new InvalidOperationException("Transferred style/dependency XML could not be verified.");
-                    }
+                    SetDefaultTable(saved.Id);
                 }
-
-                _ctrl.RunWithUndo("OKO Paste Table", () =>
-                {
-                    tbl.Style = _tableSnapshot.StyleName;
-                    SetTablePadding(tbl, new[] { _tableSnapshot.TopPaddingPt, _tableSnapshot.BottomPaddingPt, _tableSnapshot.LeftPaddingPt, _tableSnapshot.RightPaddingPt });
-                });
-                VerifyTablePadding(tbl, new[] { _tableSnapshot.TopPaddingPt, _tableSnapshot.BottomPaddingPt, _tableSnapshot.LeftPaddingPt, _tableSnapshot.RightPaddingPt });
             }
-            catch (Exception failure)
+            catch (Exception ex)
             {
-                string restoration = "Previous table properties were restored and verified.";
-                try
-                {
-                    tbl.Style = oldStyle;
-                    SetTablePadding(tbl, oldPadding);
-                    if (transferAttempted)
-                    {
-                        foreach (string name in _tableSnapshot.Definitions.Keys.Where(originalDefinitions.ContainsKey))
-                            _ctrl.App.OrganizerCopy(backup, targetPath, name, 3);
-                        foreach (string name in _tableSnapshot.Definitions.Keys.Where(n => !originalDefinitions.ContainsKey(n)).Reverse())
-                        {
-                            dynamic style = null;
-                            try { style = targetDoc.Styles[name]; } catch { }
-                            if (style != null) style.Delete();
-                        }
-                        var restored = WordStyleXml.ReadAll(Convert.ToString(targetDoc.Content.WordOpenXML));
-                        foreach (string name in _tableSnapshot.Definitions.Keys)
-                        {
-                            if (originalDefinitions.TryGetValue(name, out string before))
-                            {
-                                if (!restored.TryGetValue(name, out string after) || before != after)
-                                    throw new InvalidOperationException("Style XML restoration differs: " + name);
-                            }
-                            else if (restored.ContainsKey(name)) throw new InvalidOperationException("A newly transferred style remains: " + name);
-                        }
-                    }
-                    VerifyTablePadding(tbl, oldPadding);
-                    if (Convert.ToString(tbl.Style.NameLocal) != oldStyle) throw new InvalidOperationException("The original table style was not restored.");
-                }
-                catch (Exception ex) { restoration = "Restoration could not be verified: " + ex.Message; }
-                UiPrompts.ShowError("OKO - Paste Table", failure.Message + "\n" + restoration +
-                    (backup == null ? "" : "\nRecovery document retained: " + backup));
+                UiPrompts.ShowError("OKO - Save Table Format", "Could not capture table format: " + ex.Message);
             }
         }
 
-        private static void SetTablePadding(dynamic table, float[] values)
+        public void SetDefaultTable(string preselectPresetId = null)
         {
-            table.TopPadding = values[0]; table.BottomPadding = values[1];
-            table.LeftPadding = values[2]; table.RightPadding = values[3];
+            SetDefaultTableResult res = TablePresetDialogs.PromptSetDefaultTable(
+                _ctrl.TablePresets.LoadLibrary(),
+                TableHostKind.Word,
+                preselectPresetId);
+            if (res == null || !res.Confirmed) return;
+            _ctrl.TablePresets.SetDefaultPreset(res.SelectedPresetId, res.ApplyToOutlook, res.ApplyToWord, res.ApplyToPowerPoint);
+            _ctrl.InvalidateRibbon();
         }
 
-        private static void VerifyTablePadding(dynamic table, float[] expected)
+        private void ApplyPresetToSelectedTable(TableFormatPreset preset, string undoName, string dialogTitle)
         {
-            float[] actual = { Convert.ToSingle(table.TopPadding), Convert.ToSingle(table.BottomPadding), Convert.ToSingle(table.LeftPadding), Convert.ToSingle(table.RightPadding) };
-            if (actual.Where((value, index) => Math.Abs(value - expected[index]) > 0.05f).Any())
-                throw new InvalidOperationException("Table padding verification failed.");
+            if (!_ctrl.TryGetSelection(out dynamic sel, out _)) return;
+            if (!TryResolveSingleContainingTable(sel, out dynamic tbl))
+            {
+                UiPrompts.ShowWarning(dialogTitle, "Place the caret in or select a target table first.");
+                return;
+            }
+            _ctrl.RunWithUndo(undoName, () =>
+            {
+                WordTableFormatBridge.ApplyPreset(tbl, preset, fallbackFontFamily: null, fallbackFontSizePt: 0f);
+            });
         }
 
         public void InspectSelection()

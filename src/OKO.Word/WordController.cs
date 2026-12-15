@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -46,6 +47,7 @@ namespace OKO.Word
         private readonly SettingsStore _settingsStore;
         private readonly OkoSettings _settings;
         private readonly ProfileConfig _profile;
+        private readonly TablePresetStore _tablePresets;
         private readonly AlignmentCycleEngine _alignmentCycle = new AlignmentCycleEngine(OfficeHostKind.Word);
         private readonly WordTableAndBulletCommands _tableAndBullet;
 
@@ -61,11 +63,13 @@ namespace OKO.Word
             _settingsStore = new SettingsStore();
             _settings = _settingsStore.Load();
             _profile = _settingsStore.LoadActiveProfile(_settings);
+            _tablePresets = new TablePresetStore(Path.GetDirectoryName(_settingsStore.SettingsFilePath));
             _tableAndBullet = new WordTableAndBulletCommands(this);
         }
 
         public dynamic App => _app;
         public ProfileConfig Profile => _profile;
+        public TablePresetStore TablePresets => _tablePresets;
         public TimeZoneInfo ActiveTimeZone => TimeService.ResolveTimeZone(_settings.TimeZoneId);
         public bool HasValidBulletPreset => _profile.HasValidBulletPreset;
         public bool HasBrandProfile => _profile.HasBrandProfile;
@@ -432,10 +436,15 @@ namespace OKO.Word
                     _tableAndBullet.CleanTable();
                     break;
                 case "CopyTable":
-                    _tableAndBullet.CopyTable();
+                case "CopyTableFormat":
+                    _tableAndBullet.CopyTableFormat();
                     break;
                 case "PasteTable":
-                    _tableAndBullet.PasteTable();
+                case "PasteTableFormat":
+                    _tableAndBullet.PasteTableFormat();
+                    break;
+                case "SetDefaultTable":
+                    _tableAndBullet.SetDefaultTable();
                     break;
                 case "Pane":
                     OpenNativeFormatPane();
@@ -722,6 +731,10 @@ namespace OKO.Word
             }
         }
 
+        public void ExecuteTablePresetAction(string tag) => _tableAndBullet.ExecuteTablePresetAction(tag);
+        public string GetTablePresetsMenuXml(string idPrefix) =>
+            WordTableFormatBridge.BuildTablePresetsMenuXml(_tablePresets, TableHostKind.Word, "OnTablePresetAction", idPrefix);
+
         // ---- Automation bridge for desktop integration tests ----
 
         public string InvokeCommandForAutomation(string commandId, string arg)
@@ -741,6 +754,8 @@ namespace OKO.Word
                         return "OK";
                     case "Swatch": ApplySwatch(arg); return "OK";
                     case "Tool": ExecuteToolAction(arg); return "OK";
+                    case "TablePreset": ExecuteTablePresetAction(arg); return "OK";
+                    case "GetTableMenu": return GetTablePresetsMenuXml(string.IsNullOrEmpty(arg) ? "autoWd" : arg);
                     default: return "UNKNOWN:" + commandId;
                 }
             }

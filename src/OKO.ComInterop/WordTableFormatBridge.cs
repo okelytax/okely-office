@@ -1,0 +1,768 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Security;
+using System.Text;
+using OKO.Core;
+using OKO.Core.Outlook;
+
+namespace OKO.ComInterop
+{
+    /// <summary>
+    /// Shared late-bound Word / Classic Outlook WordEditor table sniffer, applier, and dynamic Ribbon menu builder.
+    /// Zero PIA, zero .dotm template dependencies, safe against merged cells and invalid COM values.
+    /// </summary>
+    public static class WordTableFormatBridge
+    {
+        // Word WdBorderType constants
+        private const int WdBorderTop = -1;
+        private const int WdBorderLeft = -2;
+        private const int WdBorderBottom = -3;
+        private const int WdBorderRight = -4;
+        private const int WdBorderHorizontal = -5;
+        private const int WdBorderVertical = -6;
+
+        // Word WdLineStyle constants
+        private const int WdLineStyleNone = 0;
+        private const int WdLineStyleSingle = 1;
+        private const int WdLineStyleDashSmallGap = 4;
+        private const int WdLineStyleDouble = 7;
+
+        // Valid Word WdLineWidth enum values (in eighths of a point)
+        private static readonly int[] ValidWordWidths = { 2, 4, 6, 8, 12, 18, 24, 36, 48 };
+
+        public static TableFormatPreset SniffTable(
+            dynamic tbl,
+            TableHostKind sourceHost,
+            TableCaptureMode captureMode = TableCaptureMode.EffectiveApplied,
+            string presetName = null)
+        {
+            if (tbl == null) throw new ArgumentNullException(nameof(tbl));
+
+            bool? liveAutoFit = null;
+            try { liveAutoFit = Convert.ToBoolean(tbl.AllowAutoFit); } catch { }
+
+            TablePaddingSpec livePadding = null;
+            try
+            {
+                double top = GeometryHelpers.PointsToCm(Convert.ToDouble(tbl.TopPadding));
+                double bottom = GeometryHelpers.PointsToCm(Convert.ToDouble(tbl.BottomPadding));
+                double left = GeometryHelpers.PointsToCm(Convert.ToDouble(tbl.LeftPadding));
+                double right = GeometryHelpers.PointsToCm(Convert.ToDouble(tbl.RightPadding));
+                if (top >= 0 && top < 50 && bottom >= 0 && bottom < 50 && left >= 0 && left < 50 && right >= 0 && right < 50)
+                {
+                    livePadding = new TablePaddingSpec
+                    {
+                        TopCm = Math.Round(top, 3),
+                        BottomCm = Math.Round(bottom, 3),
+                        LeftCm = Math.Round(left, 3),
+                        RightCm = Math.Round(right, 3)
+                    };
+                }
+            }
+            catch { }
+
+            bool? liveRepeatHeader = null;
+            try { liveRepeatHeader = Convert.ToInt32(tbl.Rows[1].HeadingFormat) != 0; } catch { }
+
+            string wordOpenXml = null;
+            try { wordOpenXml = Convert.ToString(tbl.Range.WordOpenXML); } catch { }
+
+            if (!string.IsNullOrWhiteSpace(wordOpenXml) && wordOpenXml.IndexOf("<w:tbl", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                try
+                {
+                    return WordOpenXmlTableSniffer.SniffFromWordOpenXml(
+                        wordOpenXml,
+                        sourceHost,
+                        captureMode,
+                        presetName,
+                        liveAutoFit,
+                        livePadding,
+                        liveRepeatHeader);
+                }
+                catch
+                {
+                    // Fall through cleanly to live COM cell sampling
+                }
+            }
+
+            return SniffFromLiveCom(tbl, sourceHost, captureMode, presetName, liveAutoFit, livePadding, liveRepeatHeader);
+        }
+
+        private static TableFormatPreset SniffFromLiveCom(
+            dynamic tbl,
+            TableHostKind sourceHost,
+            TableCaptureMode captureMode,
+            string presetName,
+            bool? liveAutoFit,
+            TablePaddingSpec livePadding,
+            bool? liveRepeatHeader)
+        {
+            int rowCount = 0;
+            int colCount = 0;
+            try { rowCount = Convert.ToInt32(tbl.Rows.Count); } catch { }
+            try { colCount = Convert.ToInt32(tbl.Columns.Count); } catch { }
+
+            var borders = new TableBordersSpec
+            {
+                Top = ReadComBorder(tbl, WdBorderTop),
+                Bottom = ReadComBorder(tbl, WdBorderBottom),
+                Left = ReadComBorder(tbl, WdBorderLeft),
+                Right = ReadComBorder(tbl, WdBorderRight),
+                InsideH = ReadComBorder(tbl, WdBorderHorizontal),
+                InsideV = ReadComBorder(tbl, WdBorderVertical)
+            };
+
+            var cells = new List<SampledCellStyle>();
+            for (int r = 1; r <= rowCount; r++)
+            {
+                try
+                {
+                    dynamic row = tbl.Rows[r];
+                    int cFallback = 0;
+                    foreach (dynamic cell in row.Cells)
+                    {
+                        cFallback++;
+                        int colIdx = cFallback;
+                        try { colIdx = Convert.ToInt32(cell.ColumnIndex); } catch { }
+                        cells.Add(SampleLiveComCell(cell, r, colIdx));
+                    }
+                }
+                catch { }
+            }
+
+            bool styleLastRow = false;
+            bool styleFirstCol = false;
+            try { styleLastRow = Convert.ToBoolean(tbl.ApplyStyleLastRow); } catch { }
+            try { styleFirstCol = Convert.ToBoolean(tbl.ApplyStyleFirstColumn); } catch { }
+
+            var grid = new SampledTableGrid
+            {
+                RowCount = rowCount,
+                ColCount = colCount,
+                SourceHost = sourceHost,
+                CaptureMode = captureMode,
+                TableBorders = borders,
+                Padding = livePadding,
+                AllowAutoFit = liveAutoFit,
+                RepeatHeaderRow = liveRepeatHeader,
+                StyleFlagLastRow = styleLastRow,
+                StyleFlagFirstColumn = styleFirstCol,
+                Cells = cells
+            };
+            return TableZoneAnalyzer.BuildPreset(grid, presetName);
+        }
+
+        private static SampledCellStyle SampleLiveComCell(dynamic cell, int row, int col)
+        {
+            var s = new SampledCellStyle { Row = row, Col = col };
+            try { s.Text = Convert.ToString(cell.Range.Text) ?? string.Empty; } catch { }
+
+            try
+            {
+                int bg = Convert.ToInt32(cell.Shading.BackgroundPatternColor);
+                if (bg >= 0 && bg <= 0xFFFFFF)
+                {
+                    s.FillHex = OleColorToHex(bg);
+                }
+                else if (bg == -16777216) // wdColorAutomatic
+                {
+                    s.HasExplicitNoFill = true;
+                }
+            }
+            catch { }
+
+            try
+            {
+                int bold = Convert.ToInt32(cell.Range.Font.Bold);
+                if (bold == -1 || bold == 1) s.Bold = true;
+                else if (bold == 0) s.Bold = false;
+            }
+            catch { }
+
+            try
+            {
+                int italic = Convert.ToInt32(cell.Range.Font.Italic);
+                if (italic == -1 || italic == 1) s.Italic = true;
+                else if (italic == 0) s.Italic = false;
+            }
+            catch { }
+
+            try
+            {
+                int fc = Convert.ToInt32(cell.Range.Font.Color);
+                if (fc >= 0 && fc <= 0xFFFFFF) s.TextColorHex = OleColorToHex(fc);
+            }
+            catch { }
+
+            try
+            {
+                string fn = Convert.ToString(cell.Range.Font.Name);
+                if (!string.IsNullOrWhiteSpace(fn)) s.FontName = fn;
+            }
+            catch { }
+
+            try
+            {
+                float fs = Convert.ToSingle(cell.Range.Font.Size);
+                if (fs > 1f && fs < 200f) s.FontSizePt = fs;
+            }
+            catch { }
+
+            try
+            {
+                int v = Convert.ToInt32(cell.VerticalAlignment);
+                if (v == 0) s.VerticalAlign = VerticalAlign.Top;
+                else if (v == 1) s.VerticalAlign = VerticalAlign.Middle;
+                else if (v == 3) s.VerticalAlign = VerticalAlign.Bottom;
+            }
+            catch { }
+
+            try
+            {
+                int h = Convert.ToInt32(cell.Range.ParagraphFormat.Alignment);
+                if (h == 0) s.HorizontalAlign = HorizontalAlign.Left;
+                else if (h == 1) s.HorizontalAlign = HorizontalAlign.Center;
+                else if (h == 2) s.HorizontalAlign = HorizontalAlign.Right;
+            }
+            catch { }
+
+            s.TopBorder = ReadComBorder(cell, WdBorderTop);
+            s.BottomBorder = ReadComBorder(cell, WdBorderBottom);
+            s.LeftBorder = ReadComBorder(cell, WdBorderLeft);
+            s.RightBorder = ReadComBorder(cell, WdBorderRight);
+            return s;
+        }
+
+        private static BorderRuleSpec ReadComBorder(dynamic owner, int borderIndex)
+        {
+            try
+            {
+                dynamic b = owner.Borders[borderIndex];
+                if (b == null) return new BorderRuleSpec();
+                int ls = Convert.ToInt32(b.LineStyle);
+                if (ls == 9999999) return new BorderRuleSpec(); // wdUndefined
+                if (ls == WdLineStyleNone)
+                {
+                    return new BorderRuleSpec { Kind = BorderLineKind.None, WidthPt = 0f, IsExplicit = true };
+                }
+
+                BorderLineKind kind = ls == WdLineStyleDouble
+                    ? BorderLineKind.Double
+                    : (ls == 2 || ls == 3 || ls == 4 || ls == 5 || ls == 6) ? BorderLineKind.Dashed : BorderLineKind.Single;
+
+                float widthPt = 0.5f;
+                try
+                {
+                    int lw = Convert.ToInt32(b.LineWidth);
+                    if (lw > 0 && lw < 100) widthPt = lw / 8f;
+                }
+                catch { }
+
+                string colorHex = string.Empty;
+                try
+                {
+                    int col = Convert.ToInt32(b.Color);
+                    if (col >= 0 && col <= 0xFFFFFF) colorHex = OleColorToHex(col);
+                }
+                catch { }
+
+                return new BorderRuleSpec { Kind = kind, WidthPt = widthPt, ColorHex = colorHex, IsExplicit = true };
+            }
+            catch
+            {
+                return new BorderRuleSpec();
+            }
+        }
+
+        public static void ApplyPreset(
+            dynamic tbl,
+            TableFormatPreset preset,
+            string fallbackFontFamily = null,
+            float fallbackFontSizePt = 0f)
+        {
+            if (tbl == null || preset == null) return;
+
+            int rowCount = Convert.ToInt32(tbl.Rows.Count);
+            int colCount = Convert.ToInt32(tbl.Columns.Count);
+            if (rowCount == 0 || colCount == 0) return;
+
+            TableApplyOptions opts = preset.Options ?? new TableApplyOptions();
+
+            // 1. Layout flags
+            if (opts.ApplyLayoutFlags)
+            {
+                if (preset.AllowAutoFit.HasValue)
+                {
+                    try { tbl.AllowAutoFit = preset.AllowAutoFit.Value; } catch { }
+                }
+                if (preset.RepeatHeaderRow.HasValue)
+                {
+                    try { tbl.Rows[1].HeadingFormat = preset.RepeatHeaderRow.Value ? -1 : 0; } catch { }
+                }
+            }
+
+            // 2. Table-level cell padding
+            float? padTopPt = null, padBottomPt = null, padLeftPt = null, padRightPt = null;
+            if (opts.ApplyPaddingAndSpacing && preset.Padding != null)
+            {
+                padTopPt = (float)GeometryHelpers.CmToPoints(Math.Max(0.0, preset.Padding.TopCm));
+                padBottomPt = (float)GeometryHelpers.CmToPoints(Math.Max(0.0, preset.Padding.BottomCm));
+                padLeftPt = (float)GeometryHelpers.CmToPoints(Math.Max(0.0, preset.Padding.LeftCm));
+                padRightPt = (float)GeometryHelpers.CmToPoints(Math.Max(0.0, preset.Padding.RightCm));
+                try
+                {
+                    tbl.TopPadding = padTopPt.Value;
+                    tbl.BottomPadding = padBottomPt.Value;
+                    tbl.LeftPadding = padLeftPt.Value;
+                    tbl.RightPadding = padRightPt.Value;
+                }
+                catch { }
+            }
+
+            // 3. Table-level borders
+            if (opts.ApplyBorders && preset.Borders != null)
+            {
+                ApplyComBorder(tbl, WdBorderTop, preset.Borders.Top);
+                ApplyComBorder(tbl, WdBorderBottom, preset.Borders.Bottom);
+                ApplyComBorder(tbl, WdBorderLeft, preset.Borders.Left);
+                ApplyComBorder(tbl, WdBorderRight, preset.Borders.Right);
+                ApplyComBorder(tbl, WdBorderHorizontal, preset.Borders.InsideH);
+                ApplyComBorder(tbl, WdBorderVertical, preset.Borders.InsideV);
+            }
+
+            bool uniformGrid = IsUniformGrid(tbl, rowCount, colCount);
+
+            // 4. Determine whether Total Row applies to Row N
+            bool applyTotalRow = false;
+            if (rowCount >= 3 && preset.HasDistinctTotalRow && preset.TotalRow != null && opts.TotalRowMode != TotalRowApplyMode.Never)
+            {
+                if (opts.TotalRowMode == TotalRowApplyMode.Always)
+                {
+                    applyTotalRow = true;
+                }
+                else
+                {
+                    applyTotalRow = DetectTargetTotalRow(tbl, rowCount);
+                }
+            }
+
+            // 5. Smart numeric column classification (reuses OKO NumericColumnAnalyzer)
+            var rightAlignCols = new HashSet<int>();
+            if (opts.SmartNumericAlignment && uniformGrid && rowCount >= 2)
+            {
+                int dataEndRow = applyTotalRow && rowCount >= 3 ? rowCount - 1 : rowCount;
+                for (int c = 1; c <= colCount; c++)
+                {
+                    string header = string.Empty;
+                    try { header = Convert.ToString(tbl.Cell(1, c).Range.Text) ?? string.Empty; } catch { }
+                    var dataVals = new List<string>();
+                    for (int r = 2; r <= dataEndRow; r++)
+                    {
+                        try { dataVals.Add(Convert.ToString(tbl.Cell(r, c).Range.Text) ?? string.Empty); } catch { }
+                    }
+                    if (NumericColumnAnalyzer.ClassifyColumn(c, header, dataVals).ShouldRightAlign)
+                    {
+                        rightAlignCols.Add(c);
+                    }
+                }
+            }
+
+            string defaultPresetFont = !string.IsNullOrWhiteSpace(preset.BodyOddRow?.FontName)
+                ? preset.BodyOddRow.FontName
+                : preset.HeaderRow?.FontName;
+            float defaultPresetSize = preset.BodyOddRow?.FontSizePt ?? preset.HeaderRow?.FontSizePt ?? 0f;
+
+            // 6. Apply row-by-row and cell-by-cell
+            for (int rIdx = 1; rIdx <= rowCount; rIdx++)
+            {
+                bool isHeader = rIdx == 1;
+                bool isTotal = !isHeader && applyTotalRow && rIdx == rowCount;
+                TableZoneSpec rowZone = isHeader
+                    ? preset.HeaderRow
+                    : isTotal
+                        ? preset.TotalRow
+                        : (preset.HasAlternatingRows && preset.BodyEvenRow != null && (rIdx % 2 == 1))
+                            ? preset.BodyEvenRow
+                            : preset.BodyOddRow;
+
+                try
+                {
+                    dynamic row = tbl.Rows[rIdx];
+                    foreach (dynamic cell in row.Cells)
+                    {
+                        int colIdx = 0;
+                        try { colIdx = Convert.ToInt32(cell.ColumnIndex); } catch { }
+
+                        bool applyFirstCol = !isHeader && !isTotal && uniformGrid && colCount >= 2 && colIdx == 1 &&
+                            opts.ApplyFirstColumn && preset.HasDistinctFirstColumn && preset.FirstColumn != null;
+
+                        if (padTopPt.HasValue)
+                        {
+                            try
+                            {
+                                cell.TopPadding = padTopPt.Value;
+                                cell.BottomPadding = padBottomPt.Value;
+                                cell.LeftPadding = padLeftPt.Value;
+                                cell.RightPadding = padRightPt.Value;
+                            }
+                            catch { }
+                        }
+
+                        // Apply base row zone, then overlay first-column zone if applicable
+                        ApplyZoneToCell(
+                            cell,
+                            rowZone,
+                            opts,
+                            defaultPresetFont,
+                            defaultPresetSize,
+                            fallbackFontFamily,
+                            fallbackFontSizePt,
+                            isOverlay: false);
+
+                        if (applyFirstCol)
+                        {
+                            ApplyZoneToCell(
+                                cell,
+                                preset.FirstColumn,
+                                opts,
+                                defaultPresetFont,
+                                defaultPresetSize,
+                                fallbackFontFamily: null,
+                                fallbackFontSizePt: 0f,
+                                isOverlay: true);
+                        }
+
+                        if (uniformGrid && opts.SmartNumericAlignment && colIdx > 0 && rightAlignCols.Contains(colIdx))
+                        {
+                            try
+                            {
+                                cell.Range.ParagraphFormat.Alignment = 2; // wdAlignParagraphRight
+                                if (!isHeader && !(rowZone?.VerticalAlign.HasValue ?? false))
+                                {
+                                    cell.VerticalAlignment = 0; // wdCellAlignVerticalTop
+                                }
+                            }
+                            catch { }
+                        }
+                    }
+                }
+                catch { }
+            }
+        }
+
+        private static void ApplyZoneToCell(
+            dynamic cell,
+            TableZoneSpec zone,
+            TableApplyOptions opts,
+            string defaultPresetFont,
+            float defaultPresetSize,
+            string fallbackFontFamily,
+            float fallbackFontSizePt,
+            bool isOverlay)
+        {
+            dynamic rng = cell.Range;
+
+            // Shading
+            if (opts.ApplyShading && zone != null)
+            {
+                try
+                {
+                    if (!string.IsNullOrWhiteSpace(zone.FillHex) && ColorPalette.TryParseHex(zone.FillHex, out Color fillColor))
+                    {
+                        cell.Shading.Texture = 0;
+                        cell.Shading.BackgroundPatternColor = ColorPalette.ToOleColor(fillColor);
+                    }
+                    else if (zone.ClearFill || (!isOverlay && string.IsNullOrWhiteSpace(zone.FillHex)))
+                    {
+                        cell.Shading.Texture = 0;
+                        cell.Shading.BackgroundPatternColor = -16777216; // wdColorAutomatic (clear fill)
+                    }
+                }
+                catch { }
+            }
+
+            // Zone-specific borders (header divider, total top/bottom rule, first-col right divider)
+            if (opts.ApplyBorders && zone != null)
+            {
+                if (zone.TopBorder != null && zone.TopBorder.IsExplicit) ApplyComBorder(cell, WdBorderTop, zone.TopBorder);
+                if (zone.BottomBorder != null && zone.BottomBorder.IsExplicit) ApplyComBorder(cell, WdBorderBottom, zone.BottomBorder);
+                if (zone.LeftBorder != null && zone.LeftBorder.IsExplicit) ApplyComBorder(cell, WdBorderLeft, zone.LeftBorder);
+                if (zone.RightBorder != null && zone.RightBorder.IsExplicit) ApplyComBorder(cell, WdBorderRight, zone.RightBorder);
+            }
+
+            // Paragraph spacing & clean indents (only on primary pass, never duplicating on overlay)
+            if (opts.ApplyPaddingAndSpacing && !isOverlay)
+            {
+                float spBefore = zone?.SpaceBeforePt ?? 0f;
+                float spAfter = zone?.SpaceAfterPt ?? 0f;
+                try
+                {
+                    foreach (dynamic para in rng.Paragraphs)
+                    {
+                        dynamic pf = para.Format;
+                        pf.SpaceBefore = spBefore;
+                        pf.SpaceAfter = spAfter;
+                        pf.SpaceBeforeAuto = 0;
+                        pf.SpaceAfterAuto = 0;
+                        pf.LineSpacingRule = 0; // wdLineSpaceSingle
+                    }
+                }
+                catch { }
+            }
+
+            // Font family & size
+            string fontToApply = opts.ApplyFontFamily
+                ? (!string.IsNullOrWhiteSpace(zone?.FontName) ? zone.FontName : defaultPresetFont)
+                : (!isOverlay ? fallbackFontFamily : null);
+            if (!string.IsNullOrWhiteSpace(fontToApply))
+            {
+                try { rng.Font.Name = fontToApply; } catch { }
+            }
+
+            float sizeToApply = opts.ApplyFontSize
+                ? (zone?.FontSizePt ?? defaultPresetSize)
+                : (!isOverlay ? fallbackFontSizePt : 0f);
+            if (sizeToApply > 0f)
+            {
+                try { rng.Font.Size = sizeToApply; } catch { }
+            }
+
+            // Text emphasis & colour
+            if (opts.ApplyTextStyle && zone != null)
+            {
+                if (zone.Bold.HasValue)
+                {
+                    try { rng.Font.Bold = zone.Bold.Value ? -1 : 0; } catch { }
+                }
+                if (zone.Italic.HasValue)
+                {
+                    try { rng.Font.Italic = zone.Italic.Value ? -1 : 0; } catch { }
+                }
+                if (!string.IsNullOrWhiteSpace(zone.TextColorHex) && ColorPalette.TryParseHex(zone.TextColorHex, out Color textColor))
+                {
+                    try { rng.Font.Color = ColorPalette.ToOleColor(textColor); } catch { }
+                }
+            }
+
+            // Alignment
+            if (zone != null)
+            {
+                if (zone.HorizontalAlign.HasValue)
+                {
+                    int wdH = zone.HorizontalAlign.Value == HorizontalAlign.Left ? 0
+                            : zone.HorizontalAlign.Value == HorizontalAlign.Center ? 1 : 2;
+                    try { rng.ParagraphFormat.Alignment = wdH; } catch { }
+                }
+                if (zone.VerticalAlign.HasValue)
+                {
+                    int wdV = zone.VerticalAlign.Value == VerticalAlign.Top ? 0
+                            : zone.VerticalAlign.Value == VerticalAlign.Middle ? 1 : 3;
+                    try { cell.VerticalAlignment = wdV; } catch { }
+                }
+            }
+        }
+
+        private static bool DetectTargetTotalRow(dynamic tbl, int rowCount)
+        {
+            var texts = new List<string>();
+            int boldCells = 0;
+            int textCells = 0;
+            bool hasDistinctBorder = false;
+            try
+            {
+                dynamic lastRow = tbl.Rows[rowCount];
+                foreach (dynamic cell in lastRow.Cells)
+                {
+                    string txt = string.Empty;
+                    try { txt = Convert.ToString(cell.Range.Text) ?? string.Empty; } catch { }
+                    texts.Add(txt);
+                    string clean = txt.Replace("\r", "").Replace("\a", "").Trim();
+                    if (clean.Length > 0)
+                    {
+                        textCells++;
+                        try
+                        {
+                            if (Convert.ToInt32(cell.Range.Font.Bold) == -1) boldCells++;
+                        }
+                        catch { }
+                    }
+                    try
+                    {
+                        int btmStyle = Convert.ToInt32(cell.Borders[WdBorderBottom].LineStyle);
+                        if (btmStyle == WdLineStyleDouble) hasDistinctBorder = true;
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+
+            bool alreadyEmphasised = hasDistinctBorder || (textCells > 0 && boldCells * 2 >= textCells);
+            return TableZoneAnalyzer.LooksLikeTargetTotalRow(texts, alreadyEmphasised);
+        }
+
+        private static void ApplyComBorder(dynamic target, int borderIndex, BorderRuleSpec rule)
+        {
+            if (rule == null || !rule.IsExplicit) return;
+            try
+            {
+                dynamic b = target.Borders[borderIndex];
+                if (b == null) return;
+                if (rule.Kind == BorderLineKind.None)
+                {
+                    b.LineStyle = WdLineStyleNone;
+                    return;
+                }
+
+                b.LineStyle = rule.Kind == BorderLineKind.Double
+                    ? WdLineStyleDouble
+                    : rule.Kind == BorderLineKind.Dashed ? WdLineStyleDashSmallGap : WdLineStyleSingle;
+
+                b.LineWidth = NearestWordLineWidth(rule.WidthPt);
+
+                if (!string.IsNullOrWhiteSpace(rule.ColorHex) && ColorPalette.TryParseHex(rule.ColorHex, out Color col))
+                {
+                    b.Color = ColorPalette.ToOleColor(col);
+                }
+            }
+            catch { }
+        }
+
+        public static int NearestWordLineWidth(float widthPt)
+        {
+            int targetEighths = Math.Max(2, (int)Math.Round(widthPt * 8f));
+            int best = ValidWordWidths[0];
+            int bestDiff = Math.Abs(best - targetEighths);
+            for (int i = 1; i < ValidWordWidths.Length; i++)
+            {
+                int diff = Math.Abs(ValidWordWidths[i] - targetEighths);
+                if (diff < bestDiff)
+                {
+                    best = ValidWordWidths[i];
+                    bestDiff = diff;
+                }
+            }
+            return best;
+        }
+
+        private static bool IsUniformGrid(dynamic tbl, int rowCount, int colCount)
+        {
+            try
+            {
+                for (int r = 1; r <= rowCount; r++)
+                {
+                    if (Convert.ToInt32(tbl.Rows[r].Cells.Count) != colCount) return false;
+                }
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static string OleColorToHex(int oleColor)
+        {
+            int r = oleColor & 0xFF;
+            int g = (oleColor >> 8) & 0xFF;
+            int b = (oleColor >> 16) & 0xFF;
+            return $"#{r:X2}{g:X2}{b:X2}";
+        }
+
+        /// <summary>
+        /// Builds valid Fluent Ribbon XML for the dynamic <c>Table Presets</c> menu shared across Outlook, Word, and PowerPoint.
+        /// </summary>
+        public static string BuildTablePresetsMenuXml(
+            TablePresetStore store,
+            TableHostKind host,
+            string onActionCallback,
+            string idPrefix,
+            bool includeCopyPaste = false)
+        {
+            TablePresetLibrary lib = store != null ? store.LoadLibrary() : new TablePresetLibrary();
+            string defaultId = lib.GetDefaultId(host);
+            TableFormatPreset defaultPreset = lib.FindById(defaultId);
+            string defaultName = defaultPreset != null ? defaultPreset.Name : "Built-in OKO Default";
+
+            var sb = new StringBuilder();
+            sb.Append("<menu xmlns=\"http://schemas.microsoft.com/office/2009/07/customui\">");
+
+            sb.AppendFormat(
+                "<button id=\"{0}ApplyDefault\" label=\"{1}\" imageMso=\"TableStyleGallery\" onAction=\"{2}\" tag=\"ApplyDefaultTable\" supertip=\"Apply this app's active default table format ({3}).\" />",
+                SanitizeXmlId(idPrefix),
+                EscapeRibbonLabel("Apply Default (" + defaultName + ")"),
+                SecurityElement.Escape(onActionCallback),
+                SecurityElement.Escape(defaultName));
+
+            if (includeCopyPaste)
+            {
+                sb.AppendFormat(
+                    "<button id=\"{0}CopyFmt\" label=\"Copy Table Format\" imageMso=\"FormatPainter\" onAction=\"{1}\" tag=\"CopyTableFormat\" supertip=\"Sniff applied formatting (borders, fills, banding, padding, Total Row, First Column) from the selected table.\" />",
+                    SanitizeXmlId(idPrefix),
+                    SecurityElement.Escape(onActionCallback));
+                sb.AppendFormat(
+                    "<button id=\"{0}PasteFmt\" label=\"Paste Table Format\" imageMso=\"PasteSpecial\" onAction=\"{1}\" tag=\"PasteTableFormat\" supertip=\"Apply the last copied table format (works across Outlook, Word, and PowerPoint).\" />",
+                    SanitizeXmlId(idPrefix),
+                    SecurityElement.Escape(onActionCallback));
+            }
+
+            if (lib.Presets != null && lib.Presets.Count > 0)
+            {
+                sb.AppendFormat("<menuSeparator id=\"{0}SepPresets\" title=\"Saved Presets\" />", SanitizeXmlId(idPrefix));
+                for (int i = 0; i < lib.Presets.Count; i++)
+                {
+                    TableFormatPreset p = lib.Presets[i];
+                    if (p == null || string.IsNullOrWhiteSpace(p.Name)) continue;
+                    bool isDef = !string.IsNullOrWhiteSpace(defaultId) &&
+                        string.Equals(p.Id, defaultId, StringComparison.OrdinalIgnoreCase);
+                    string label = isDef ? p.Name + " (Default)" : p.Name;
+                    string tip = p.BuildSummaryText().Replace("\r\n", " | ").Replace("\n", " | ");
+                    if (tip.Length > 280) tip = tip.Substring(0, 277) + "...";
+                    sb.AppendFormat(
+                        "<button id=\"{0}Preset_{1}\" label=\"{2}\" imageMso=\"TableEffectsCellBevelGallery\" onAction=\"{3}\" tag=\"{4}\" supertip=\"{5}\" />",
+                        SanitizeXmlId(idPrefix),
+                        i,
+                        EscapeRibbonLabel(label),
+                        SecurityElement.Escape(onActionCallback),
+                        SecurityElement.Escape("ApplyTablePreset:" + p.Id),
+                        SecurityElement.Escape(tip));
+                }
+            }
+
+            sb.AppendFormat("<menuSeparator id=\"{0}SepManage\" />", SanitizeXmlId(idPrefix));
+            sb.AppendFormat(
+                "<button id=\"{0}SavePreset\" label=\"Save Selected Table to Toolbar...\" imageMso=\"FileSaveAs\" onAction=\"{1}\" tag=\"SaveTablePreset\" supertip=\"Sniff applied formatting from the selected table, configure options, and save it as a named toolbar preset.\" />",
+                SanitizeXmlId(idPrefix),
+                SecurityElement.Escape(onActionCallback));
+            sb.AppendFormat(
+                "<button id=\"{0}SetDefault\" label=\"Set Default Table...\" imageMso=\"TableProperties\" onAction=\"{1}\" tag=\"SetDefaultTable\" supertip=\"Choose which table preset is the default for All programs or individually for Outlook, Word, and PowerPoint.\" />",
+                SanitizeXmlId(idPrefix),
+                SecurityElement.Escape(onActionCallback));
+            sb.AppendFormat(
+                "<button id=\"{0}Manage\" label=\"Manage Presets...\" imageMso=\"StylesPane\" onAction=\"{1}\" tag=\"ManageTablePresets\" supertip=\"Rename, edit options, delete, export, or import saved table presets.\" />",
+                SanitizeXmlId(idPrefix),
+                SecurityElement.Escape(onActionCallback));
+
+            sb.Append("</menu>");
+            return sb.ToString();
+        }
+
+        private static string EscapeRibbonLabel(string label)
+        {
+            string safe = (label ?? string.Empty).Replace("&", "&&");
+            return SecurityElement.Escape(safe);
+        }
+
+        private static string SanitizeXmlId(string prefix)
+        {
+            var sb = new StringBuilder();
+            foreach (char c in prefix ?? "tbl")
+            {
+                if (char.IsLetterOrDigit(c) || c == '_') sb.Append(c);
+            }
+            if (sb.Length == 0 || !char.IsLetter(sb[0])) sb.Insert(0, 't');
+            return sb.ToString();
+        }
+    }
+}

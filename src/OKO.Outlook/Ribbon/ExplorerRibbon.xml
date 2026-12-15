@@ -56,13 +56,15 @@
             <button id="btnExpCellIndents0" label="Cell indents 0" onAction="OnMarginAction" tag="CellIndents0" />
             <menuSeparator id="sepExpTblTools" />
             <button id="btnExpCleanTable" label="Clean Table" onAction="OnEditorAction" tag="CleanTable" />
-            <button id="btnExpCopyTable" label="Copy Table" onAction="OnEditorAction" tag="CopyTable" />
-            <button id="btnExpPasteTable" label="Paste Table" onAction="OnEditorAction" tag="PasteTable" />
+            <button id="btnExpCopyTableFmt" label="Copy Table Format" onAction="OnTablePresetAction" tag="CopyTableFormat" />
+            <button id="btnExpPasteTableFmt" label="Paste Table Format" onAction="OnTablePresetAction" tag="PasteTableFormat" />
+            <button id="btnExpSetDefaultTable" label="Set Default Table..." onAction="OnTablePresetAction" tag="SetDefaultTable" />
             <menuSeparator id="sepExpAlign" />
             <button id="btnExpTopLeft" label="Top Left" onAction="OnAlignAction" tag="TopLeft" />
             <button id="btnExpCentre" label="Centre" onAction="OnAlignAction" tag="Centre" />
             <button id="btnExpTopRight" label="Top Right" onAction="OnAlignAction" tag="TopRight" />
           </menu>
+          <dynamicMenu id="mnuExpTablePresets" label="Table Presets" imageMso="TableStyleGallery" getContent="GetTablePresetsMenuXml" invalidateContentOnDrop="true" getEnabled="GetInlineEditorEnabled" screentip="Table Presets" supertip="Apply saved table presets, save the selected inline table to the toolbar, set per-program defaults, or manage presets." />
         </group>
 
         <!-- Brand Colours for Inline Reply (hidden until valid profile installed) -->

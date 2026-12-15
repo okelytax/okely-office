@@ -131,6 +131,8 @@ namespace OKO.Outlook
         public bool GetInlineEditorEnabled(IRibbonControl control) => Controller.IsInlineDraftAvailable(control.Context);
 
         public void OnEditorAction(IRibbonControl control) => Controller.ExecuteEditorAction(control.Tag, control.Context);
+        public void OnTablePresetAction(IRibbonControl control) => Controller.ExecuteTablePresetAction(control.Tag, control.Context);
+        public string GetTablePresetsMenuXml(IRibbonControl control) => Controller.GetTablePresetsMenuXml(control?.Id ?? "olTbl");
         public void OnMarginAction(IRibbonControl control) => Controller.ExecuteMarginAction(control.Tag, control.Context);
         public void OnBulletAction(IRibbonControl control) => Controller.ExecuteBulletAction(control.Tag, control.Context);
         public bool GetBulletProfileEnabled(IRibbonControl control) => Controller.HasValidBulletPreset;

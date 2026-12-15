@@ -87,24 +87,6 @@ namespace OKO.Tests
             catch (DirectoryNotFoundException) { }
         }
 
-        public const string StyleXml = "<root xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:styles>" +
-            "<w:style w:type=\"table\" w:styleId=\"Base\"><w:name w:val=\"Base Table\"/><w:tblPr><w:tblInd w:w=\"0\" w:type=\"dxa\"/></w:tblPr></w:style>" +
-            "<w:style w:type=\"table\" w:styleId=\"Test\"><w:name w:val=\"Test Table\"/><w:basedOn w:val=\"Base\"/><w:tblPr><w:tblBorders/></w:tblPr></w:style>" +
-            "</w:styles><w:tbl><w:tblPr><w:tblStyle w:val=\"Test\"/></w:tblPr></w:tbl></root>";
-
-        [Test]
-        public static void TableStyleXmlIncludesDependenciesAndCanonicalisesAttributeOrder()
-        {
-            var first = WordStyleXml.ReadTableClosure(StyleXml, "Test Table");
-            Assert.AreEqual(2, first.Count);
-            var reordered = WordStyleXml.ReadTableClosure(StyleXml.Replace("w:type=\"table\" w:styleId=\"Base\"", "w:styleId=\"Base\" w:type=\"table\""), "Test Table");
-            Assert.IsTrue(WordStyleXml.Equivalent(first, reordered));
-            var changed = WordStyleXml.ReadTableClosure(StyleXml.Replace("w:w=\"0\"", "w:w=\"30\""), "Test Table");
-            Assert.IsFalse(WordStyleXml.Equivalent(first, changed));
-            try { WordStyleXml.ReadClosure(StyleXml.Replace("w:val=\"Base\"", "w:val=\"Missing\""), "Test Table"); throw new Exception("Expected failure"); }
-            catch (InvalidOperationException) { }
-        }
-
         [Test]
         public static void AllLibraryDefinitionsHaveBalancedParameterLists()
         {

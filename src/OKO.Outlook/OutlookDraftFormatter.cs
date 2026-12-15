@@ -432,6 +432,17 @@ namespace OKO.Outlook
 
         private void FormatTable(dynamic tbl, string applyFontFamily, float bodySizePt)
         {
+            TableFormatPreset customDefault = _ctrl.TablePresets.GetDefaultPreset(TableHostKind.Outlook);
+            if (customDefault != null)
+            {
+                WordTableFormatBridge.ApplyPreset(tbl, customDefault, applyFontFamily, bodySizePt);
+                return;
+            }
+            ApplyBuiltInExecutiveTable(tbl, applyFontFamily, bodySizePt);
+        }
+
+        internal void ApplyBuiltInExecutiveTable(dynamic tbl, string applyFontFamily, float bodySizePt)
+        {
             int rowCount = Convert.ToInt32(tbl.Rows.Count);
             int colCount = Convert.ToInt32(tbl.Columns.Count);
             if (rowCount == 0 || colCount == 0) return;
