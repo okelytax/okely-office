@@ -242,6 +242,63 @@ namespace OKO.Tests
         }
 
         [Test]
+        public static void WorkbookThemeColorsMappingAdoptedProfileXmlAndBackupRoundTrip()
+        {
+            var profile = ProfileConfig.CreateDefault();
+            var fromProf = WorkbookThemeColors.FromProfile(profile);
+            Assert.AreEqual(profile.Palette.Primary, ColorPalette.ToHex(fromProf.Accent1));
+            Assert.AreEqual(profile.Palette.Accent, ColorPalette.ToHex(fromProf.Accent2));
+            Assert.AreEqual(profile.Palette.Ink, ColorPalette.ToHex(fromProf.Dark1));
+            Assert.AreEqual(profile.Palette.Paper, ColorPalette.ToHex(fromProf.Light1));
+            Assert.AreEqual(profile.ReferenceLinkHex, ColorPalette.ToHex(fromProf.Hyperlink));
+
+            // DrawingML <a:clrScheme> XML parses cleanly with all 12 RGB slots
+            string xml = fromProf.BuildDrawingMlColorSchemeXml("OKO & <Test>");
+            var doc = new System.Xml.XmlDocument { XmlResolver = null };
+            using (var sr = new System.IO.StringReader(xml))
+            using (var xr = System.Xml.XmlReader.Create(sr, new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Prohibit, XmlResolver = null }))
+            {
+                doc.Load(xr);
+            }
+            Assert.AreEqual("clrScheme", doc.DocumentElement.LocalName);
+            Assert.AreEqual("OKO & <Test>", doc.DocumentElement.GetAttribute("name"));
+            Assert.AreEqual(12, doc.SelectNodes("//*[local-name()='srgbClr']").Count);
+
+            // Adopt workbook theme colours: structural Headings/Table/Accents adopt workbook theme,
+            // while semantic Good/Bad/Neutral/Input/Links remain readable & recognizable
+            var wbTheme = new WorkbookThemeColors
+            {
+                Dark1 = System.Drawing.Color.FromArgb(0x10, 0x10, 0x20),
+                Light1 = System.Drawing.Color.FromArgb(0xFF, 0xFF, 0xFF),
+                Dark2 = System.Drawing.Color.FromArgb(0x3B, 0x07, 0x64),
+                Light2 = System.Drawing.Color.FromArgb(0xF3, 0xE8, 0xFF),
+                Accent1 = System.Drawing.Color.FromArgb(0x6B, 0x21, 0xA8), // purple workbook theme
+                Accent2 = System.Drawing.Color.FromArgb(0x0F, 0x76, 0x6E),
+                Accent3 = System.Drawing.Color.FromArgb(0xD9, 0x77, 0x06),
+                Accent4 = System.Drawing.Color.FromArgb(0xEA, 0x58, 0x0C), // orange Accent4 must NOT make Good orange!
+                Accent5 = System.Drawing.Color.FromArgb(0x02, 0x84, 0xC7), // blue Accent5 must NOT make Bad blue!
+                Accent6 = System.Drawing.Color.FromArgb(0x64, 0x74, 0x8B),
+                Hyperlink = System.Drawing.Color.FromArgb(0x1D, 0x4E, 0xD8),
+                FollowedHyperlink = System.Drawing.Color.FromArgb(0x7E, 0x22, 0xCE)
+            };
+            ProfileConfig adopted = wbTheme.BuildAdoptedProfile(profile);
+            Assert.AreEqual("#6B21A8", adopted.Palette.Primary);
+            Assert.AreEqual("#0F766E", adopted.Palette.Accent);
+            Assert.AreEqual("#101020", adopted.Palette.Ink);
+            Assert.AreEqual(profile.Palette.Positive, adopted.Palette.Positive);
+            Assert.AreEqual(profile.Palette.Negative, adopted.Palette.Negative);
+            Assert.AreEqual(profile.ModelInputHex, adopted.ModelInputHex);
+            Assert.AreEqual(profile.NegativeFillHex, adopted.NegativeFillHex);
+            Assert.AreEqual(profile.PositiveFillHex, adopted.PositiveFillHex);
+
+            // Backup attribute round-trips all 12 slots losslessly
+            string serialized = wbTheme.SerializeToBackupAttribute();
+            Assert.IsTrue(WorkbookThemeColors.TryParseBackupAttribute(serialized, out WorkbookThemeColors restored));
+            Assert.AreEqual("#6B21A8", ColorPalette.ToHex(restored.Accent1));
+            Assert.AreEqual("#7E22CE", ColorPalette.ToHex(restored.FollowedHyperlink));
+        }
+
+        [Test]
         public static void DefinedNameCatalogHas29PickerNamesAndQ25Q26Signatures()
         {
             Assert.AreEqual(29, DefinedNameCatalog.PickerNames.Count);

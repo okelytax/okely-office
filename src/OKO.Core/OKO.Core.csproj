@@ -37,6 +37,7 @@
     <Compile Include="CurrencyAmountConverter.cs" />
     <Compile Include="Excel\NumberFormatEngine.cs" />
     <Compile Include="Excel\ModelStyleCatalog.cs" />
+    <Compile Include="Excel\WorkbookThemeColors.cs" />
     <Compile Include="Excel\FinanceStyleCatalog.cs" />
     <Compile Include="Excel\DefinedNameCatalog.cs" />
     <Compile Include="Excel\FormulaTransformer.cs" />

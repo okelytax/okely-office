@@ -1678,10 +1678,45 @@ namespace OKO.IntegrationTests
                 var used = new FakeCom().Value("CountLarge", 2L).Value("Cells", new FakeList(legacyCell1, legacyCell2));
                 var ws = new FakeCom().Value("Name", "Sheet1").Value("ProtectContents", protectSheet).Value("UsedRange", used);
 
+                // Fake Excel Page Layout -> Colors (12 MsoThemeColorSchemeIndex slots, distinct purple Accent1 #6B21A8)
+                var themeSlots = new Dictionary<int, FakeCom>();
+                var initialTheme = new WorkbookThemeColors
+                {
+                    Accent1 = System.Drawing.Color.FromArgb(0x6B, 0x21, 0xA8),
+                    Accent2 = System.Drawing.Color.FromArgb(0x0F, 0x76, 0x6E)
+                };
+                System.Drawing.Color[] initialArr = initialTheme.ToSlotArray();
+                for (int s = 1; s <= 12; s++)
+                {
+                    themeSlots[s] = new FakeCom().Value("RGB", ColorPalette.ToOleColor(initialArr[s - 1]));
+                }
+                int themeLoads = 0;
+                var themeScheme = new FakeCom()
+                    .Value("_LoadCount", 0)
+                    .Value("_Slots", themeSlots)
+                    .Method("Colors", args => themeSlots[Convert.ToInt32(args[0])])
+                    .Method("Load", args =>
+                    {
+                        themeLoads++;
+                        string xmlPath = Convert.ToString(args[0]);
+                        var xdoc = XDocument.Load(xmlPath);
+                        string[] tags = { "dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink" };
+                        for (int idx = 0; idx < tags.Length; idx++)
+                        {
+                            var srgb = xdoc.Descendants().First(e => e.Name.LocalName == tags[idx]).Descendants().First(e => e.Name.LocalName == "srgbClr");
+                            ColorPalette.TryParseHex("#" + (string)srgb.Attribute("val"), out System.Drawing.Color parsedCol);
+                            themeSlots[idx + 1].Values["RGB"] = ColorPalette.ToOleColor(parsedCol);
+                        }
+                        return null;
+                    });
+                themeScheme.OnGet = prop => prop == "_LoadCount" ? (object)themeLoads : null;
+                var themeObj = new FakeCom().Value("ThemeColorScheme", themeScheme);
+
                 return new FakeCom()
                     .Value("Name", "ModelBook.xlsx")
                     .Value("FullName", @"C:\Temp\ModelBook.xlsx")
                     .Value("Styles", stylesObj)
+                    .Value("Theme", themeObj)
                     .Value("CustomDocumentProperties", propsObj)
                     .Value("CustomXMLParts", partsObj)
                     .Value("Worksheets", new FakeList(ws));
@@ -1689,17 +1724,26 @@ namespace OKO.IntegrationTests
 
             try
             {
-                // 1. Fresh workbook: LoadModelStyles runs with 0 confirmation prompts, creates 27 _* styles, overwrites all 15 built-ins, and saves backup XML
+                int wbPurpleOle = ColorPalette.ToOleColor(System.Drawing.Color.FromArgb(0x6B, 0x21, 0xA8));
+                int okoPrimaryOle = ColorPalette.ToOleColor(ColorPalette.CreateNeutralDefault().GetColor(SwatchKind.Primary));
+
+                // 1. Fresh workbook + OverwriteWorkbookTheme: 0 collision prompts, overwrites Page Layout -> Colors, creates 27 _* styles + overwrites 15 built-ins, saves theme backup
                 var wb1 = BuildWorkbook(withLegacyStyles: false, protectSheet: false, out var styles1, out var props1, out var xml1, out _, out _);
                 int origInputFill = Convert.ToInt32(((FakeCom)styles1["Input"].Values["Interior"]).Values["Color"]);
                 var hook1 = new CountingConfirmHook(result: true);
                 UiPrompts.AutomationHook = hook1;
+                WorkbookThemeColors seenWbTheme = null;
+                UiPrompts.AutomationModelStylesColorHandler = (prof, wbTh) => { seenWbTheme = wbTh; return ModelStylesColorChoice.OverwriteWorkbookTheme; };
 
                 var app1 = new FakeCom().Value("ActiveWorkbook", wb1).Value("ScreenUpdating", true);
                 object ctrl1 = Create("Excel", "ExcelController", app1);
                 Call(ctrl1, "ExecuteStyleAction", "LoadModelStyles");
 
                 Require(hook1.ConfirmCount == 0); // Zero popup for Excel's untouched built-in defaults!
+                Require(seenWbTheme != null && ColorPalette.ToHex(seenWbTheme.Accent1) == "#6B21A8");
+                var scheme1 = (FakeCom)((FakeCom)wb1.Values["Theme"]).Values["ThemeColorScheme"];
+                var slots1 = (Dictionary<int, FakeCom>)scheme1.Values["_Slots"];
+                Require(Convert.ToInt32(slots1[5].Values["RGB"]) == okoPrimaryOle); // Accent1 overwritten to OKO Primary!
                 foreach (var def in ModelStyleCatalog.All)
                 {
                     Require(styles1.ContainsKey(def.CompactName));
@@ -1713,7 +1757,8 @@ namespace OKO.IntegrationTests
                 int updatedInputFill = Convert.ToInt32(((FakeCom)styles1["Input"].Values["Interior"]).Values["Color"]);
                 int compactInputFill = Convert.ToInt32(((FakeCom)styles1["_Input"].Values["Interior"]).Values["Color"]);
                 Require(updatedInputFill != origInputFill && updatedInputFill == compactInputFill);
-                Require(xml1.Count == 1 && Convert.ToString(xml1[0].Values["XML"]).Contains("<Styles>"));
+                Require(Convert.ToInt32(((FakeCom)styles1["Title"].Values["Interior"]).Values["Color"]) == okoPrimaryOle);
+                Require(xml1.Count == 1 && Convert.ToString(xml1[0].Values["XML"]).Contains("<Styles>") && Convert.ToString(xml1[0].Values["XML"]).Contains("themeColors="));
                 Require(Convert.ToString(props1["OKOModelStylePrefix"].Values["Value"]) == "_");
 
                 // 2. Second click on same workbook MUST prompt for confirmation (and Cancel leaves styles intact)
@@ -1722,15 +1767,47 @@ namespace OKO.IntegrationTests
                 Call(ctrl1, "ExecuteStyleAction", "LoadModelStyles");
                 Require(cancelHook.ConfirmCount == 1);
 
-                // 3. Restore Built-in Excel Styles reverts Input back to its exact original pre-OKO fill from saved XML backup with 0 modified-warning prompts
+                // 3. Restore Built-in Excel Styles reverts BOTH Input AND Page Layout -> Colors back to original pre-OKO purple!
                 var restoreHook = new CountingConfirmHook(result: true);
                 UiPrompts.AutomationHook = restoreHook;
                 Call(ctrl1, "ExecuteStyleAction", "ResetProfileQuickStyles");
                 Require(restoreHook.ConfirmCount == 0);
                 Require(Convert.ToInt32(((FakeCom)styles1["Input"].Values["Interior"]).Values["Color"]) == origInputFill);
+                Require(Convert.ToInt32(slots1[5].Values["RGB"]) == wbPurpleOle); // Original purple theme restored!
                 Require(xml1.Count == 0);
 
+                // 3b. AdoptWorkbookColors: leaves Page Layout -> Colors untouched, colours Title/H1 with workbook purple, keeps semantic Good/Bad/Input!
+                var wbAdopt = BuildWorkbook(withLegacyStyles: false, protectSheet: false, out var stylesAdopt, out _, out _, out _, out _);
+                UiPrompts.AutomationHook = new CountingConfirmHook(result: true);
+                UiPrompts.AutomationModelStylesColorHandler = (prof, wbTh) => ModelStylesColorChoice.AdoptWorkbookColors;
+                object ctrlAdopt = Create("Excel", "ExcelController", new FakeCom().Value("ActiveWorkbook", wbAdopt).Value("ScreenUpdating", true));
+                Call(ctrlAdopt, "ExecuteStyleAction", "LoadModelStyles");
+                var schemeAdopt = (FakeCom)((FakeCom)wbAdopt.Values["Theme"]).Values["ThemeColorScheme"];
+                var slotsAdopt = (Dictionary<int, FakeCom>)schemeAdopt.Values["_Slots"];
+                Require(Convert.ToInt32(slotsAdopt[5].Values["RGB"]) == wbPurpleOle); // Workbook theme untouched!
+                Require(Convert.ToInt32(((FakeCom)stylesAdopt["_Title"].Values["Interior"]).Values["Color"]) == wbPurpleOle);
+                Require(Convert.ToInt32(((FakeCom)stylesAdopt["Title"].Values["Interior"]).Values["Color"]) == wbPurpleOle);
+                int expectedGoodFill = ColorPalette.ToOleColor(ProfileConfig.CreateDefault().ResolveColorOrDefault(ProfileConfig.CreateDefault().PositiveFillHex, "#DCFCE7"));
+                Require(Convert.ToInt32(((FakeCom)stylesAdopt["_Good"].Values["Interior"]).Values["Color"]) == expectedGoodFill);
+
+                // 3c. OkoProfileStylesOnly: styles use OKO Primary while Page Layout -> Colors remains untouched purple!
+                var wbStylesOnly = BuildWorkbook(withLegacyStyles: false, protectSheet: false, out var stylesOnly, out _, out _, out _, out _);
+                UiPrompts.AutomationModelStylesColorHandler = (prof, wbTh) => ModelStylesColorChoice.OkoProfileStylesOnly;
+                object ctrlStylesOnly = Create("Excel", "ExcelController", new FakeCom().Value("ActiveWorkbook", wbStylesOnly).Value("ScreenUpdating", true));
+                Call(ctrlStylesOnly, "ExecuteStyleAction", "LoadModelStyles");
+                var slotsOnly = (Dictionary<int, FakeCom>)((FakeCom)((FakeCom)wbStylesOnly.Values["Theme"]).Values["ThemeColorScheme"]).Values["_Slots"];
+                Require(Convert.ToInt32(slotsOnly[5].Values["RGB"]) == wbPurpleOle); // Theme untouched!
+                Require(Convert.ToInt32(((FakeCom)stylesOnly["_Title"].Values["Interior"]).Values["Color"]) == okoPrimaryOle);
+
+                // 3d. Cancel in colour dialog makes zero changes to styles or theme!
+                var wbCancel = BuildWorkbook(withLegacyStyles: false, protectSheet: false, out var stylesCancel, out _, out _, out _, out _);
+                UiPrompts.AutomationModelStylesColorHandler = (prof, wbTh) => ModelStylesColorChoice.Cancel;
+                object ctrlCancel = Create("Excel", "ExcelController", new FakeCom().Value("ActiveWorkbook", wbCancel).Value("ScreenUpdating", true));
+                Call(ctrlCancel, "ExecuteStyleAction", "LoadModelStyles");
+                Require(!stylesCancel.ContainsKey("_Title"));
+
                 // 4. Older workbook with legacy A_* styles: cells migrate to _* preserving formulas/formats, A_* styles & OkelyModelStylePrefix deleted
+                UiPrompts.AutomationModelStylesColorHandler = (prof, wbTh) => ModelStylesColorChoice.OverwriteWorkbookTheme;
                 var wb2 = BuildWorkbook(withLegacyStyles: true, protectSheet: false, out var styles2, out var props2, out _, out var legCell1, out var legCell2);
                 var hook2 = new CountingConfirmHook(result: true);
                 UiPrompts.AutomationHook = hook2;
@@ -1756,6 +1833,7 @@ namespace OKO.IntegrationTests
             }
             finally
             {
+                UiPrompts.AutomationModelStylesColorHandler = null;
                 UiPrompts.AutomationHook = null;
             }
         }

@@ -140,23 +140,59 @@ namespace OKO.Excel
                 }
             }
 
+            // Read live Page Layout -> Colors so the colour-source dialog can show real workbook swatches alongside OKO profile swatches.
+            TryReadWorkbookThemeColors(wb, out WorkbookThemeColors workbookTheme);
+
+            ModelStylesColorChoice colorChoice = UiPrompts.PromptModelStylesColorSource(_ctrl.Profile, workbookTheme);
+            if (colorChoice == ModelStylesColorChoice.Cancel)
+            {
+                return;
+            }
+            if (colorChoice == ModelStylesColorChoice.AdoptWorkbookColors && workbookTheme == null)
+            {
+                UiPrompts.ShowWarning("OKO - Model Styles",
+                    "Could not read this workbook's Page Layout -> Colors theme. Choose OKO profile colours instead.");
+                return;
+            }
+
+            ProfileConfig effectiveProfile = colorChoice == ModelStylesColorChoice.AdoptWorkbookColors
+                ? workbookTheme.BuildAdoptedProfile(_ctrl.Profile)
+                : _ctrl.Profile;
+
             ReadWorkbookNormalFont(wb, out string baseFontName, out double baseFontSize);
 
-            // Snapshot Excel's pre-OKO built-in styles into CustomXMLParts before overwriting the 15 overlapping built-ins,
-            // so Style Options -> Restore Built-in Excel Styles can revert them anytime.
+            // Snapshot Excel's pre-OKO built-in styles (and pre-OKO Page Layout -> Colors when overwriting the theme)
+            // into CustomXMLParts before mutating anything so Restore Built-in Excel Styles can revert cleanly.
             string marker = string.IsNullOrWhiteSpace(_ctrl.Profile.ModelBackupMarker)
                 ? ProfileConfig.DefaultModelBackupMarker
                 : _ctrl.Profile.ModelBackupMarker;
-            string preBackupStylesXml = CaptureOrPreserveQuickStylesBackupBeforeBuiltInOverwrite(wb, marker, out dynamic priorBackupPart);
+            string preBackupStylesXml = CaptureOrPreserveQuickStylesBackupBeforeBuiltInOverwrite(
+                wb, marker, out dynamic priorBackupPart, out string priorThemeColorsAttr);
+
+            string themeBackupAttr = !string.IsNullOrWhiteSpace(priorThemeColorsAttr)
+                ? priorThemeColorsAttr
+                : (colorChoice == ModelStylesColorChoice.OverwriteWorkbookTheme && workbookTheme != null
+                    ? workbookTheme.SerializeToBackupAttribute()
+                    : null);
 
             try
             {
+                // 0. Optionally overwrite workbook Page Layout -> Colors with OKO profile colours
+                if (colorChoice == ModelStylesColorChoice.OverwriteWorkbookTheme)
+                {
+                    WorkbookThemeColors targetTheme = WorkbookThemeColors.FromProfile(_ctrl.Profile);
+                    string schemeName = _ctrl.Profile.HasBrandProfile && !string.IsNullOrWhiteSpace(_ctrl.Profile.Label)
+                        ? "OKO - " + _ctrl.Profile.Label
+                        : "OKO Neutral Default";
+                    TryApplyWorkbookThemeColors(wb, targetTheme, schemeName);
+                }
+
                 // 1. Create / update all 27 compact _* OKO model styles
                 foreach (ModelStyleDefinition def in defs)
                 {
                     string styleName = ModelStyleCatalog.GetStyleName(def, useUnprefixed);
                     dynamic style = GetOrAddStyle(wb, styleName);
-                    ApplyModelStyleDefinition(style, def, baseFontName, baseFontSize);
+                    ApplyModelStyleDefinition(style, def, effectiveProfile, baseFontName, baseFontSize);
                 }
 
                 // 2. Overwrite Excel's 15 overlapping built-in model styles in place (Title, Heading 1-4, Input, Output,
@@ -169,14 +205,14 @@ namespace OKO.Excel
                         try
                         {
                             dynamic builtInStyle = wb.Styles[def.UnprefixedName];
-                            ApplyModelStyleDefinition(builtInStyle, def, baseFontName, baseFontSize);
+                            ApplyModelStyleDefinition(builtInStyle, def, effectiveProfile, baseFontName, baseFontSize);
                         }
                         catch { }
                     }
                 }
 
-                // Refresh the Custom XML backup signature so Restore Built-in Excel Styles restores cleanly without false modified warnings.
-                PersistQuickStylesBackupAfterBuiltInOverwrite(wb, marker, preBackupStylesXml, priorBackupPart);
+                // Refresh the Custom XML backup signature (including original themeColors if overwritten) so Restore Built-in Excel Styles restores cleanly.
+                PersistQuickStylesBackupAfterBuiltInOverwrite(wb, marker, preBackupStylesXml, priorBackupPart, themeBackupAttr);
 
                 // 3. Migrate cells using legacy A_* model styles to their new _* equivalents, then delete the legacy A_* styles
                 //    (preserving legacy styles on any workbook with protected sheets that could not be safely migrated).
@@ -204,7 +240,7 @@ namespace OKO.Excel
             try { wb.CustomDocumentProperties[LegacyModelStylePrefixPropertyName].Delete(); } catch { }
         }
 
-        private void ApplyModelStyleDefinition(dynamic style, ModelStyleDefinition def, string baseFontName, double baseFontSize)
+        private void ApplyModelStyleDefinition(dynamic style, ModelStyleDefinition def, ProfileConfig profile, string baseFontName, double baseFontSize)
         {
             // Strictly preserve number format, alignment, wrapping, and protection!
             style.IncludeNumber = false;
@@ -219,9 +255,9 @@ namespace OKO.Excel
             style.Font.Bold = def.Bold;
             style.Font.Italic = def.Italic;
             try { style.Font.TintAndShade = 0.0; } catch { }
-            style.Font.Color = ColorPalette.ToOleColor(def.ResolveFontColor(_ctrl.Profile));
+            style.Font.Color = ColorPalette.ToOleColor(def.ResolveFontColor(profile));
 
-            Color? fill = def.ResolveFillColor(_ctrl.Profile);
+            Color? fill = def.ResolveFillColor(profile);
             if (fill.HasValue)
             {
                 style.Interior.Pattern = 1; // xlPatternSolid
@@ -233,18 +269,128 @@ namespace OKO.Excel
                 style.Interior.Pattern = -4142; // xlPatternNone
             }
 
-            ApplyFourBorders(style, def.LeftBorder, def.TopBorder, def.BottomBorder, def.RightBorder, ColorPalette.ToOleColor(def.ResolveBorderColor(_ctrl.Profile)));
+            ApplyFourBorders(style, def.LeftBorder, def.TopBorder, def.BottomBorder, def.RightBorder, ColorPalette.ToOleColor(def.ResolveBorderColor(profile)));
         }
 
-        private string CaptureOrPreserveQuickStylesBackupBeforeBuiltInOverwrite(dynamic wb, string marker, out dynamic priorBackupPart)
+        private static bool TryReadWorkbookThemeColors(dynamic wb, out WorkbookThemeColors themeColors)
+        {
+            themeColors = null;
+            dynamic themeObj = null;
+            dynamic schemeObj = null;
+            try
+            {
+                themeObj = wb.Theme;
+                if (themeObj == null) return false;
+                schemeObj = themeObj.ThemeColorScheme;
+                if (schemeObj == null) return false;
+
+                int[] oleSlots = new int[12];
+                for (int i = 1; i <= 12; i++)
+                {
+                    dynamic tc = null;
+                    try
+                    {
+                        tc = schemeObj.Colors(i);
+                        if (tc == null) return false;
+                        oleSlots[i - 1] = Convert.ToInt32(tc.RGB);
+                    }
+                    finally
+                    {
+                        ComHelper.SafeRelease((object)tc);
+                    }
+                }
+                themeColors = WorkbookThemeColors.FromOleSlots(oleSlots);
+                return true;
+            }
+            catch
+            {
+                themeColors = null;
+                return false;
+            }
+            finally
+            {
+                ComHelper.SafeRelease((object)schemeObj);
+                ComHelper.SafeRelease((object)themeObj);
+            }
+        }
+
+        private static bool TryApplyWorkbookThemeColors(dynamic wb, WorkbookThemeColors themeColors, string schemeName)
+        {
+            if (wb == null || themeColors == null) return false;
+            dynamic themeObj = null;
+            dynamic schemeObj = null;
+            string tempXmlPath = null;
+            try
+            {
+                themeObj = wb.Theme;
+                if (themeObj == null) return false;
+                schemeObj = themeObj.ThemeColorScheme;
+                if (schemeObj == null) return false;
+
+                // Prefer atomic DrawingML .Load(xmlPath) so Page Layout -> Colors gets both all 12 slots and the scheme name.
+                try
+                {
+                    string tempDir = System.IO.Path.Combine(SettingsStore.GetDefaultDataDirectory(), "Temp");
+                    System.IO.Directory.CreateDirectory(tempDir);
+                    tempXmlPath = System.IO.Path.Combine(tempDir, "OKOTheme_" + Guid.NewGuid().ToString("N") + ".xml");
+                    System.IO.File.WriteAllText(tempXmlPath, themeColors.BuildDrawingMlColorSchemeXml(schemeName), new UTF8Encoding(false));
+                    schemeObj.Load(tempXmlPath);
+                    return true;
+                }
+                catch
+                {
+                    // Fallback: assign each MsoThemeColorSchemeIndex slot (1..12) RGB directly.
+                    Color[] slots = themeColors.ToSlotArray();
+                    for (int i = 1; i <= 12; i++)
+                    {
+                        dynamic tc = null;
+                        try
+                        {
+                            tc = schemeObj.Colors(i);
+                            if (tc != null)
+                            {
+                                tc.RGB = ColorPalette.ToOleColor(slots[i - 1]);
+                            }
+                        }
+                        finally
+                        {
+                            ComHelper.SafeRelease((object)tc);
+                        }
+                    }
+                    return true;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                ComHelper.SafeRelease((object)schemeObj);
+                ComHelper.SafeRelease((object)themeObj);
+                if (!string.IsNullOrEmpty(tempXmlPath))
+                {
+                    try { if (System.IO.File.Exists(tempXmlPath)) System.IO.File.Delete(tempXmlPath); } catch { }
+                }
+            }
+        }
+
+        private string CaptureOrPreserveQuickStylesBackupBeforeBuiltInOverwrite(
+            dynamic wb,
+            string marker,
+            out dynamic priorBackupPart,
+            out string priorThemeColorsAttr)
         {
             priorBackupPart = null;
+            priorThemeColorsAttr = null;
             try
             {
                 priorBackupPart = FindQuickStyleBackupXmlPart(wb, marker);
                 if (priorBackupPart != null)
                 {
-                    string inner = ExtractInnerStylesXml(Convert.ToString(priorBackupPart.XML));
+                    string existingXml = Convert.ToString(priorBackupPart.XML);
+                    priorThemeColorsAttr = ExtractXmlAttribute(existingXml, "themeColors");
+                    string inner = ExtractInnerStylesXml(existingXml);
                     if (!string.IsNullOrWhiteSpace(inner)) return inner;
                 }
                 return CaptureBuiltInQuickStylesBackupXml(wb);
@@ -255,7 +401,12 @@ namespace OKO.Excel
             }
         }
 
-        private void PersistQuickStylesBackupAfterBuiltInOverwrite(dynamic wb, string marker, string preBackupStylesXml, dynamic priorBackupPart)
+        private void PersistQuickStylesBackupAfterBuiltInOverwrite(
+            dynamic wb,
+            string marker,
+            string preBackupStylesXml,
+            dynamic priorBackupPart,
+            string themeBackupAttr)
         {
             if (string.IsNullOrWhiteSpace(preBackupStylesXml)) return;
             dynamic addParts = null;
@@ -263,9 +414,12 @@ namespace OKO.Excel
             try
             {
                 string signature = ComputeQuickStylesSignature(wb);
+                string themeAttrSegment = !string.IsNullOrWhiteSpace(themeBackupAttr)
+                    ? $" themeColors=\"{SecurityEscape(themeBackupAttr)}\""
+                    : string.Empty;
                 string fullXml =
                     $"<OKOProfileQuickStyles xmlns=\"{QuickStyleBackupXmlNamespace}\" marker=\"{SecurityEscape(marker)}\" " +
-                    $"profile=\"{SecurityEscape(_ctrl.Profile.Label)}\" signature=\"{signature}\">" +
+                    $"profile=\"{SecurityEscape(_ctrl.Profile.Label)}\" signature=\"{signature}\"{themeAttrSegment}>" +
                     preBackupStylesXml +
                     "</OKOProfileQuickStyles>";
                 addParts = wb.CustomXMLParts;
@@ -769,6 +923,14 @@ namespace OKO.Excel
                     ComHelper.SafeRelease((object)existingPart);
                 }
 
+                // Restore original Page Layout -> Colors theme first if our backup captured a pre-OKO theme overwrite.
+                bool restoredTheme = false;
+                string savedThemeAttr = ExtractXmlAttribute(backupXml, "themeColors");
+                if (WorkbookThemeColors.TryParseBackupAttribute(savedThemeAttr, out WorkbookThemeColors origTheme))
+                {
+                    restoredTheme = TryApplyWorkbookThemeColors(wb, origTheme, "Restored Workbook Theme");
+                }
+
                 // Prefer restoring the workbook's exact original styles from the saved <Styles> backup (zero temp workbook spawn!).
                 bool restored = TryRestoreBuiltInQuickStylesFromBackupXml(wb, backupXml, out bool hadBackupStyles);
                 if (!hadBackupStyles)
@@ -782,7 +944,9 @@ namespace OKO.Excel
                     {
                         UiPrompts.ShowInfo("OKO - Restore Built-in Excel Styles",
                             hadBackupStyles
-                                ? "Restored the workbook's original built-in Excel Cell Styles from backup."
+                                ? (restoredTheme
+                                    ? "Restored the workbook's original built-in Excel Cell Styles and Page Layout -> Colors theme from backup."
+                                    : "Restored the workbook's original built-in Excel Cell Styles from backup.")
                                 : "Restored built-in Excel Cell Styles to fresh Excel defaults.");
                     }
                 }

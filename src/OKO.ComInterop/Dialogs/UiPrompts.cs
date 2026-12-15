@@ -70,6 +70,7 @@ namespace OKO.ComInterop.Dialogs
     public static class UiPrompts
     {
         public static IUiAutomationHook AutomationHook { get; set; }
+        public static Func<ProfileConfig, WorkbookThemeColors, ModelStylesColorChoice> AutomationModelStylesColorHandler { get; set; }
         public static string LastNotification { get; private set; }
 
         /// <summary>
@@ -442,6 +443,216 @@ namespace OKO.ComInterop.Dialogs
                 form.ShowDialog();
                 return choice;
             }
+        }
+
+        public static ModelStylesColorChoice PromptModelStylesColorSource(ProfileConfig profile, WorkbookThemeColors workbookTheme)
+        {
+            if (AutomationModelStylesColorHandler != null)
+            {
+                return AutomationModelStylesColorHandler(profile, workbookTheme);
+            }
+            if (AutomationHook != null || IsHeadlessAutomation)
+            {
+                return ModelStylesColorChoice.OverwriteWorkbookTheme;
+            }
+
+            ProfileConfig effectiveProfile = profile ?? ProfileConfig.CreateDefault();
+            WorkbookThemeColors okoTheme = WorkbookThemeColors.FromProfile(effectiveProfile);
+            string profileDesc = effectiveProfile.HasBrandProfile && !string.IsNullOrWhiteSpace(effectiveProfile.Label)
+                ? effectiveProfile.Label
+                : "OKO Neutral Default";
+            bool hasWbTheme = workbookTheme != null;
+
+            using (var boldFont = new Font("Segoe UI", 9f, FontStyle.Bold))
+            using (var smallFont = new Font("Segoe UI", 8.25f))
+            using (var form = new Form())
+            {
+                form.Text = "OKO - Model Styles Colour Source";
+                form.ClientSize = new Size(610, 412);
+                form.FormBorderStyle = FormBorderStyle.FixedDialog;
+                form.StartPosition = FormStartPosition.CenterScreen;
+                form.MaximizeBox = false;
+                form.MinimizeBox = false;
+
+                var lblIntro = new Label
+                {
+                    Text = "Choose which colours to use when installing OKO Financial Model Styles (27 _* styles + 15 built-in Excel styles):",
+                    Font = boldFont,
+                    Left = 16,
+                    Top = 14,
+                    Width = 578,
+                    Height = 20
+                };
+
+                var grpPreview = new GroupBox
+                {
+                    Text = "Colour Preview (Page Layout -> Colors)",
+                    Left = 16,
+                    Top = 42,
+                    Width = 578,
+                    Height = 112
+                };
+
+                var lblOkoSwatches = new Label
+                {
+                    Text = $"OKO Profile ({profileDesc}):",
+                    Left = 12,
+                    Top = 24,
+                    Width = 225,
+                    Height = 22,
+                    AutoEllipsis = true
+                };
+                var pnlOkoSwatches = BuildThemeSwatchStrip(okoTheme.ToSlotArray(), 242, 22);
+
+                var lblWbSwatches = new Label
+                {
+                    Text = hasWbTheme ? "This Workbook (Page Layout -> Colors):" : "This Workbook (theme unavailable):",
+                    Left = 12,
+                    Top = 64,
+                    Width = 225,
+                    Height = 22,
+                    AutoEllipsis = true
+                };
+                Control wbPreviewControl = hasWbTheme
+                    ? (Control)BuildThemeSwatchStrip(workbookTheme.ToSlotArray(), 242, 62)
+                    : new Label
+                    {
+                        Text = "Could not read this workbook's theme colour scheme.",
+                        ForeColor = Color.DimGray,
+                        Font = smallFont,
+                        Left = 242,
+                        Top = 65,
+                        Width = 320,
+                        Height = 20
+                    };
+
+                var lblSwatchCaption = new Label
+                {
+                    Text = "Slots shown: Dark 1, Light 1, Dark 2, Light 2, Accents 1–6, Hyperlink, Followed Link",
+                    ForeColor = Color.DimGray,
+                    Font = smallFont,
+                    Left = 12,
+                    Top = 90,
+                    Width = 554,
+                    Height = 16
+                };
+
+                grpPreview.Controls.AddRange(new Control[]
+                {
+                    lblOkoSwatches, pnlOkoSwatches, lblWbSwatches, wbPreviewControl, lblSwatchCaption
+                });
+
+                var radOverwrite = new RadioButton
+                {
+                    Text = $"Overwrite workbook colours (Page Layout -> Colors) with {profileDesc}",
+                    Font = boldFont,
+                    Left = 18,
+                    Top = 168,
+                    Width = 574,
+                    Height = 22,
+                    Checked = true
+                };
+                var lblOverwriteDesc = new Label
+                {
+                    Text = "Updates this workbook's Page Layout -> Colors theme and applies OKO profile colours to all model styles. A restore backup is saved automatically.",
+                    ForeColor = Color.DimGray,
+                    Font = smallFont,
+                    Left = 36,
+                    Top = 190,
+                    Width = 552,
+                    Height = 28
+                };
+
+                var radAdopt = new RadioButton
+                {
+                    Text = "Adopt this workbook's existing colours instead of OKO profile colours",
+                    Font = boldFont,
+                    Left = 18,
+                    Top = 226,
+                    Width = 574,
+                    Height = 22,
+                    Enabled = hasWbTheme
+                };
+                var lblAdoptDesc = new Label
+                {
+                    Text = "Leaves Page Layout -> Colors untouched and builds Headings, Table, Output/Export, Borders & Accents from this workbook's theme (keeping Good/Bad/Neutral/Input/Links readable).",
+                    ForeColor = Color.DimGray,
+                    Font = smallFont,
+                    Left = 36,
+                    Top = 248,
+                    Width = 552,
+                    Height = 32
+                };
+
+                var radStylesOnly = new RadioButton
+                {
+                    Text = $"Apply {profileDesc} to model styles only (leave Page Layout -> Colors unchanged)",
+                    Font = boldFont,
+                    Left = 18,
+                    Top = 288,
+                    Width = 574,
+                    Height = 22
+                };
+                var lblStylesOnlyDesc = new Label
+                {
+                    Text = "Applies OKO profile colours to the 27 _* model styles and 15 built-in model styles without modifying the workbook's Page Layout -> Colors theme.",
+                    ForeColor = Color.DimGray,
+                    Font = smallFont,
+                    Left = 36,
+                    Top = 310,
+                    Width = 552,
+                    Height = 28
+                };
+
+                var btnInstall = new Button { Text = "Install Model Styles", Left = 374, Top = 360, Width = 132, Height = 32, DialogResult = DialogResult.OK };
+                var btnCancel = new Button { Text = "Cancel", Left = 512, Top = 360, Width = 82, Height = 32, DialogResult = DialogResult.Cancel };
+
+                form.Controls.AddRange(new Control[]
+                {
+                    lblIntro, grpPreview,
+                    radOverwrite, lblOverwriteDesc,
+                    radAdopt, lblAdoptDesc,
+                    radStylesOnly, lblStylesOnlyDesc,
+                    btnInstall, btnCancel
+                });
+                form.AcceptButton = btnInstall;
+                form.CancelButton = btnCancel;
+
+                if (form.ShowDialog() != DialogResult.OK)
+                {
+                    return ModelStylesColorChoice.Cancel;
+                }
+                if (radAdopt.Checked && hasWbTheme) return ModelStylesColorChoice.AdoptWorkbookColors;
+                if (radStylesOnly.Checked) return ModelStylesColorChoice.OkoProfileStylesOnly;
+                return ModelStylesColorChoice.OverwriteWorkbookTheme;
+            }
+        }
+
+        private static Panel BuildThemeSwatchStrip(Color[] colors, int left, int top)
+        {
+            var panel = new Panel
+            {
+                Left = left,
+                Top = top,
+                Width = 322,
+                Height = 24
+            };
+            int x = 0;
+            for (int i = 0; i < colors.Length && i < 12; i++)
+            {
+                var tile = new Panel
+                {
+                    Left = x,
+                    Top = 1,
+                    Width = 22,
+                    Height = 20,
+                    BackColor = colors[i],
+                    BorderStyle = BorderStyle.FixedSingle
+                };
+                panel.Controls.Add(tile);
+                x += 26;
+            }
+            return panel;
         }
 
         public static FinanceFormatPromptResult PromptFinanceFormatMode()
