@@ -83,6 +83,7 @@
           <button id="homeFinanceSilent" label="Finance Silent" imageMso="NumberFormatsDialog" onAction="OnStyleAction" tag="LoadFinanceSilent" screentip="Finance Silent (Ctrl+1)" supertip="Register the finance custom number formats into Format Cells (Ctrl+1 -&gt; Custom) for this session without adding Cell Styles or changing workbook palette colours." />
           <button id="homePrepareSave" label="Prepare and Save" imageMso="FileSave" onAction="OnToolAction" tag="PrepareAndSave" screentip="Prepare and Save" supertip="Position every worksheet to A1 top-left across open windows and save the workbook." />
           <button id="homeGridlines" label="Gridlines" imageMso="GridlinesExcel" onAction="OnToolAction" tag="Gridlines" />
+          <button id="homeInspect" label="Inspect" imageMso="Info" onAction="OnToolAction" tag="Inspect" screentip="Inspect selection" supertip="Show number format, style, alignment, wrapping, font, and active profile details for the selection." />
         </group>
       </tab>
 

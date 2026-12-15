@@ -148,7 +148,7 @@ namespace OKO.IntegrationTests
             Require(!homeFormats.Elements(ns + "button").Any(e => (string)e.Attribute("tag") == "DateFormat"));
             Require(homeFormats.Descendants(ns + "button").Any(e => (string)e.Attribute("tag") == "DateFormat"));
 
-            foreach (string tag in new[] { "ScaleThousands", "ScaleMillions", "Unscaled", "Decimals", "Negatives", "Currency", "Flags", "ColorScale", "ClearAll", "AddNames", "LoadFinanceStyles", "LoadFinanceSilent", "PrepareAndSave", "Gridlines" })
+            foreach (string tag in new[] { "ScaleThousands", "ScaleMillions", "Unscaled", "Decimals", "Negatives", "Currency", "Flags", "ColorScale", "ClearAll", "AddNames", "LoadFinanceStyles", "LoadFinanceSilent", "PrepareAndSave", "Gridlines", "Inspect" })
             {
                 // Require a small direct button, rather than a duplicate hidden inside More.
                 var compact = home.Elements(ns + "group").Elements(ns + "button").Single(e => (string)e.Attribute("tag") == tag);
@@ -157,6 +157,8 @@ namespace OKO.IntegrationTests
                     Require((string)compact.Attribute(attribute) == (string)original.Attribute(attribute));
                 Require((string)compact.Attribute("size") != "large");
             }
+            var homeToolTags = homeTools.Elements(ns + "button").Select(b => (string)b.Attribute("tag")).ToList();
+            Require(homeToolTags.SequenceEqual(new[] { "Flags", "ColorScale", "ClearAll", "AddNames", "LoadFinanceStyles", "LoadFinanceSilent", "PrepareAndSave", "Gridlines", "Inspect" }));
             Require((string)homeTools.Elements(ns + "button").Single(b => (string)b.Attribute("tag") == "LoadFinanceStyles").Attribute("label") == "Finance Styles");
             Require((string)homeTools.Elements(ns + "button").Single(b => (string)b.Attribute("tag") == "LoadFinanceSilent").Attribute("label") == "Finance Silent");
             Require(!doc.Descendants().Any(e => (string)e.Attribute("tag") == "TaxReview"));
