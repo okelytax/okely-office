@@ -8,16 +8,16 @@ It runs **100% locally on your Windows PC**, needs **no administrator rights**, 
 
 ## What It Does
 
-- **Excel** — One-click accounting/finance number formats (scaled `k`/`m`/`b`, currency, parentheses, DR/CR, movement arrows, basis points), **Finance Silent** (registers custom formats into `Ctrl+1 → Custom` with zero Cell Styles or palette changes) or **Finance Styles** (26 `__*` number-only styles) plus 27 financial-model cell styles (`_*`), reversible **Apply/Restore Brand on Built-in Styles**, native conditional formats, and a 29-entry `LAMBDA` formula library (5 constants + 24 functions). *(Australian Tax Review & case-law regex templates now live in the companion `okely-tax-review` project.)*
-- **Word** — Clean bullet spacing (`0/0.1 cm` reset, fine margin/gap nudges, profile preset), table and text-box cell margins, table cleanup (preserving lists), field-safe currency amount conversion (e.g. `$1,250,000` → `$1.3m`), alignment controls, and **template-free Table Formats** (`Copy/Paste Table Format`, saved toolbar **Table Presets**, and per-program **Set Default Table**).
-- **PowerPoint** — Shape and table cell margins, bullet ruler positioning, alignment cycling, table cleanup, and **template-free Table Formats** (`Copy/Paste Table Format`, saved toolbar **Table Presets**, and per-program **Set Default Table**, shared with Word and Outlook; plus confirmed slide-thumbnail bulk formatting for margins, bullets, alignment, colours, and table cleanup).
-- **Classic Outlook** — Draft formatting (`Paste & Format`, `Paste & Format (Overwrite)` to replace selected text or paste at the cursor, and `Format Selection` with executive or custom default table styling and single-step Undo), shared **template-free Table Formats** (`Copy/Paste Table Format`, live **Table Presets** menu, and **Set Default Table** for All programs or individual apps), safe **Approval** draft preparation and one-click **Safe Reply All** in Reading and Explorer windows (both attach a `donotsend` Bcc safety guard and never auto-send), detached `.msg` **Prompt Exports** (`Respond`, `Review draft`, `Change draft`) with in-Outlook `.txt`/`.md` custom prompt loading and untrusted-source boundaries, **Save Email** with ISO timestamps, UTC/local **Copy Details**, and an on-demand **Clear Taskbar Badge** button (`OKO` tab — clears a stuck unread-mail overlay badge on the Outlook taskbar button without background hooks, tray overrides, Office setting changes, or marking any email as read).
+- **Excel** — One-click accounting/finance number formats (scaled `k`/`m`/`b`/`bn`/`t`, currency, parentheses, DR/CR, movement arrows, basis points), **Finance Silent** (registers **43** custom finance number formats into `Ctrl+1 → Custom` with zero Cell Styles or palette changes) or **Finance Styles** (26 `__*` number-only styles), **Insert model styles** (live-swatch colour-source chooser to overwrite `Page Layout → Colors`, adopt the workbook's existing theme colours, or apply OKO colours to styles only; overwrites Excel's 15 overlapping built-in model styles with automatic restore backup, adds 27 `_` styles, and migrates legacy `A_*` styles), reversible **Apply/Restore Brand on Built-in Styles**, 5-step sign-anchored native conditional formats, and a 29-entry `LAMBDA` formula library (5 constants + 24 functions). *(Australian Tax Review & case-law regex templates live in the companion `okely-tax-review` project.)*
+- **Word** — Unified **Paragraph & Alignment**, clean bullet spacing (`Reset 0/0.1`, `Bullet ±0.1`, `Gap ±0.1`, `Off`, `Profile default`), table and text-box cell margins, table cleanup (preserving lists), field-safe currency amount conversion (e.g. `$1,250,000` → `$1.3m`), **Format Pane**, dynamic `Time (<zone>)`, and **template-free Table Formats** (`Copy Format`, `Paste Format`, saved toolbar **Table Presets**, and **Set Default** globally or per program).
+- **PowerPoint** — Shape and table cell margins, unified bullet ruler positioning (`Reset 0/0.1`, `Bullet ±0.1`, `Gap ±0.1`, `Off`), alignment cycling, table cleanup, **Format Pane**, dynamic `Time (<zone>)`, and **template-free Table Formats** (`Copy Format`, `Paste Format`, saved toolbar **Table Presets**, and **Set Default**, shared with Word and Outlook; plus confirmed slide-thumbnail bulk formatting for margins, bullets, alignment, colours, and table cleanup).
+- **Classic Outlook** — Draft formatting (`Paste & Format`, `Paste Overwrite` / *Paste & Format (Overwrite)* to replace selected text or paste at the cursor, and `Format Selection` with executive or custom default table styling and single-step Undo), shared **template-free Table Formats** (`Copy Format`, `Paste Format`, live **Table Presets** menu, and **Set Default** for All programs or individual apps), safe **Approval** draft preparation and one-click **Safe Reply All** in Reading and Explorer windows (both attach a `donotsend` Bcc safety guard and never auto-send), detached `.msg` **Prompt Exports** (`Respond`, `Review draft`, `Change draft`) with in-Outlook `.txt`/`.md` **Load Prompts** and untrusted-source boundaries, **Save Email** with ISO timestamps and standard Windows folder picking (including OneDrive navigation), `UTC` / `Zulu (UTC)` / local **Copy Details**, and an on-demand **Clear Taskbar Badge** button (`OKO` tab — clears a stuck unread-mail overlay badge on the Outlook taskbar button without background hooks, tray overrides, Office setting changes, or marking any email as read).
 
 ---
 
 ## Excel Home shortcuts and style ordering
 
-The compact **Home > OKO Formats** group (right after Number) provides a 3×3 grid of Thousands, Millions, Unscaled, Decimals, Negatives, Currency, Zeros, Alignment, and More (with ISO Date available in **Home > OKO Formats > More** and directly on the **OKO** tab). On your first **OKO Formats** click in a fresh workbook, OKO prompts you once to choose between **Number Formats Only (Ctrl+1)** (silent custom number formats, zero Cell Styles, untouched palette), **Finance Styles (`__*`)**, or **Format Selection Only** — with an optional *"Remember my choice for future workbooks"* checkbox (resettable anytime under **OKO > Model Styles > Finance Formats**). When a brand profile is loaded, **Profile Colours** (`Text`, `Fill`, `Swatches`) sits directly after **Styles**, and **Home > OKO Tools** (`Flags`, `Colour Scale`, `Clear All`, `Add Names`, `Finance Styles`, `Finance Silent`, `Prepare and Save`, `Gridlines`, `Inspect`) appears at the right of the Home tab.
+The compact **Home > OKO Formats** group (right after Number) provides a 3×3 grid of Thousands, Millions, Unscaled, Decimals, Negatives, Currency, Zeros, Alignment, and More (with Billions, Trillions, and ISO Date available in **Home > OKO Formats > More** and directly on the **OKO** tab). On your first **OKO Formats** click in a fresh workbook, OKO prompts you once to choose between **Number Formats Only (Ctrl+1)** (registers 43 custom finance formats silently, zero Cell Styles, untouched palette), **Finance Styles (`__*`)**, or **Format Selection Only** — with an optional *"Remember my choice for future workbooks"* checkbox (resettable anytime under **OKO > Model Styles > Finance Formats**). When a brand profile is loaded, **Profile Colours** (`Text`, `Fill`, `Swatches`) sits directly after **Styles**, and **Home > OKO Tools** (`Flags`, `Colour Scale`, `Clear All`, `Add Names`, `Finance Styles`, `Finance Silent`, `Prepare and Save`, `Gridlines`, `Inspect`) appears at the right of the Home tab.
 
 On the **OKO** tab, **Model Styles** places the full-height native **Cell Styles** gallery alongside compact **Finance Formats** (`Finance Silent (Ctrl+1)`, `Finance Styles (__*)`, and first-click default reset), **Insert model styles** (prompts with a live colour preview to either overwrite `Page Layout > Colors` with OKO profile colours, adopt this workbook's existing `Page Layout > Colors` for Headings/Table/Borders/Accents while keeping semantic Good/Bad/Neutral/Input/Links readable, or apply OKO colours to styles only; overwrites Excel's 15 overlapping built-in model styles with an automatic restore backup, adds/updates the 27 compact `_` styles, and migrates/removes legacy `A_*` styles), and **Style Options** (`Reset Cells to Workbook Normal`, `Reset Cells to Blank Excel Default`, `Apply Brand to Built-in Styles`, and `Restore Built-in Excel Styles`), followed by **Headings** and an expanded **Model Roles** grid (`Input`/`Output`/`Calculation`, `Same-sheet`/`Other-sheet`/`External-workbook` links, `Check Cell`/`Note`/`Explanatory Text`, `Normal`/`Total`/`Other roles`, and `Good`/`Neutral`/`Bad`). All model and built-in style colours automatically enforce WCAG 2.1 AA readability (≥ 4.5:1 text contrast and ≥ 3.0:1 border contrast), darkening overly bright brand colours while preserving hue. Excel's native alphabetical ordering places double underscores first (`__0.00`, `__0.0m`, then `_H1`, `_Input`), while Excel's native `Titles and Headings`, `Data and Model`, and `Good, Bad and Neutral` gallery entries match OKO's colours and can be reverted (along with any overwritten `Page Layout > Colors` theme) anytime via **Restore Built-in Excel Styles**.
 
@@ -110,29 +110,32 @@ OKO is built as four **per-user `.NET Framework 4.8` AnyCPU COM Add-ins (`IDTExt
 
 ### Build, Test, and Audit from Source
 
-Prerequisites: Windows, `.NET Framework 4.8`, and Visual Studio Build Tools / MSBuild (or a .NET SDK via `-DotNetPath`).
+Prerequisites: Windows, `.NET Framework 4.8`, Visual Studio Build Tools / MSBuild (or a .NET SDK via `-DotNetPath`), and **PowerShell 7 (`pwsh`)** for running the full validator regression suite.
 
 ```powershell
 # 1. Build all 4 COM add-ins, tests, portable ZIP, manifest.json, and OKOSetup.exe
-.\scripts\build.ps1
+pwsh -NoProfile -File .\scripts\build.ps1
 
 # 2. Run unit tests + safe adapter/package regressions + validator regressions (no install or Office startup)
-.\scripts\test.ps1 -Integration
+pwsh -NoProfile -File .\scripts\test.ps1 -Integration
 
 # 3. Run read-only installer validation and clean-room audit (source, binaries, ZIP, embedded installer payload)
 .\dist\OKOSetup.exe --validate
-.\scripts\validate.ps1
+pwsh -NoProfile -File .\scripts\validate.ps1
 ```
 
 ### Installer CLI Options
 
 ```powershell
-.\dist\OKOSetup.exe --validate                    # Read-only pre-flight (zero file/registry writes)
-.\dist\OKOSetup.exe --install                     # Per-user HKCU install into %LOCALAPPDATA%\OKO\bin
-.\dist\OKOSetup.exe --status                      # Show registered hosts and active Brand Profile
-.\dist\OKOSetup.exe --import-profile profile.json # Validate & import a brand profile JSON/INI
-.\dist\OKOSetup.exe --remove-profile              # Remove local profile.json
-.\dist\OKOSetup.exe --uninstall                   # Clean removal of OKO files and HKCU keys only
+.\dist\OKOSetup.exe --validate                           # Read-only pre-flight (zero file/registry writes)
+.\dist\OKOSetup.exe --install                            # Per-user HKCU install into %LOCALAPPDATA%\OKO\bin
+.\dist\OKOSetup.exe --install --hosts excel,outlook      # Limit install to selected desktop Office hosts
+.\dist\OKOSetup.exe --install --timezone system          # Follow Windows system time zone (or pass a Windows TZ ID)
+.\dist\OKOSetup.exe --timezone "AUS Eastern Standard Time" --timezone-label "Sydney"
+.\dist\OKOSetup.exe --status                             # Show registered hosts, active Brand Profile, and time zone
+.\dist\OKOSetup.exe --import-profile profile.json        # Validate & import a brand profile JSON/INI
+.\dist\OKOSetup.exe --remove-profile                     # Remove local profile.json
+.\dist\OKOSetup.exe --uninstall [--purge-settings]       # Clean removal of OKO files and HKCU keys only
 ```
 
 ### Technical Documentation

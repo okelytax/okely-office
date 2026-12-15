@@ -132,14 +132,16 @@ If I attached a writing or tone-of-voice guide, also output three short plain-te
    - If the AI made a typo in a colour code, the installer tells you the exact field name without overwriting your existing profile.
 3. Close and reopen **Excel**, **Word**, **PowerPoint**, or **Classic Outlook**.
 
-Your custom **Brand Colours**, **Apply Brand to Built-in Styles** option (Excel **Style Options**), **Profile default** bullets (Word & Classic Outlook), and **Outlook table/approval styling** will now use your profile.
+Your custom **Profile Colours**, Excel **`Insert model styles`** colour-source dialog (with option to update `Page Layout → Colors`), **`Apply Brand to Built-in Styles`** (Excel **Style Options**), **`Profile default`** bullets (Word & Classic Outlook), and **Outlook table/approval styling** will now use your profile.
 
 ### Optional: Installing Custom Outlook Writing Prompts
 
-If your AI also created customised `Prompt_Email.txt`, `Prompt_Review_Draft.txt`, or `Prompt_Change_Draft.txt` files:
+If your AI also created customised `Prompt_Email`, `Prompt_Review_Draft`, or `Prompt_Change_Draft` (`.txt` or `.md`) files:
 
-1. Press **Win + R**, paste `%LOCALAPPDATA%\OKO\Prompts`, and press **Enter** (create the `Prompts` folder if it does not exist yet).
-2. Save those `.txt` files inside that folder. OKO will pick them up automatically on the next prompt export.
+1. In Classic Outlook, click **Load Prompts** on the **OKO** tab (or on the **Message** tab while drafting an email).
+2. Click **Load .txt / .md...** next to **Respond**, **Review draft**, or **Change draft** and select each file.
+
+Loaded files are copied locally into `%LOCALAPPDATA%\OKO\Prompts` and survive updates. See [Customise Classic Outlook AI Prompts](OUTLOOK-CUSTOM-PROMPTS.md) for details.
 
 ---
 

@@ -18,7 +18,7 @@ Click **Load Prompts** inside the **Prompts** group on any of these ribbons:
 - **Drafting an email (Compose window):** **Message** tab → **OKO Prompts** → **Load Prompts**, or **OKO** tab → **Prompts** → **Load Prompts**
 - **Reading an email (Pop-out Read window):** **OKO** tab → **Prompts** → **Load Prompts**
 
-> **Note on Approval:** The **Approval** button lives in the **Reading** window and the main Outlook window (**OKO Approval** / **Approval**), keeping the Mail Drafting ribbon focused on formatting and prompts.
+> **Note on Approval & Safe Reply All:** Both **Approval** and **Safe Reply All** live in the **Reading** window and the main Outlook window (**OKO Approval** / **Approval**), keeping the Mail Drafting ribbon focused on formatting and prompts.
 
 ---
 
