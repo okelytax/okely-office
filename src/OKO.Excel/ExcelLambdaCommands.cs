@@ -162,10 +162,8 @@ namespace OKO.Excel
             }
             reportWs.Range["A1:H1"].Font.Bold = true;
 
-            var catalogByName = DefinedNameCatalog.PickerNames
-                .ToDictionary(s => s.Name, s => s, StringComparer.OrdinalIgnoreCase);
             List<Tuple<string, string>> surfaceFormulas = CollectAllWorkbookSurfaceFormulas((object)wb);
-            var allNameRefers = SnapshotAllNamesWithScope((object)wb);
+            var allNameRefers = SnapshotAllNamesWithScope((object)wb, includeValuePreview: true);
 
             int row = 2;
             foreach (var entry in allNameRefers)
@@ -460,8 +458,11 @@ namespace OKO.Excel
             int failedWrites = 0;
             foreach (var conv in conversions)
             {
+                backupWs.Cells[nextRow, 1].NumberFormat = "@";
                 backupWs.Cells[nextRow, 1].Value2 = stamp;
+                backupWs.Cells[nextRow, 2].NumberFormat = "@";
                 backupWs.Cells[nextRow, 2].Value2 = activeSheetName;
+                backupWs.Cells[nextRow, 3].NumberFormat = "@";
                 backupWs.Cells[nextRow, 3].Value2 = conv.Item2;
                 backupWs.Cells[nextRow, 4].NumberFormat = "@";
                 backupWs.Cells[nextRow, 4].Value2 = conv.Item3.OriginalFormula;
@@ -537,7 +538,7 @@ namespace OKO.Excel
             public bool Visible { get; set; }
         }
 
-        private static List<NameScopeEntry> SnapshotAllNamesWithScope(object wbObj)
+        private static List<NameScopeEntry> SnapshotAllNamesWithScope(object wbObj, bool includeValuePreview = false)
         {
             dynamic wb = wbObj;
             string wbName = Convert.ToString(wb.Name) ?? string.Empty;
@@ -550,7 +551,10 @@ namespace OKO.Excel
                     string refers = string.Empty;
                     try { refers = Convert.ToString(nm.RefersTo) ?? string.Empty; } catch { refers = "(unreadable)"; }
                     string valPreview = string.Empty;
-                    try { valPreview = ReadNameValuePreview(wb, nm); } catch { valPreview = "[Value unavailable]"; }
+                    if (includeValuePreview)
+                    {
+                        try { valPreview = ReadNameValuePreview(wb, nm); } catch { valPreview = "[Value unavailable]"; }
+                    }
                     string comment = string.Empty;
                     try { comment = Convert.ToString(nm.Comment) ?? string.Empty; } catch { }
                     bool visible = true;
@@ -588,19 +592,73 @@ namespace OKO.Excel
             return list;
         }
 
+        internal static bool IsSafePureConstantOrArithmeticFormula(string rawFormula)
+        {
+            if (string.IsNullOrWhiteSpace(rawFormula)) return false;
+            string body = rawFormula.Trim();
+            if (body.StartsWith("=", StringComparison.Ordinal)) body = body.Substring(1).Trim();
+            if (body.Length == 0 || body.Length > 256) return false;
+
+            // Allow pure quoted string literal ("...") with no function calls or operators
+            if (body.Length >= 2 && body[0] == '"' && body[body.Length - 1] == '"')
+            {
+                for (int i = 1; i < body.Length - 1; i++)
+                {
+                    if (body[i] == '"')
+                    {
+                        if (i + 1 < body.Length - 1 && body[i + 1] == '"') { i++; continue; }
+                        return false;
+                    }
+                }
+                return true;
+            }
+
+            // Allow boolean literals TRUE / FALSE
+            if (string.Equals(body, "TRUE", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(body, "FALSE", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            // Allow ONLY numeric constants and pure arithmetic (+ - * / ^ ( ) . % E/e scientific notation) —
+            // strictly blocking ALL function calls (WEBSERVICE, RTD, EXEC, CALL, REGISTER, HYPERLINK, UDFs) and external refs.
+            bool hasDigit = false;
+            for (int i = 0; i < body.Length; i++)
+            {
+                char c = body[i];
+                if (c >= '0' && c <= '9') { hasDigit = true; continue; }
+                if (c == ' ' || c == '\t' || c == '+' || c == '-' || c == '*' || c == '/' || c == '^' || c == '(' || c == ')' || c == '.' || c == '%')
+                    continue;
+                if ((c == 'e' || c == 'E') && i > 0 && body[i - 1] >= '0' && body[i - 1] <= '9')
+                    continue;
+                return false;
+            }
+            return hasDigit;
+        }
+
         private static string ReadNameValuePreview(dynamic wb, dynamic name)
         {
-            string formula = FormulaTransformer.StripXlfnPrefixesForDisplay(Convert.ToString(name.RefersTo) ?? "");
+            string rawRefers = Convert.ToString(name.RefersTo) ?? string.Empty;
+            string formula = FormulaTransformer.StripXlfnPrefixesForDisplay(rawRefers);
             if (formula.TrimStart('=').TrimStart().StartsWith("LAMBDA(", StringComparison.OrdinalIgnoreCase)) return "[LAMBDA function]";
             object value;
             try { value = name.RefersToRange.Value2; }
             catch
             {
-                string rawName = Convert.ToString(name.Name);
+                // Never pass arbitrary/untrusted formulas (WEBSERVICE, RTD, XLM EXEC/CALL, UDFs) to sheet.Evaluate!
+                if (!IsSafePureConstantOrArithmeticFormula(rawRefers))
+                {
+                    return "[Formula — not evaluated]";
+                }
+                int wsCount = 0;
+                try { wsCount = Convert.ToInt32(wb.Worksheets.Count); } catch { }
+                if (wsCount <= 0) return "[Formula — not evaluated]";
+
+                string rawName = Convert.ToString(name.Name) ?? string.Empty;
                 int separator = rawName.LastIndexOf('!');
                 dynamic sheet = separator < 0 ? wb.Worksheets[1]
                     : wb.Worksheets[rawName.Substring(0, separator).Trim('\'').Replace("''", "'")];
-                value = sheet.Evaluate(Convert.ToString(name.RefersTo));
+                value = sheet.Evaluate(rawRefers);
             }
             if (value is Array array) return "[Array " + array.GetLength(0) + " x " + (array.Rank > 1 ? array.GetLength(1) : 1) + "]";
             if (value == null) return "[Blank]";

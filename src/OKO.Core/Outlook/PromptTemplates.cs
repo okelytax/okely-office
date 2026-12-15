@@ -560,19 +560,239 @@ namespace OKO.Core.Outlook
                 }
             }
 
-            Match bodyOpen = BodyOpenRegex.Match(html);
-            if (!bodyOpen.Success)
+            if (!TryFindRealBodyBounds(html, out int bodyOpenStart, out int bodyOpenEnd, out int bodyCloseStart, out int bodyCloseEnd))
             {
+                string safeUntrusted = NeutralizeUnclosedHtmlContainers(html);
                 return "<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"></head><body>" +
-                       headerHtml + html + footerHtml + "</body></html>";
+                       headerHtml + safeUntrusted + (footerHtml ?? string.Empty) + "</body></html>";
             }
-            html = html.Insert(bodyOpen.Index + bodyOpen.Length, headerHtml);
-            if (!string.IsNullOrEmpty(footerHtml))
+
+            string rawPrefix = html.Substring(0, bodyOpenStart);
+            string bodyOpenTag = html.Substring(bodyOpenStart, bodyOpenEnd - bodyOpenStart);
+            string innerBody = bodyCloseStart >= 0
+                ? html.Substring(bodyOpenEnd, bodyCloseStart - bodyOpenEnd)
+                : html.Substring(bodyOpenEnd);
+            string rawSuffix = bodyCloseEnd >= 0 && bodyCloseEnd < html.Length
+                ? html.Substring(bodyCloseEnd)
+                : string.Empty;
+
+            // Keep only structural markup (<!DOCTYPE>, <html>, <head>...</head>) before <body>.
+            // Any stray text placed outside <head>/<body> or after </body> is quarantined inside the untrusted boundary.
+            SplitSafeHeadPrefix(rawPrefix, out string safePrefix, out string strayBeforeBody);
+            string strayAfterBody = Regex.Replace(rawSuffix, @"</\s*html\s*>", string.Empty, RegexOptions.IgnoreCase).Trim();
+
+            var untrusted = new StringBuilder(innerBody.Length + strayBeforeBody.Length + strayAfterBody.Length + 32);
+            if (!string.IsNullOrWhiteSpace(strayBeforeBody))
             {
-                int bodyClose = html.LastIndexOf("</body>", StringComparison.OrdinalIgnoreCase);
-                html = bodyClose >= 0 ? html.Insert(bodyClose, footerHtml) : html + footerHtml;
+                untrusted.Append(strayBeforeBody);
             }
-            return html;
+            untrusted.Append(innerBody);
+            if (!string.IsNullOrWhiteSpace(strayAfterBody))
+            {
+                untrusted.Append(strayAfterBody);
+            }
+
+            string safeBody = NeutralizeUnclosedHtmlContainers(untrusted.ToString());
+            return safePrefix + bodyOpenTag + headerHtml + safeBody + (footerHtml ?? string.Empty) + "</body></html>";
+        }
+
+        private static bool TryFindRealBodyBounds(string html, out int openStart, out int openEnd, out int closeStart, out int closeEnd)
+        {
+            openStart = -1;
+            openEnd = -1;
+            closeStart = -1;
+            closeEnd = -1;
+            if (string.IsNullOrEmpty(html)) return false;
+
+            int i = 0;
+            int len = html.Length;
+            while (i < len)
+            {
+                if (html[i] != '<') { i++; continue; }
+
+                // Skip HTML comments <!-- ... -->
+                if (i + 3 < len && html[i + 1] == '!' && html[i + 2] == '-' && html[i + 3] == '-')
+                {
+                    int endComment = html.IndexOf("-->", i + 4, StringComparison.Ordinal);
+                    i = endComment >= 0 ? endComment + 3 : len;
+                    continue;
+                }
+
+                // Skip raw-text containers (<script>, <style>, <title>, <textarea>, <noscript>)
+                if (TrySkipRawContainer(html, i, out int afterRaw))
+                {
+                    i = afterRaw;
+                    continue;
+                }
+
+                int tagEnd = FindHtmlTagEnd(html, i);
+                if (tagEnd < 0) break;
+
+                if (openStart < 0 && IsTagName(html, i + 1, "body", isClosing: false))
+                {
+                    openStart = i;
+                    openEnd = tagEnd + 1;
+                }
+                else if (openStart >= 0 && IsTagName(html, i + 1, "body", isClosing: true))
+                {
+                    closeStart = i;
+                    closeEnd = tagEnd + 1;
+                }
+
+                i = tagEnd + 1;
+            }
+            return openStart >= 0;
+        }
+
+        private static bool TrySkipRawContainer(string html, int pos, out int nextPos)
+        {
+            nextPos = pos;
+            string[] rawTags = { "script", "style", "title", "textarea", "noscript" };
+            foreach (string tag in rawTags)
+            {
+                if (IsTagName(html, pos + 1, tag, isClosing: false))
+                {
+                    int openEnd = FindHtmlTagEnd(html, pos);
+                    if (openEnd < 0) { nextPos = html.Length; return true; }
+                    string closeNeedle = "</" + tag;
+                    int idx = openEnd + 1;
+                    while (idx < html.Length)
+                    {
+                        int found = html.IndexOf(closeNeedle, idx, StringComparison.OrdinalIgnoreCase);
+                        if (found < 0) { nextPos = html.Length; return true; }
+                        int closeEnd = FindHtmlTagEnd(html, found);
+                        if (closeEnd < 0) { nextPos = html.Length; return true; }
+                        nextPos = closeEnd + 1;
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        private static bool IsTagName(string html, int nameStart, string expected, bool isClosing)
+        {
+            int idx = nameStart;
+            if (isClosing)
+            {
+                if (idx >= html.Length || html[idx] != '/') return false;
+                idx++;
+                while (idx < html.Length && char.IsWhiteSpace(html[idx])) idx++;
+            }
+            if (idx + expected.Length > html.Length) return false;
+            if (!html.Substring(idx, expected.Length).Equals(expected, StringComparison.OrdinalIgnoreCase)) return false;
+            int after = idx + expected.Length;
+            if (after >= html.Length) return false;
+            char ch = html[after];
+            return char.IsWhiteSpace(ch) || ch == '>' || ch == '/';
+        }
+
+        private static int FindHtmlTagEnd(string html, int start)
+        {
+            char quote = '\0';
+            for (int i = start + 1; i < html.Length; i++)
+            {
+                char ch = html[i];
+                if (quote != '\0')
+                {
+                    if (ch == quote) quote = '\0';
+                    continue;
+                }
+                if (ch == '"' || ch == '\'') quote = ch;
+                else if (ch == '>') return i;
+            }
+            return -1;
+        }
+
+        private static void SplitSafeHeadPrefix(string rawPrefix, out string safePrefix, out string strayText)
+        {
+            if (string.IsNullOrEmpty(rawPrefix))
+            {
+                safePrefix = string.Empty;
+                strayText = string.Empty;
+                return;
+            }
+
+            var safe = new StringBuilder();
+            var stray = new StringBuilder();
+            int i = 0;
+            bool inHead = false;
+            while (i < rawPrefix.Length)
+            {
+                if (rawPrefix[i] == '<')
+                {
+                    if (i + 3 < rawPrefix.Length && rawPrefix[i + 1] == '!' && rawPrefix[i + 2] == '-' && rawPrefix[i + 3] == '-')
+                    {
+                        int endC = rawPrefix.IndexOf("-->", i + 4, StringComparison.Ordinal);
+                        int next = endC >= 0 ? endC + 3 : rawPrefix.Length;
+                        if (inHead) safe.Append(rawPrefix, i, next - i);
+                        i = next;
+                        continue;
+                    }
+                    int tagEnd = FindHtmlTagEnd(rawPrefix, i);
+                    if (tagEnd < 0)
+                    {
+                        stray.Append(rawPrefix.Substring(i));
+                        break;
+                    }
+                    if (!inHead && IsTagName(rawPrefix, i + 1, "head", isClosing: false))
+                    {
+                        inHead = true;
+                        safe.Append(rawPrefix, i, tagEnd - i + 1);
+                    }
+                    else if (inHead && IsTagName(rawPrefix, i + 1, "head", isClosing: true))
+                    {
+                        inHead = false;
+                        safe.Append(rawPrefix, i, tagEnd - i + 1);
+                    }
+                    else if (inHead ||
+                             IsTagName(rawPrefix, i + 1, "html", isClosing: false) ||
+                             (i + 1 < rawPrefix.Length && rawPrefix[i + 1] == '!'))
+                    {
+                        safe.Append(rawPrefix, i, tagEnd - i + 1);
+                    }
+                    else
+                    {
+                        stray.Append(rawPrefix, i, tagEnd - i + 1);
+                    }
+                    i = tagEnd + 1;
+                }
+                else
+                {
+                    int nextTag = rawPrefix.IndexOf('<', i);
+                    int end = nextTag >= 0 ? nextTag : rawPrefix.Length;
+                    if (inHead) safe.Append(rawPrefix, i, end - i);
+                    else stray.Append(rawPrefix, i, end - i);
+                    i = end;
+                }
+            }
+            if (inHead) safe.Append("</head>");
+            safePrefix = safe.ToString();
+            strayText = stray.ToString().Trim();
+        }
+
+        private static string NeutralizeUnclosedHtmlContainers(string untrustedHtml)
+        {
+            if (string.IsNullOrEmpty(untrustedHtml)) return string.Empty;
+            var suffix = new StringBuilder();
+            // Check for unclosed HTML comment
+            int lastCommentOpen = untrustedHtml.LastIndexOf("<!--", StringComparison.Ordinal);
+            if (lastCommentOpen >= 0 && untrustedHtml.IndexOf("-->", lastCommentOpen + 4, StringComparison.Ordinal) < 0)
+            {
+                suffix.Append("-->");
+            }
+            // Close any unclosed raw-text containers that could swallow the END boundary marker
+            string[] containers = { "style", "script", "textarea", "title", "noscript", "xmp" };
+            foreach (string tag in containers)
+            {
+                MatchCollection opens = Regex.Matches(untrustedHtml, "<" + tag + @"(?:\s[^>]*)?>", RegexOptions.IgnoreCase);
+                MatchCollection closes = Regex.Matches(untrustedHtml, "</" + tag + @"\s*>", RegexOptions.IgnoreCase);
+                if (opens.Count > closes.Count)
+                {
+                    suffix.Append("</").Append(tag).Append('>');
+                }
+            }
+            return suffix.Length == 0 ? untrustedHtml : untrustedHtml + suffix;
         }
 
         public static string ExtractPromptVerificationAnchor(string promptText)
@@ -598,19 +818,26 @@ namespace OKO.Core.Outlook
             {
                 return false;
             }
-            string normBody = WhitespaceRunRegex.Replace(NormalizePromptText(exportedBody), " ");
+            string normBody = WhitespaceRunRegex.Replace(NormalizePromptText(exportedBody), " ").Trim();
             string beginMarker = "BEGIN UNTRUSTED EMAIL SOURCE: " + boundaryId;
             string endMarker = "END UNTRUSTED EMAIL SOURCE: " + boundaryId;
             int beginIdx = normBody.IndexOf(beginMarker, StringComparison.Ordinal);
             if (beginIdx < 0) return false;
-            int endIdx = normBody.IndexOf(endMarker, beginIdx + beginMarker.Length, StringComparison.Ordinal);
-            if (endIdx < 0) return false;
+            int endIdx = normBody.LastIndexOf(endMarker, StringComparison.Ordinal);
+            if (endIdx <= beginIdx) return false;
+
+            // Reject any attacker text smuggled after END UNTRUSTED EMAIL SOURCE
+            if (endIdx + endMarker.Length != normBody.Length)
+            {
+                return false;
+            }
 
             string anchor = ExtractPromptVerificationAnchor(promptText);
             if (!string.IsNullOrEmpty(anchor))
             {
                 int anchorIdx = normBody.IndexOf(anchor, StringComparison.Ordinal);
-                if (anchorIdx < 0 || anchorIdx >= beginIdx) return false;
+                // Prompt anchor must appear at the very start (no attacker text smuggled before the prompt) and before BEGIN
+                if (anchorIdx != 0 || anchorIdx >= beginIdx) return false;
             }
             return true;
         }

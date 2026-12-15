@@ -113,14 +113,14 @@ namespace OKO.Core
             {
                 envProfile = Environment.GetEnvironmentVariable("OKELY_OFFICE_PROFILE_PATH");
             }
-            if (!string.IsNullOrWhiteSpace(envProfile) && File.Exists(envProfile))
+            if (ProfileConfig.IsSafeLocalProfilePath(envProfile) && File.Exists(envProfile))
             {
                 return ProfileConfig.LoadFromFile(envProfile);
             }
 
             // 2. Explicit setting in settings.json
             OkoSettings effective = settings ?? Load();
-            if (!string.IsNullOrWhiteSpace(effective.ProfilePath))
+            if (ProfileConfig.IsSafeLocalProfilePath(effective.ProfilePath) && File.Exists(effective.ProfilePath))
             {
                 return ProfileConfig.LoadFromFile(effective.ProfilePath);
             }

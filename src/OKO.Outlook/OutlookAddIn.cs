@@ -62,12 +62,15 @@ namespace OKO.Outlook
         {
             EnsureResolver();
             _application = Application;
-            try
+            if (OKO.ComInterop.Dialogs.UiPrompts.IsIsolatedTestSession)
             {
-                dynamic addIn = AddInInst;
-                addIn.Object = this;
+                try
+                {
+                    dynamic addIn = AddInInst;
+                    addIn.Object = this;
+                }
+                catch { }
             }
-            catch { }
         }
 
         public void OnStartupComplete(ref Array custom)
@@ -116,12 +119,22 @@ namespace OKO.Outlook
             }
         }
 
-        // ---- Automation entry points for desktop integration tests ----
+        // ---- Automation entry points (gated to isolated test sessions only) ----
         public string InvokeCommand(string commandId, string arg = "", object contextObj = null)
-            => Controller.InvokeCommandForAutomation(commandId, arg, contextObj);
+        {
+            if (!OKO.ComInterop.Dialogs.UiPrompts.IsIsolatedTestSession && OKO.ComInterop.Dialogs.UiPrompts.AutomationHook == null)
+                return "ERROR:Automation disabled outside isolated test sessions.";
+            return Controller.InvokeCommandForAutomation(commandId, arg, contextObj);
+        }
+        [ComVisible(false)]
         public string GetRibbonXmlForId(string ribbonId) => GetCustomUI(ribbonId) ?? string.Empty;
-        public string FormatWordEditorDocumentForTest(object wordDoc)
-            => Controller.FormatWordEditorDocumentForTest(wordDoc);
+        [ComVisible(false)]
+        internal string FormatWordEditorDocumentForTest(object wordDoc)
+        {
+            if (!OKO.ComInterop.Dialogs.UiPrompts.IsIsolatedTestSession && OKO.ComInterop.Dialogs.UiPrompts.AutomationHook == null)
+                return "ERROR:Automation disabled outside isolated test sessions.";
+            return Controller.FormatWordEditorDocumentForTest(wordDoc);
+        }
 
         // ---- Ribbon Callbacks (every callback preserves exact invoking control.Context!) ----
         public void OnRibbonLoad(IRibbonUI ribbon) => Controller.OnRibbonLoad(ribbon);

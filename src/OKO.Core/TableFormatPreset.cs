@@ -291,8 +291,8 @@ namespace OKO.Core
 
             if (Borders != null && Borders.HasAnyExplicit())
             {
-                sb.AppendLine($"Outer borders: Top={Borders.Top.Describe()}, Bottom={Borders.Bottom.Describe()}, Left={Borders.Left.Describe()}, Right={Borders.Right.Describe()}");
-                sb.AppendLine($"Inner gridlines: H={Borders.InsideH.Describe()}, V={Borders.InsideV.Describe()}");
+                sb.AppendLine($"Outer borders: Top={(Borders.Top ?? new BorderRuleSpec()).Describe()}, Bottom={(Borders.Bottom ?? new BorderRuleSpec()).Describe()}, Left={(Borders.Left ?? new BorderRuleSpec()).Describe()}, Right={(Borders.Right ?? new BorderRuleSpec()).Describe()}");
+                sb.AppendLine($"Inner gridlines: H={(Borders.InsideH ?? new BorderRuleSpec()).Describe()}, V={(Borders.InsideV ?? new BorderRuleSpec()).Describe()}");
             }
             else
             {

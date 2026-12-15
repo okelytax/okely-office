@@ -2,7 +2,9 @@
 param(
     [ValidateSet('Release', 'Debug')]
     [string]$Configuration = 'Release',
+    [ValidatePattern('^[0-9A-Za-z._-]+$')]
     [string]$Version = '2026-12-15',
+    [ValidatePattern('^\d{4}-\d{2}-\d{2}$')]
     [string]$BuildDate = ([DateTimeOffset]::UtcNow.ToString('yyyy-MM-dd')),
     [string]$DotNetPath = ''
 )
@@ -64,12 +66,13 @@ foreach ($target in @($stageDir, $setupPayloadDir)) {
     }
 }
 
-if (Test-Path $stageDir) { Remove-Item $stageDir -Recurse -Force }
-if (Test-Path $setupPayloadDir) { Remove-Item $setupPayloadDir -Recurse -Force }
+if (Test-Path -LiteralPath $stageDir) { Remove-Item -LiteralPath $stageDir -Recurse -Force }
+if (Test-Path -LiteralPath $setupPayloadDir) { Remove-Item -LiteralPath $setupPayloadDir -Recurse -Force }
 New-Item -ItemType Directory -Path $distDir -Force | Out-Null
 New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
 New-Item -ItemType Directory -Path $setupPayloadDir -Force | Out-Null
 
+try {
 $payloadSources = @(
     "src\OKO.Core\bin\$Configuration\OKO.Core.dll",
     "src\OKO.ComInterop\bin\$Configuration\OKO.ComInterop.dll",
@@ -179,11 +182,12 @@ if ($LASTEXITCODE -ne 0) {
 
 $setupOut = Join-Path $RepoRoot "src\OKO.Setup\bin\$Configuration\OKOSetup.exe"
 $distSetup = Join-Path $distDir 'OKOSetup.exe'
-Copy-Item $setupOut $distSetup -Force
-
-# Clean transient staging directory and embedded build artifacts from src/
-Remove-Item $stageDir -Recurse -Force
-Remove-Item $setupPayloadDir -Recurse -Force
+Copy-Item -LiteralPath $setupOut -Destination $distSetup -Force
+} finally {
+    # Always clean transient staging directory and embedded build artifacts from src/ even on failure
+    if (Test-Path -LiteralPath $stageDir) { Remove-Item -LiteralPath $stageDir -Recurse -Force }
+    if (Test-Path -LiteralPath $setupPayloadDir) { Remove-Item -LiteralPath $setupPayloadDir -Recurse -Force }
+}
 
 Write-Host ""
 Write-Host "Build completed cleanly!"

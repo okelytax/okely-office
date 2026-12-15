@@ -58,7 +58,8 @@ namespace OKO.IntegrationTests
                 Check(ctx, "Excel", "D5 underline changes alter the Quick Style signature", UnderlineSignature);
                 Check(ctx, "Excel", "D5 Title and Heading 1 Quick Styles enable IncludePatterns for dark fill", QuickStyleTitleAndHeading1EnableFill);
                 Check(ctx, "Excel", "D5 failed reset retains recovery metadata", ResetFailure);
-                Check(ctx, "Excel", "D6 Show Names reads the calculated value", NameValue);
+                Check(ctx, "Excel", "D6 Show Names reads safe calculated value and blocks untrusted WEBSERVICE/XLM evaluation", NameValue);
+                Check(ctx, "Security", "Wave 1 security gates block production InvokeCommand/OKO_HEADLESS backdoors, DTDs, and XML 1.0 control-char Ribbon poisoning", Wave1SecurityHardening);
                 Check(ctx, "Excel", "Finance Silent registers Ctrl+1 formats with zero styles/palette changes and prompts on first OKO Formats click", ExcelFinanceSilentAndFirstClickPrompt);
                 Check(ctx, "Excel", "Remembered OKO Formats setup preference persists across sessions and resets cleanly", ExcelFinancePromptRememberAndReset);
                 Check(ctx, "Word", "Template-free Copy/Paste Table Format works across Word, Outlook, and PowerPoint with custom Total Row, First Column, toolbar presets, and per-program defaults", CrossHostTableFormatCopyPastePresetsAndPerHostDefaults);
@@ -1094,10 +1095,78 @@ namespace OKO.IntegrationTests
 
         private static void NameValue()
         {
-            var name = new FakeCom().Value("RefersTo", "=3+4").Value("Name", "TestValue").Value("Value", "=3+4");
-            var sheet = new FakeCom().Method("Evaluate", args => 7.0);
+            int evalCalls = 0;
+            var safeName = new FakeCom().Value("RefersTo", "=3+4").Value("Name", "TestValue").Value("Value", "=3+4");
+            var evilWeb = new FakeCom().Value("RefersTo", "=WEBSERVICE(\"http://127.0.0.1/leak\")").Value("Name", "EvilWeb");
+            var evilExec = new FakeCom().Value("RefersTo", "=EXEC(\"calc.exe\")").Value("Name", "EvilExec");
+            var sheet = new FakeCom().Method("Evaluate", args => { evalCalls++; return 7.0; });
             var wb = new FakeCom().Value("Worksheets", new FakeList(sheet));
-            Require((string)Call(TypeFor("Excel", "ExcelLambdaCommands"), "ReadNameValuePreview", wb, name) == "7");
+            Type lambdaType = TypeFor("Excel", "ExcelLambdaCommands");
+            Require((string)Call(lambdaType, "ReadNameValuePreview", wb, safeName) == "7");
+            Require(evalCalls == 1);
+            // Dangerous formulas must NEVER call sheet.Evaluate!
+            Require((string)Call(lambdaType, "ReadNameValuePreview", wb, evilWeb) == "[Formula — not evaluated]");
+            Require((string)Call(lambdaType, "ReadNameValuePreview", wb, evilExec) == "[Formula — not evaluated]");
+            Require(evalCalls == 1);
+        }
+
+        private static void Wave1SecurityHardening()
+        {
+            // 1. OKO_HEADLESS=1 without a %TEMP% OKO_DATA_DIR must NOT enable IsIsolatedTestSession or InvokeCommand!
+            string prevData = Environment.GetEnvironmentVariable("OKO_DATA_DIR");
+            string prevHeadless = Environment.GetEnvironmentVariable("OKO_HEADLESS");
+            try
+            {
+                Environment.SetEnvironmentVariable("OKO_HEADLESS", "1");
+                Environment.SetEnvironmentVariable("OKO_DATA_DIR", @"C:\NotTemp\OKO_Prod");
+                Require(!UiPrompts.IsIsolatedTestSession);
+                Require(!UiPrompts.IsHeadlessAutomation);
+                object xlAddIn = Create("Excel", "ExcelAddIn");
+                string blocked = (string)Call(xlAddIn, "InvokeCommand", "Tool", "PrepareAndSave");
+                Require(blocked != null && blocked.StartsWith("ERROR:", StringComparison.Ordinal));
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("OKO_DATA_DIR", prevData);
+                Environment.SetEnvironmentVariable("OKO_HEADLESS", prevHeadless);
+            }
+
+            // 2. WordOpenXmlTableSniffer rejects DTDs (Billion Laughs defense)
+            bool dtdThrew = false;
+            try
+            {
+                WordOpenXmlTableSniffer.SniffFromWordOpenXml("<!DOCTYPE foo [<!ENTITY a \"x\">]><pkg/>");
+            }
+            catch (System.Xml.XmlException)
+            {
+                dtdThrew = true;
+            }
+            Require(dtdThrew);
+
+            // 3. Imported table preset with XML 1.0 control chars (\u000B, \u001F) & forged Id cannot poison RibbonX XML or overwrite unrelated preset
+            string tempDir = Path.Combine(Path.GetTempPath(), "OKO_SecW1_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                var store = new TablePresetStore(tempDir);
+                var existing = TableFormatPreset.CreateBuiltInDefault(ProfileConfig.CreateDefault());
+                existing.Name = "KeepMe";
+                existing = store.UpsertPreset(existing);
+
+                string forgedPath = Path.Combine(tempDir, "poison.json");
+                File.WriteAllText(forgedPath,
+                    "{\"Id\":\"" + existing.Id + "\",\"Name\":\"Bad\\u000BName\\u001F\",\"HeaderRow\":{\"FontName\":\"Aptos\\u0008\"}}");
+                Require(store.ImportPresetFromFile(forgedPath, out TableFormatPreset imported, out string err));
+                Require(imported != null && imported.Id != existing.Id);
+                Require(store.LoadLibrary().Presets.Any(p => p.Id == existing.Id && p.Name == "KeepMe"));
+
+                string menuXml = WordTableFormatBridge.BuildTablePresetsMenuXml(store, TableHostKind.Word, "OnTablePresetAction", "secTbl");
+                XDocument.Parse(menuXml); // Must parse cleanly as valid XML 1.0!
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
         }
 
         private sealed class FakeExcelFinanceHarness

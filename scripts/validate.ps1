@@ -164,22 +164,77 @@ function Compute-Sha256Hex([byte[]]$Bytes) {
     }
 }
 
+function Read-ZipEntryBytesBounded([System.IO.Compression.ZipArchiveEntry]$Entry, [int]$MaxBytes = 52428800) {
+    $ms = New-Object System.IO.MemoryStream
+    $s = $null
+    try {
+        $s = $Entry.Open()
+        $buf = New-Object byte[] 65536
+        $total = 0
+        while (($n = $s.Read($buf, 0, $buf.Length)) -gt 0) {
+            $total += $n
+            if ($total -gt $MaxBytes) {
+                throw "ZIP entry '$($Entry.FullName)' exceeds safety size limit ($MaxBytes bytes)."
+            }
+            $ms.Write($buf, 0, $n)
+        }
+        return $ms.ToArray()
+    } finally {
+        if ($null -ne $s) { $s.Dispose() }
+        $ms.Dispose()
+    }
+}
+
+function Get-EmbeddedManifestResourceBytes([byte[]]$PeBytes, [string]$ResourceName) {
+    if ($null -eq $PeBytes -or $PeBytes.Length -lt 64) { return $null }
+    # Prefer zero-load PE metadata parsing (PowerShell 7 / .NET Core): never loads untrusted code into any AppDomain.
+    $peType = [Type]::GetType('System.Reflection.PortableExecutable.PEReader, System.Reflection.Metadata', $false)
+    if ($null -ne $peType) {
+        $ms = New-Object System.IO.MemoryStream (,$PeBytes)
+        $pe = $null
+        try {
+            $pe = [System.Reflection.PortableExecutable.PEReader]::new($ms)
+            if (-not $pe.HasMetadata) { return $null }
+            $mr = [System.Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($pe)
+            $resDir = $pe.PEHeaders.CorHeader.ResourcesDirectory
+            if ($resDir.Size -le 0) { return $null }
+            $resSec = $pe.GetSectionData($resDir.RelativeVirtualAddress)
+            foreach ($h in $mr.ManifestResources) {
+                $r = $mr.GetManifestResource($h)
+                if ($r.Implementation.IsNil -and $mr.GetString($r.Name) -ceq $ResourceName) {
+                    $offset = [int]$r.Offset
+                    $br = $resSec.GetReader($offset, $resSec.Length - $offset)
+                    $len = $br.ReadInt32()
+                    if ($len -lt 0 -or $len -gt ($resSec.Length - $offset - 4)) {
+                        throw "Invalid embedded resource length for $ResourceName."
+                    }
+                    return $br.ReadBytes($len)
+                }
+            }
+            return $null
+        } finally {
+            if ($null -ne $pe) { $pe.Dispose() }
+            $ms.Dispose()
+        }
+    }
+    # Windows PowerShell 5.1 (.NET Framework 4.8): ReflectionOnlyLoad never executes module initializers or code.
+    $asm = [Reflection.Assembly]::ReflectionOnlyLoad($PeBytes)
+    $stream = $asm.GetManifestResourceStream($ResourceName)
+    if ($null -eq $stream) { return $null }
+    $out = New-Object System.IO.MemoryStream
+    try {
+        $stream.CopyTo($out)
+        return $out.ToArray()
+    } finally {
+        $stream.Dispose()
+        $out.Dispose()
+    }
+}
+
 function Get-BytesWithoutEmbeddedPayloadZip([byte[]]$Bytes) {
     try {
-        $asm = [Reflection.Assembly]::Load($Bytes)
-        $stream = $asm.GetManifestResourceStream('OKO.Setup.Payload.zip')
-        if ($null -eq $stream) { return @{ ScanBytes = $Bytes; ZipBytes = $null } }
-        try {
-            $ms = New-Object System.IO.MemoryStream
-            try {
-                $stream.CopyTo($ms)
-                $zipBytes = $ms.ToArray()
-            } finally {
-                $ms.Dispose()
-            }
-        } finally {
-            $stream.Dispose()
-        }
+        $zipBytes = Get-EmbeddedManifestResourceBytes $Bytes 'OKO.Setup.Payload.zip'
+        if ($null -eq $zipBytes) { return @{ ScanBytes = $Bytes; ZipBytes = $null } }
         if ($zipBytes.Length -lt 32) { return @{ ScanBytes = $Bytes; ZipBytes = $zipBytes } }
         $haystack = $latin1Enc.GetString($Bytes)
         $needle = $latin1Enc.GetString($zipBytes)
@@ -201,8 +256,8 @@ function Audit-BinaryBytes([string]$Label, [byte[]]$Bytes) {
     if ($Label -match '(?i)OKOSetup\.exe$') {
         $split = Get-BytesWithoutEmbeddedPayloadZip $Bytes
         $scanBytes = $split.ScanBytes
-        # In -SourceOnly mode section 4 does not run, so still audit any embedded Payload.zip uncompressed.
-        if ($SourceOnly -and $null -ne $split.ZipBytes) {
+        # Always audit embedded Payload.zip uncompressed (except dist\OKOSetup.exe in full mode, which section 4 audits explicitly)
+        if ($null -ne $split.ZipBytes -and ($SourceOnly -or $Label -notmatch '(?i)^dist[\\/]OKOSetup\.exe$')) {
             $zms = New-Object System.IO.MemoryStream (,$split.ZipBytes)
             $ezip = New-Object System.IO.Compression.ZipArchive($zms, [System.IO.Compression.ZipArchiveMode]::Read)
             try { Audit-ZipEntries "${Label}!Payload.zip" $ezip $false } finally { $ezip.Dispose(); $zms.Dispose() }
@@ -256,12 +311,7 @@ function Audit-ZipEntries([string]$Label, [System.IO.Compression.ZipArchive]$Zip
             Add-Finding "${Label}!$name" 'PrivateOrVcsFile' 'Private profile or Git metadata found inside release archive.'
         }
 
-        $ms = New-Object System.IO.MemoryStream
-        $s = $entry.Open()
-        $s.CopyTo($ms)
-        $s.Dispose()
-        $bytes = $ms.ToArray()
-        $ms.Dispose()
+        $bytes = Read-ZipEntryBytesBounded $entry
         $entryLabel = "${Label}!$name"
 
         if ($IsOfficePackage) {
@@ -273,11 +323,26 @@ function Audit-ZipEntries([string]$Label, [System.IO.Compression.ZipArchive]$Zip
             }
             if ($name -match '(?i)^docProps/custom\.xml$' -and $bytes.Length -gt 0) {
                 try {
-                    [xml]$customXml = [System.Text.Encoding]::UTF8.GetString($bytes)
-                    if ($customXml.DocumentElement.ChildNodes.Count -gt 0) {
-                        Add-Finding $entryLabel 'NonEmptyCustomProperties' 'Office docProps/custom.xml is non-empty.'
+                    $xmlStr = [System.Text.Encoding]::UTF8.GetString($bytes).TrimStart([char]0xFEFF)
+                    $settings = New-Object System.Xml.XmlReaderSettings
+                    $settings.DtdProcessing = [System.Xml.DtdProcessing]::Prohibit
+                    $settings.XmlResolver = $null
+                    $sr = New-Object System.IO.StringReader($xmlStr)
+                    $xr = [System.Xml.XmlReader]::Create($sr, $settings)
+                    try {
+                        $customXml = New-Object System.Xml.XmlDocument
+                        $customXml.XmlResolver = $null
+                        $customXml.Load($xr)
+                        if ($null -ne $customXml.DocumentElement -and $customXml.DocumentElement.ChildNodes.Count -gt 0) {
+                            Add-Finding $entryLabel 'NonEmptyCustomProperties' 'Office docProps/custom.xml is non-empty.'
+                        }
+                    } finally {
+                        $xr.Dispose()
+                        $sr.Dispose()
                     }
-                } catch {}
+                } catch {
+                    Add-Finding $entryLabel 'InvalidCustomPropertiesXml' "Could not safely parse docProps/custom.xml: $($_.Exception.Message)"
+                }
             }
             if ($name -match '(?i)^docProps/(core|app)\.xml$') {
                 $xmlText = [System.Text.Encoding]::UTF8.GetString($bytes)
@@ -379,9 +444,7 @@ if (-not $SourceOnly -and (Test-Path $distDir)) {
                     Add-Finding $portableZip.Name 'MissingPayloadFile' "Missing manifest file $($rec.FileName)"
                     continue
                 }
-                $ms = New-Object System.IO.MemoryStream
-                $s = $entry.Open(); $s.CopyTo($ms); $s.Dispose()
-                $bytes = $ms.ToArray(); $ms.Dispose()
+                $bytes = Read-ZipEntryBytesBounded $entry
                 $actualHash = Compute-Sha256Hex $bytes
                 if ($actualHash -ne $rec.Sha256.ToLowerInvariant()) {
                     Add-Finding "$($portableZip.Name)!$($rec.FileName)" 'Sha256Mismatch' "Expected $($rec.Sha256), actual $actualHash"
@@ -414,15 +477,21 @@ if (-not $SourceOnly) {
     }
     if (Test-Path -LiteralPath $setupExe) {
         try {
-            $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($setupExe))
-            $payload = $assembly.GetManifestResourceStream('OKO.Setup.Payload.zip')
-            if ($null -eq $payload) { throw 'Embedded payload resource is missing.' }
-            $embeddedZip = New-Object IO.Compression.ZipArchive($payload, [IO.Compression.ZipArchiveMode]::Read)
-            try { Audit-ZipEntries 'OKOSetup.exe!Payload.zip' $embeddedZip $false } finally { $embeddedZip.Dispose(); $payload.Dispose() }
-            $embeddedManifest = $assembly.GetManifestResourceStream('OKO.Setup.manifest.json')
-            if ($null -eq $embeddedManifest) { throw 'Embedded manifest resource is missing.' }
-            $reader = New-Object IO.StreamReader($embeddedManifest)
-            try { $embeddedJson = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            $setupBytes = [IO.File]::ReadAllBytes($setupExe)
+            $payloadBytes = Get-EmbeddedManifestResourceBytes $setupBytes 'OKO.Setup.Payload.zip'
+            if ($null -eq $payloadBytes) { throw 'Embedded payload resource is missing.' }
+            $payload = New-Object System.IO.MemoryStream (,$payloadBytes)
+            $embeddedZip = $null
+            try {
+                $embeddedZip = New-Object IO.Compression.ZipArchive($payload, [IO.Compression.ZipArchiveMode]::Read)
+                Audit-ZipEntries 'OKOSetup.exe!Payload.zip' $embeddedZip $false
+            } finally {
+                if ($null -ne $embeddedZip) { $embeddedZip.Dispose() }
+                $payload.Dispose()
+            }
+            $manifestBytes = Get-EmbeddedManifestResourceBytes $setupBytes 'OKO.Setup.manifest.json'
+            if ($null -eq $manifestBytes) { throw 'Embedded manifest resource is missing.' }
+            $embeddedJson = [System.Text.Encoding]::UTF8.GetString($manifestBytes).TrimStart([char]0xFEFF)
             $outerJson = [IO.File]::ReadAllText((Join-Path $distDir 'manifest.json'))
             if ($embeddedJson -cne $outerJson) { throw 'Embedded and external manifests differ.' }
         } catch { Add-Finding 'OKOSetup.exe' 'EmbeddedAudit' $_.Exception.Message }

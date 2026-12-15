@@ -977,8 +977,17 @@ namespace OKO.Excel
             if (string.IsNullOrWhiteSpace(xml)) return null;
             try
             {
-                var doc = new XmlDocument();
-                doc.LoadXml(xml);
+                var doc = new XmlDocument { XmlResolver = null };
+                using (var sr = new System.IO.StringReader(xml))
+                using (var xr = XmlReader.Create(sr, new XmlReaderSettings
+                {
+                    DtdProcessing = DtdProcessing.Prohibit,
+                    XmlResolver = null,
+                    MaxCharactersInDocument = 4 * 1024 * 1024
+                }))
+                {
+                    doc.Load(xr);
+                }
                 return doc.DocumentElement?.GetAttribute(attrName);
             }
             catch

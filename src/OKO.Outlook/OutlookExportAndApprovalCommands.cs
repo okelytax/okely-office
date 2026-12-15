@@ -377,7 +377,7 @@ namespace OKO.Outlook
 
         private void AddBccSafetyGuard(dynamic target)
         {
-            string guardAddr = !string.IsNullOrWhiteSpace(_ctrl.Profile.ApprovalBccPlaceholder)
+            string guardAddr = ProfileConfig.IsSafeNonSendBccGuard(_ctrl.Profile.ApprovalBccPlaceholder)
                 ? _ctrl.Profile.ApprovalBccPlaceholder.Trim()
                 : PromptTemplates.DefaultBccGuardValue;
             dynamic targetRecips = null;
@@ -395,6 +395,29 @@ namespace OKO.Outlook
                     throw new InvalidOperationException("Could not add non-send Bcc safety guard recipient.");
                 }
                 placeholder.Type = OlBCC;
+
+                // Ensure the non-send guard did NOT unexpectedly resolve against GAL/Contacts/AutoComplete
+                bool resolved = false;
+                try { resolved = Convert.ToBoolean(placeholder.Resolved); } catch { }
+                if (resolved)
+                {
+                    try { placeholder.Delete(); } catch { }
+                    ComHelper.SafeRelease((object)placeholder);
+                    placeholder = null;
+                    string fallbackGuard = PromptTemplates.DefaultBccGuardValue + " [OKO-DO-NOT-SEND-GUARD]";
+                    placeholder = targetRecips.Add(fallbackGuard);
+                    if (placeholder == null)
+                    {
+                        throw new InvalidOperationException("Could not attach unresolvable fallback Bcc safety guard.");
+                    }
+                    placeholder.Type = OlBCC;
+                    bool fallbackResolved = false;
+                    try { fallbackResolved = Convert.ToBoolean(placeholder.Resolved); } catch { }
+                    if (fallbackResolved)
+                    {
+                        throw new InvalidOperationException("Non-send Bcc safety guard unexpectedly resolved; aborting draft creation to prevent accidental send.");
+                    }
+                }
             }
             finally
             {
@@ -500,10 +523,11 @@ namespace OKO.Outlook
                     _ctrl.ZuluUtc,
                     timeZone: _ctrl.ActiveTimeZone);
                 string destPath = ExportNamingService.ResolveUniquePath(folder, fileName);
+                bool wroteOutput = false;
 
                 try
                 {
-                    int attachCount = ExportPromptViaDetachedMsg(srcMail, srcWordDoc, context, requiresDraft, promptText, stamp, isUnsentExport, destPath);
+                    int attachCount = ExportPromptViaDetachedMsg(srcMail, srcWordDoc, context, requiresDraft, promptText, stamp, isUnsentExport, destPath, out wroteOutput);
                     if (!File.Exists(destPath) || new FileInfo(destPath).Length == 0)
                     {
                         throw new IOException("Exported MSG file is missing or empty.");
@@ -513,7 +537,10 @@ namespace OKO.Outlook
                 }
                 catch (Exception ex)
                 {
-                    try { if (File.Exists(destPath)) File.Delete(destPath); } catch { }
+                    if (wroteOutput)
+                    {
+                        try { if (File.Exists(destPath)) File.Delete(destPath); } catch { }
+                    }
                     UiPrompts.ShowError("OKO - Prompt Export", "Export failed: " + ex.Message);
                 }
             }
@@ -534,8 +561,10 @@ namespace OKO.Outlook
             string promptText,
             DateTimeOffset timestamp,
             bool isUnsent,
-            string outputPath)
+            string outputPath,
+            out bool wroteOutput)
         {
+            wroteOutput = false;
             string tempDir = Path.Combine(SettingsStore.GetDefaultDataDirectory(), "Temp", "Prompt_" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(tempDir);
             string snapshotPath = Path.Combine(tempDir, "source.msg");
@@ -667,6 +696,7 @@ namespace OKO.Outlook
                 }
 
                 copy.SaveAs(outputPath, OlMsgUnicode);
+                wroteOutput = true;
 
                 // Close and release the detached working copy before verifying the written .msg file on disk.
                 try { copy.Close(1); } catch { } // olDiscard = 1

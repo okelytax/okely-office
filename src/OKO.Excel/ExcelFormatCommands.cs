@@ -922,8 +922,11 @@ namespace OKO.Excel
                     string nextStr = item.Item5;
                     string origFmt = item.Item6;
 
+                    recoveryWs.Cells[nextRow, 1].NumberFormat = "@";
                     recoveryWs.Cells[nextRow, 1].Value2 = stamp;
+                    recoveryWs.Cells[nextRow, 2].NumberFormat = "@";
                     recoveryWs.Cells[nextRow, 2].Value2 = sheetName;
+                    recoveryWs.Cells[nextRow, 3].NumberFormat = "@";
                     recoveryWs.Cells[nextRow, 3].Value2 = addr;
                     recoveryWs.Cells[nextRow, 4].NumberFormat = "@";
                     recoveryWs.Cells[nextRow, 4].Value2 = Convert.ToString(origContent);
@@ -1118,8 +1121,11 @@ namespace OKO.Excel
                 foreach (var p in planned)
                 {
                     dynamic cell = p.Item1;
+                    backupWs.Cells[nextRow, 1].NumberFormat = "@";
                     backupWs.Cells[nextRow, 1].Value2 = stamp;
+                    backupWs.Cells[nextRow, 2].NumberFormat = "@";
                     backupWs.Cells[nextRow, 2].Value2 = srcSheetName;
+                    backupWs.Cells[nextRow, 3].NumberFormat = "@";
                     backupWs.Cells[nextRow, 3].Value2 = p.Item2;
                     backupWs.Cells[nextRow, 4].NumberFormat = "@";
                     backupWs.Cells[nextRow, 4].Value2 = Convert.ToString(cell.Value2);

@@ -537,7 +537,7 @@ namespace OKO.ComInterop.Dialogs
 
                 btnImport.Click += (s, e) =>
                 {
-                    using (var ofd = new OpenFileDialog { Title = "Import Table Preset JSON", Filter = "JSON files (*.json)|*.json", CheckFileExists = true })
+                    using (var ofd = new OpenFileDialog { Title = "Import Table Preset JSON", Filter = "JSON files (*.json)|*.json", CheckFileExists = true, RestoreDirectory = true })
                     {
                         if (ofd.ShowDialog(form) == DialogResult.OK)
                         {
@@ -554,7 +554,8 @@ namespace OKO.ComInterop.Dialogs
                 {
                     if (list.SelectedIndex < 0 || list.SelectedIndex >= items.Count) return;
                     TableFormatPreset selected = items[list.SelectedIndex];
-                    using (var sfd = new SaveFileDialog { Title = "Export Table Preset JSON", Filter = "JSON files (*.json)|*.json", FileName = selected.Name + ".json" })
+                    string safeFileBase = SanitizeExportFileBase(selected.Name);
+                    using (var sfd = new SaveFileDialog { Title = "Export Table Preset JSON", Filter = "JSON files (*.json)|*.json", FileName = safeFileBase + ".json", RestoreDirectory = true })
                     {
                         if (sfd.ShowDialog(form) == DialogResult.OK)
                         {
@@ -576,6 +577,27 @@ namespace OKO.ComInterop.Dialogs
                 form.CancelButton = btnClose;
                 form.ShowDialog();
             }
+        }
+
+        private static string SanitizeExportFileBase(string name)
+        {
+            string raw = (name ?? string.Empty).Trim();
+            char[] invalid = System.IO.Path.GetInvalidFileNameChars();
+            var sb = new System.Text.StringBuilder(raw.Length);
+            for (int i = 0; i < raw.Length; i++)
+            {
+                char c = raw[i];
+                if (c == '\\' || c == '/' || c == ':' || Array.IndexOf(invalid, c) >= 0 || char.IsControl(c))
+                {
+                    sb.Append('_');
+                }
+                else
+                {
+                    sb.Append(c);
+                }
+            }
+            string clean = sb.ToString().Trim(' ', '.', '_');
+            return clean.Length > 0 ? clean : "table-preset";
         }
     }
 }

@@ -63,12 +63,15 @@ namespace OKO.Word
         {
             EnsureResolver();
             _application = Application;
-            try
+            if (OKO.ComInterop.Dialogs.UiPrompts.IsIsolatedTestSession)
             {
-                dynamic addIn = AddInInst;
-                addIn.Object = this;
+                try
+                {
+                    dynamic addIn = AddInInst;
+                    addIn.Object = this;
+                }
+                catch { }
             }
-            catch { }
         }
 
         public void OnStartupComplete(ref Array custom)
@@ -103,8 +106,14 @@ namespace OKO.Word
             return ComHelper.ReadEmbeddedResource(typeof(WordAddIn).Assembly, "WordRibbon.xml");
         }
 
-        // ---- Automation entry points for desktop integration tests ----
-        public string InvokeCommand(string commandId, string arg = "") => Controller.InvokeCommandForAutomation(commandId, arg);
+        // ---- Automation entry points (gated to isolated test sessions only) ----
+        public string InvokeCommand(string commandId, string arg = "")
+        {
+            if (!OKO.ComInterop.Dialogs.UiPrompts.IsIsolatedTestSession && OKO.ComInterop.Dialogs.UiPrompts.AutomationHook == null)
+                return "ERROR:Automation disabled outside isolated test sessions.";
+            return Controller.InvokeCommandForAutomation(commandId, arg);
+        }
+        [ComVisible(false)]
         public string GetRibbonXml() => GetCustomUI("Microsoft.Word.Document");
 
         // ---- Ribbon Callbacks ----

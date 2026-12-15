@@ -39,6 +39,11 @@ namespace OKO.Core
                 {
                     return new TablePresetLibrary();
                 }
+                var info = new FileInfo(_libraryPath);
+                if (info.Length == 0 || info.Length > 4 * 1024 * 1024)
+                {
+                    return new TablePresetLibrary();
+                }
                 string json = File.ReadAllText(_libraryPath, Encoding.UTF8);
                 var ser = new JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 };
                 var lib = ser.Deserialize<TablePresetLibrary>(json) ?? new TablePresetLibrary();
@@ -247,6 +252,13 @@ namespace OKO.Core
                     return false;
                 }
                 NormalizePreset(parsed);
+                if (string.IsNullOrWhiteSpace(parsed.Name))
+                {
+                    error = "Preset JSON Name contains no valid characters.";
+                    return false;
+                }
+                // Never allow an untrusted imported JSON's forged Id to silently overwrite an unrelated existing preset
+                parsed.Id = BuildPresetId(parsed.Name);
                 imported = UpsertPreset(parsed);
                 return true;
             }
@@ -293,10 +305,122 @@ namespace OKO.Core
 
         private static void NormalizePreset(TableFormatPreset p)
         {
+            p.Name = SanitizeXmlSafeText(p.Name, 80);
+            p.Id = SanitizePresetId(p.Id);
+            p.SourceHost = SanitizeXmlSafeText(p.SourceHost, 32);
+            p.TotalRowDetectionReason = SanitizeXmlSafeText(p.TotalRowDetectionReason, 160);
+            p.FirstColumnDetectionReason = SanitizeXmlSafeText(p.FirstColumnDetectionReason, 160);
             if (p.Borders == null) p.Borders = new TableBordersSpec();
-            if (p.HeaderRow == null) p.HeaderRow = new TableZoneSpec();
-            if (p.BodyOddRow == null) p.BodyOddRow = new TableZoneSpec();
+            p.Borders.Top = NormalizeBorder(p.Borders.Top);
+            p.Borders.Bottom = NormalizeBorder(p.Borders.Bottom);
+            p.Borders.Left = NormalizeBorder(p.Borders.Left);
+            p.Borders.Right = NormalizeBorder(p.Borders.Right);
+            p.Borders.InsideH = NormalizeBorder(p.Borders.InsideH);
+            p.Borders.InsideV = NormalizeBorder(p.Borders.InsideV);
+            if (p.Padding != null)
+            {
+                p.Padding.TopCm = ClampFiniteDouble(p.Padding.TopCm, 0.0, 10.0, 0.0);
+                p.Padding.BottomCm = ClampFiniteDouble(p.Padding.BottomCm, 0.0, 10.0, 0.0);
+                p.Padding.LeftCm = ClampFiniteDouble(p.Padding.LeftCm, 0.0, 10.0, 0.0);
+                p.Padding.RightCm = ClampFiniteDouble(p.Padding.RightCm, 0.0, 10.0, 0.0);
+            }
+            p.HeaderRow = NormalizeZone(p.HeaderRow ?? new TableZoneSpec());
+            p.BodyOddRow = NormalizeZone(p.BodyOddRow ?? new TableZoneSpec());
+            if (p.BodyEvenRow != null) p.BodyEvenRow = NormalizeZone(p.BodyEvenRow);
+            if (p.TotalRow != null) p.TotalRow = NormalizeZone(p.TotalRow);
+            if (p.FirstColumn != null) p.FirstColumn = NormalizeZone(p.FirstColumn);
             if (p.Options == null) p.Options = new TableApplyOptions();
+        }
+
+        private static BorderRuleSpec NormalizeBorder(BorderRuleSpec edge)
+        {
+            if (edge == null) return new BorderRuleSpec();
+            edge.ColorHex = NormalizeOptionalHex(edge.ColorHex);
+            edge.WidthPt = ClampFiniteFloat(edge.WidthPt, 0f, 12f, 0.5f);
+            return edge;
+        }
+
+        private static TableZoneSpec NormalizeZone(TableZoneSpec z)
+        {
+            z.FillHex = NormalizeOptionalHex(z.FillHex);
+            z.TextColorHex = NormalizeOptionalHex(z.TextColorHex);
+            z.FontName = SanitizeXmlSafeText(z.FontName, 64);
+            if (z.FontSizePt.HasValue)
+            {
+                float v = z.FontSizePt.Value;
+                z.FontSizePt = (float.IsNaN(v) || float.IsInfinity(v) || v < 4f || v > 144f) ? (float?)null : v;
+            }
+            if (z.SpaceBeforePt.HasValue) z.SpaceBeforePt = ClampFiniteFloat(z.SpaceBeforePt.Value, 0f, 144f, 0f);
+            if (z.SpaceAfterPt.HasValue) z.SpaceAfterPt = ClampFiniteFloat(z.SpaceAfterPt.Value, 0f, 144f, 0f);
+            if (z.TopBorder != null) z.TopBorder = NormalizeBorder(z.TopBorder);
+            if (z.BottomBorder != null) z.BottomBorder = NormalizeBorder(z.BottomBorder);
+            if (z.LeftBorder != null) z.LeftBorder = NormalizeBorder(z.LeftBorder);
+            if (z.RightBorder != null) z.RightBorder = NormalizeBorder(z.RightBorder);
+            return z;
+        }
+
+        private static string NormalizeOptionalHex(string hex)
+        {
+            if (string.IsNullOrWhiteSpace(hex)) return string.Empty;
+            string clean = SanitizeXmlSafeText(hex, 16);
+            return ColorPalette.TryParseHex(clean, out System.Drawing.Color col) ? ColorPalette.ToHex(col) : string.Empty;
+        }
+
+        private static float ClampFiniteFloat(float value, float min, float max, float fallback)
+        {
+            if (float.IsNaN(value) || float.IsInfinity(value)) return fallback;
+            if (value < min) return min;
+            if (value > max) return max;
+            return value;
+        }
+
+        private static double ClampFiniteDouble(double value, double min, double max, double fallback)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value)) return fallback;
+            if (value < min) return min;
+            if (value > max) return max;
+            return value;
+        }
+
+        private static string SanitizePresetId(string id)
+        {
+            if (string.IsNullOrWhiteSpace(id)) return string.Empty;
+            var sb = new StringBuilder();
+            foreach (char c in id)
+            {
+                if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_')
+                {
+                    sb.Append(c);
+                    if (sb.Length >= 48) break;
+                }
+            }
+            return sb.ToString();
+        }
+
+        public static string SanitizeXmlSafeText(string value, int maxLength)
+        {
+            if (string.IsNullOrEmpty(value)) return string.Empty;
+            var sb = new StringBuilder(Math.Min(value.Length, maxLength));
+            for (int i = 0; i < value.Length && sb.Length < maxLength; i++)
+            {
+                char ch = value[i];
+                // Strip XML 1.0 illegal control chars, non-characters, and lone surrogates
+                if (ch == '\uFFFE' || ch == '\uFFFF') continue;
+                if (ch < 0x20 && ch != '\t' && ch != '\n' && ch != '\r') continue;
+                if (char.IsHighSurrogate(ch))
+                {
+                    if (i + 1 < value.Length && char.IsLowSurrogate(value[i + 1]) && sb.Length + 2 <= maxLength)
+                    {
+                        sb.Append(ch);
+                        sb.Append(value[i + 1]);
+                        i++;
+                    }
+                    continue;
+                }
+                if (char.IsLowSurrogate(ch)) continue;
+                sb.Append(ch);
+            }
+            return sb.ToString().Trim();
         }
 
         private static void WriteFileAtomic(string path, string content)

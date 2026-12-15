@@ -197,7 +197,7 @@ namespace OKO.Setup
                     }
                     using (RegistryKey inproc = clsidKey.CreateSubKey("InprocServer32", writable: true))
                     {
-                        inproc.SetValue(string.Empty, "mscoree.dll", RegistryValueKind.String);
+                        inproc.SetValue(string.Empty, @"%SystemRoot%\System32\mscoree.dll", RegistryValueKind.ExpandString);
                         inproc.SetValue("ThreadingModel", "Both", RegistryValueKind.String);
                         inproc.SetValue("Class", entry.ClassName, RegistryValueKind.String);
                         inproc.SetValue("Assembly", entry.AssemblyName, RegistryValueKind.String);

@@ -207,15 +207,59 @@ namespace OKO.Core
             };
         }
 
+        private const long MaxProfileFileBytes = 512 * 1024;
+
+        public static bool IsSafeCurrencySymbol(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value) || value.Length > 5) return false;
+            for (int i = 0; i < value.Length; i++)
+            {
+                char ch = value[i];
+                if (char.IsControl(ch) || ch == '"' || ch == ';' || ch == '\\') return false;
+            }
+            return true;
+        }
+
+        public static bool IsSafeNonSendBccGuard(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value) || value.Length > 128) return false;
+            string trimmed = value.Trim();
+            if (trimmed.IndexOf('@') >= 0) return false; // Never permit a resolvable SMTP address as the non-send safety guard
+            for (int i = 0; i < trimmed.Length; i++)
+            {
+                char ch = trimmed[i];
+                if (char.IsControl(ch) || ch == ';' || ch == ',') return false;
+            }
+            return true;
+        }
+
+        public static bool IsSafeLocalProfilePath(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            string trimmed = path.Trim();
+            if (trimmed.StartsWith("\\\\", StringComparison.Ordinal) || trimmed.StartsWith("//", StringComparison.Ordinal))
+            {
+                return false; // Reject UNC/SMB paths to prevent outbound NTLM credential leaks
+            }
+            string ext = Path.GetExtension(trimmed) ?? string.Empty;
+            return string.Equals(ext, ".json", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(ext, ".ini", StringComparison.OrdinalIgnoreCase);
+        }
+
         public static ProfileConfig LoadFromFile(string path)
         {
-            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            if (!IsSafeLocalProfilePath(path) || !File.Exists(path))
             {
                 return CreateDefault();
             }
 
             try
             {
+                var info = new FileInfo(path);
+                if (info.Length <= 0 || info.Length > MaxProfileFileBytes)
+                {
+                    return CreateDefault();
+                }
                 string content = File.ReadAllText(path);
                 string ext = Path.GetExtension(path) ?? string.Empty;
                 ProfileConfig parsed;
@@ -288,16 +332,17 @@ namespace OKO.Core
             }
 
             string rawIniCurr = GetIni(values, "DefaultCurrencySymbol");
+            string rawIniBcc = GetIni(values, "ApprovalBccPlaceholder");
             var candidate = new ProfileConfig
             {
                 Label = GetIni(values, "ProfileLabel") ?? GetIni(values, "Label") ?? "Profile Colours",
-                DefaultCurrencySymbol = (!string.IsNullOrEmpty(rawIniCurr) && rawIniCurr.Length <= 5) ? rawIniCurr : "$",
+                DefaultCurrencySymbol = IsSafeCurrencySymbol(rawIniCurr) ? rawIniCurr : "$",
                 PreferredFontFamily = GetIni(values, "MailFont") ?? GetIni(values, "PreferredFontFamily"),
                 Palette = ColorPalette.CreateNeutralDefault(),
                 SwatchLabels = CreateDefaultSwatchLabels(),
                 ModelBackupMarker = GetIni(values, "ModelBackupMarker") ?? DefaultModelBackupMarker,
                 BulletFont = GetIni(values, "BulletFont"),
-                ApprovalBccPlaceholder = GetIni(values, "ApprovalBccPlaceholder") ?? PromptTemplates.DefaultBccGuardValue
+                ApprovalBccPlaceholder = IsSafeNonSendBccGuard(rawIniBcc) ? rawIniBcc.Trim() : PromptTemplates.DefaultBccGuardValue
             };
 
             // MailFontSize: whole points 6..72, otherwise caller default (11)
@@ -426,9 +471,13 @@ namespace OKO.Core
 
                 var errors = new List<string>();
 
-                if (candidate.DefaultCurrencySymbol.Length == 0 || candidate.DefaultCurrencySymbol.Length > 5)
+                if (!IsSafeCurrencySymbol(candidate.DefaultCurrencySymbol))
                 {
-                    errors.Add("defaultCurrencySymbol must be 1 to 5 characters.");
+                    errors.Add("defaultCurrencySymbol must be 1 to 5 characters without quotes, semicolons, backslashes, or control characters.");
+                }
+                if (!IsSafeNonSendBccGuard(candidate.ApprovalBccPlaceholder))
+                {
+                    errors.Add("approvalBccPlaceholder must be a non-resolvable token (no '@', ';', ',', or control characters).");
                 }
 
                 if (HasNonNullKey(raw, "preferredBodyFontSizePt") || HasNonNullKey(raw, "mailFontSize"))

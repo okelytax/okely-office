@@ -692,19 +692,19 @@ namespace OKO.ComInterop
                 "<button id=\"{0}ApplyDefault\" label=\"{1}\" imageMso=\"TableStyleGallery\" onAction=\"{2}\" tag=\"ApplyDefaultTable\" supertip=\"Apply this app's active default table format ({3}).\" />",
                 SanitizeXmlId(idPrefix),
                 EscapeRibbonLabel("Apply Default (" + defaultName + ")"),
-                SecurityElement.Escape(onActionCallback),
-                SecurityElement.Escape(defaultName));
+                EscapeXmlAttr(onActionCallback, 128),
+                EscapeXmlAttr(defaultName, 120));
 
             if (includeCopyPaste)
             {
                 sb.AppendFormat(
                     "<button id=\"{0}CopyFmt\" label=\"Copy Table Format\" imageMso=\"FormatPainter\" onAction=\"{1}\" tag=\"CopyTableFormat\" supertip=\"Sniff applied formatting (borders, fills, banding, padding, Total Row, First Column) from the selected table.\" />",
                     SanitizeXmlId(idPrefix),
-                    SecurityElement.Escape(onActionCallback));
+                    EscapeXmlAttr(onActionCallback, 128));
                 sb.AppendFormat(
                     "<button id=\"{0}PasteFmt\" label=\"Paste Table Format\" imageMso=\"PasteSpecial\" onAction=\"{1}\" tag=\"PasteTableFormat\" supertip=\"Apply the last copied table format (works across Outlook, Word, and PowerPoint).\" />",
                     SanitizeXmlId(idPrefix),
-                    SecurityElement.Escape(onActionCallback));
+                    EscapeXmlAttr(onActionCallback, 128));
             }
 
             if (lib.Presets != null && lib.Presets.Count > 0)
@@ -718,15 +718,15 @@ namespace OKO.ComInterop
                         string.Equals(p.Id, defaultId, StringComparison.OrdinalIgnoreCase);
                     string label = isDef ? p.Name + " (Default)" : p.Name;
                     string tip = p.BuildSummaryText().Replace("\r\n", " | ").Replace("\n", " | ");
-                    if (tip.Length > 280) tip = tip.Substring(0, 277) + "...";
+                    tip = TruncateXmlSafe(tip, 280);
                     sb.AppendFormat(
                         "<button id=\"{0}Preset_{1}\" label=\"{2}\" imageMso=\"TableEffectsCellBevelGallery\" onAction=\"{3}\" tag=\"{4}\" supertip=\"{5}\" />",
                         SanitizeXmlId(idPrefix),
                         i,
                         EscapeRibbonLabel(label),
-                        SecurityElement.Escape(onActionCallback),
-                        SecurityElement.Escape("ApplyTablePreset:" + p.Id),
-                        SecurityElement.Escape(tip));
+                        EscapeXmlAttr(onActionCallback, 128),
+                        EscapeXmlAttr("ApplyTablePreset:" + p.Id, 128),
+                        EscapeXmlAttr(tip, 300));
                 }
             }
 
@@ -734,15 +734,15 @@ namespace OKO.ComInterop
             sb.AppendFormat(
                 "<button id=\"{0}SavePreset\" label=\"Save Selected Table to Toolbar...\" imageMso=\"FileSaveAs\" onAction=\"{1}\" tag=\"SaveTablePreset\" supertip=\"Sniff applied formatting from the selected table, configure options, and save it as a named toolbar preset.\" />",
                 SanitizeXmlId(idPrefix),
-                SecurityElement.Escape(onActionCallback));
+                EscapeXmlAttr(onActionCallback, 128));
             sb.AppendFormat(
                 "<button id=\"{0}SetDefault\" label=\"Set Default Table...\" imageMso=\"TableProperties\" onAction=\"{1}\" tag=\"SetDefaultTable\" supertip=\"Choose which table preset is the default for All programs or individually for Outlook, Word, and PowerPoint.\" />",
                 SanitizeXmlId(idPrefix),
-                SecurityElement.Escape(onActionCallback));
+                EscapeXmlAttr(onActionCallback, 128));
             sb.AppendFormat(
                 "<button id=\"{0}Manage\" label=\"Manage Presets...\" imageMso=\"StylesPane\" onAction=\"{1}\" tag=\"ManageTablePresets\" supertip=\"Rename, edit options, delete, export, or import saved table presets.\" />",
                 SanitizeXmlId(idPrefix),
-                SecurityElement.Escape(onActionCallback));
+                EscapeXmlAttr(onActionCallback, 128));
 
             sb.Append("</menu>");
             return sb.ToString();
@@ -750,8 +750,23 @@ namespace OKO.ComInterop
 
         private static string EscapeRibbonLabel(string label)
         {
-            string safe = (label ?? string.Empty).Replace("&", "&&");
-            return SecurityElement.Escape(safe);
+            string clean = TablePresetStore.SanitizeXmlSafeText(label, 120).Replace("&", "&&");
+            return SecurityElement.Escape(clean);
+        }
+
+        private static string EscapeXmlAttr(string value, int maxLength)
+        {
+            string clean = TablePresetStore.SanitizeXmlSafeText(value, maxLength);
+            return SecurityElement.Escape(clean);
+        }
+
+        private static string TruncateXmlSafe(string value, int maxLength)
+        {
+            string clean = TablePresetStore.SanitizeXmlSafeText(value, maxLength + 16);
+            if (clean.Length <= maxLength) return clean;
+            int cut = Math.Max(0, maxLength - 3);
+            if (cut > 0 && char.IsHighSurrogate(clean[cut - 1])) cut--;
+            return clean.Substring(0, cut) + "...";
         }
 
         private static string SanitizeXmlId(string prefix)

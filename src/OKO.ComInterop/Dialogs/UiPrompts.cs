@@ -72,9 +72,51 @@ namespace OKO.ComInterop.Dialogs
         public static IUiAutomationHook AutomationHook { get; set; }
         public static string LastNotification { get; private set; }
 
-        public static bool IsHeadlessAutomation =>
-            string.Equals(Environment.GetEnvironmentVariable("OKO_HEADLESS"), "1", StringComparison.Ordinal) ||
-            string.Equals(Environment.GetEnvironmentVariable("OKELY_OFFICE_HEADLESS"), "1", StringComparison.Ordinal);
+        /// <summary>
+        /// True only when both headless automation AND an isolated temp OKO_DATA_DIR (under %TEMP%) are configured.
+        /// Prevents a stray OKO_HEADLESS=1 environment variable from silently auto-approving destructive prompts
+        /// or exposing COM test-harness hooks against a live user Office session.
+        /// </summary>
+        public static bool IsIsolatedTestSession
+        {
+            get
+            {
+                bool headless =
+                    string.Equals(Environment.GetEnvironmentVariable("OKO_HEADLESS"), "1", StringComparison.Ordinal) ||
+                    string.Equals(Environment.GetEnvironmentVariable("OKELY_OFFICE_HEADLESS"), "1", StringComparison.Ordinal);
+                if (!headless) return false;
+                string dataDir = Environment.GetEnvironmentVariable("OKO_DATA_DIR");
+                if (string.IsNullOrWhiteSpace(dataDir))
+                {
+                    dataDir = Environment.GetEnvironmentVariable("OKELY_OFFICE_DATA_DIR");
+                }
+                if (string.IsNullOrWhiteSpace(dataDir)) return false;
+                try
+                {
+                    string fullData = Path.GetFullPath(dataDir).TrimEnd('\\') + "\\";
+                    string fullTemp = Path.GetFullPath(Path.GetTempPath()).TrimEnd('\\') + "\\";
+                    return fullData.StartsWith(fullTemp, StringComparison.OrdinalIgnoreCase);
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+        }
+
+        public static bool IsHeadlessAutomation => IsIsolatedTestSession;
+
+        private static System.Diagnostics.ProcessStartInfo BuildSafeExplorerLaunch(string path, bool selectFile)
+        {
+            string explorerExe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+            string clean = (path ?? string.Empty).Replace("\"", string.Empty);
+            if (!selectFile && clean.Length > 3)
+            {
+                clean = clean.TrimEnd('\\');
+            }
+            string args = selectFile ? "/select,\"" + clean + "\"" : "\"" + clean + "\"";
+            return new System.Diagnostics.ProcessStartInfo(explorerExe, args) { UseShellExecute = false };
+        }
 
         public static void ClearLastNotification() => LastNotification = null;
 
@@ -116,9 +158,7 @@ namespace OKO.ComInterop.Dialogs
                     try
                     {
                         ExportLocationTarget target = ExportLocationTarget.Resolve(folder, singleFile);
-                        var start = target.SelectFile
-                            ? new System.Diagnostics.ProcessStartInfo(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), "/select,\"" + target.Path + "\"") { UseShellExecute = false }
-                            : new System.Diagnostics.ProcessStartInfo(target.Path) { UseShellExecute = true };
+                        var start = BuildSafeExplorerLaunch(target.Path, target.SelectFile);
                         using (System.Diagnostics.Process.Start(start)) { }
                     }
                     catch (Exception ex) { ShowError("OKO - Export Location", ex.Message); }
@@ -215,6 +255,7 @@ namespace OKO.ComInterop.Dialogs
             {
                 return AutomationHook.PromptText(title, prompt, defaultValue);
             }
+            if (IsHeadlessAutomation) return null;
 
             using (var form = new Form())
             {
@@ -301,6 +342,7 @@ namespace OKO.ComInterop.Dialogs
             {
                 return AutomationHook.PromptConvertAmounts(showPlainGeneralOptIn) ?? new ConvertAmountsOptions { Confirmed = false };
             }
+            if (IsHeadlessAutomation) return new ConvertAmountsOptions { Confirmed = false };
 
             using (var form = new Form())
             {
@@ -362,6 +404,7 @@ namespace OKO.ComInterop.Dialogs
             {
                 return AutomationHook.PromptBasisPoints();
             }
+            if (IsHeadlessAutomation) return BasisPointsChoice.Cancel;
 
             using (var form = new Form())
             {
@@ -497,6 +540,7 @@ namespace OKO.ComInterop.Dialogs
             {
                 return AutomationHook.PromptNamePicker(names);
             }
+            if (IsHeadlessAutomation) return null;
 
             // Compute dependencies locked in because dependent analysis functions are already installed in the workbook
             var lockedByInstalled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -651,6 +695,7 @@ namespace OKO.ComInterop.Dialogs
                 bool? ok = AutomationHook.Confirm(title, description);
                 return ok == true ? items.ToList() : null;
             }
+            if (IsHeadlessAutomation) return null;
 
             using (var form = new Form())
             {
@@ -699,6 +744,7 @@ namespace OKO.ComInterop.Dialogs
             {
                 return AutomationHook.PromptSaveFolder(currentFolder, defaultDownloads) ?? new SaveFolderChoice { Cancelled = true };
             }
+            if (IsHeadlessAutomation) return new SaveFolderChoice { Cancelled = true };
 
             using (var form = new Form())
             {
@@ -764,8 +810,9 @@ namespace OKO.ComInterop.Dialogs
                 return;
             }
 
+            using (var baseFont = SystemFonts.MessageBoxFont)
+            using (var boldFont = new Font(baseFont, FontStyle.Bold))
             using (var form = new Form())
-            using (var boldFont = new Font(SystemFonts.MessageBoxFont, FontStyle.Bold))
             {
                 form.Text = "OKO - Load Outlook Prompts";
                 form.ClientSize = new Size(610, 310);
@@ -773,7 +820,7 @@ namespace OKO.ComInterop.Dialogs
                 form.StartPosition = FormStartPosition.CenterScreen;
                 form.MaximizeBox = false;
                 form.MinimizeBox = false;
-                form.Font = SystemFonts.MessageBoxFont;
+                form.Font = baseFont;
 
                 var intro = new Label
                 {
@@ -870,6 +917,7 @@ namespace OKO.ComInterop.Dialogs
                             ofd.Filter = "Prompt files (*.txt;*.md)|*.txt;*.md|Text files (*.txt)|*.txt|Markdown files (*.md)|*.md";
                             ofd.CheckFileExists = true;
                             ofd.Multiselect = false;
+                            ofd.RestoreDirectory = true;
                             if (ofd.ShowDialog(form) == DialogResult.OK && !string.IsNullOrWhiteSpace(ofd.FileName))
                             {
                                 Tuple<bool, string> res = onImport(kind, ofd.FileName);
@@ -926,7 +974,7 @@ namespace OKO.ComInterop.Dialogs
                         if (!string.IsNullOrWhiteSpace(userPromptsDir))
                         {
                             Directory.CreateDirectory(userPromptsDir);
-                            Process.Start(new ProcessStartInfo("explorer.exe", "\"" + userPromptsDir + "\"") { UseShellExecute = true });
+                            using (Process.Start(BuildSafeExplorerLaunch(userPromptsDir, selectFile: false))) { }
                         }
                     }
                     catch (Exception ex)

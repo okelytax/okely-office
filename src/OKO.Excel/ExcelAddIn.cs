@@ -62,12 +62,15 @@ namespace OKO.Excel
         {
             EnsureResolver();
             _application = Application;
-            try
+            if (OKO.ComInterop.Dialogs.UiPrompts.IsIsolatedTestSession)
             {
-                dynamic addIn = AddInInst;
-                addIn.Object = this;
+                try
+                {
+                    dynamic addIn = AddInInst;
+                    addIn.Object = this;
+                }
+                catch { }
             }
-            catch { }
         }
 
         public void OnStartupComplete(ref Array custom)
@@ -102,11 +105,27 @@ namespace OKO.Excel
             return ComHelper.ReadEmbeddedResource(typeof(ExcelAddIn).Assembly, "ExcelRibbon.xml");
         }
 
-        // ---- Automation entry points for desktop integration tests ----
-        public string InvokeCommand(string commandId, string arg = "") => Controller.InvokeCommandForAutomation(commandId, arg);
+        // ---- Automation entry points (gated to isolated test sessions only) ----
+        public string InvokeCommand(string commandId, string arg = "")
+        {
+            if (!OKO.ComInterop.Dialogs.UiPrompts.IsIsolatedTestSession && OKO.ComInterop.Dialogs.UiPrompts.AutomationHook == null)
+                return "ERROR:Automation disabled outside isolated test sessions.";
+            return Controller.InvokeCommandForAutomation(commandId, arg);
+        }
+        [ComVisible(false)]
         public string GetRibbonXml() => GetCustomUI("Microsoft.Excel.Workbook");
-        public string GetDiagnostics() => Controller.GetDiagnosticsJson();
-        public string GetLastNotification() => OKO.ComInterop.Dialogs.UiPrompts.LastNotification ?? string.Empty;
+        public string GetDiagnostics()
+        {
+            if (!OKO.ComInterop.Dialogs.UiPrompts.IsIsolatedTestSession && OKO.ComInterop.Dialogs.UiPrompts.AutomationHook == null)
+                return "{}";
+            return Controller.GetDiagnosticsJson();
+        }
+        public string GetLastNotification()
+        {
+            if (!OKO.ComInterop.Dialogs.UiPrompts.IsIsolatedTestSession && OKO.ComInterop.Dialogs.UiPrompts.AutomationHook == null)
+                return string.Empty;
+            return OKO.ComInterop.Dialogs.UiPrompts.LastNotification ?? string.Empty;
+        }
 
         // ---- Ribbon Callbacks ----
         public void OnRibbonLoad(IRibbonUI ribbonUI) => Controller.OnRibbonLoad(ribbonUI);

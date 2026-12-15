@@ -62,7 +62,17 @@ namespace OKO.Core
                 throw new ArgumentException("WordOpenXML is empty.", nameof(wordOpenXml));
             }
 
-            XDocument doc = XDocument.Parse(wordOpenXml);
+            XDocument doc;
+            using (var sr = new System.IO.StringReader(wordOpenXml))
+            using (var xr = System.Xml.XmlReader.Create(sr, new System.Xml.XmlReaderSettings
+            {
+                DtdProcessing = System.Xml.DtdProcessing.Prohibit,
+                XmlResolver = null,
+                MaxCharactersInDocument = 16 * 1024 * 1024
+            }))
+            {
+                doc = XDocument.Load(xr);
+            }
             var themeColors = ParseThemeColors(doc);
             var docDefaults = ParseDocDefaultsAndNormal(doc, themeColors);
             var tableStyles = ParseTableStyles(doc, themeColors);
