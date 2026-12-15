@@ -395,6 +395,10 @@ namespace OKO.IntegrationTests
             Require(full.Elements(ns + "group").Single(g => (string)g.Attribute("id") == "grpProfileColors").Elements(ns + "checkBox").Count() == 2);
             Require(!homeFormats.Elements(ns + "menu").Single(m => (string)m.Attribute("id") == "homeMoreFormats").Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "Unscaled"));
             Require(xml.IndexOf("palette slots 10 &amp; 11", StringComparison.OrdinalIgnoreCase) < 0);
+            // OKO Formats buttons stay always enabled (never greyed out via GetScopeTargetEnabled); Finance Silent advertises all 49 formats
+            Require(!doc.Descendants().Any(e => (string)e.Attribute("getEnabled") == "GetScopeTargetEnabled"));
+            Require(((string)homeTools.Elements(ns + "button").Single(b => (string)b.Attribute("tag") == "LoadFinanceSilent").Attribute("supertip")).Contains("49"));
+            Require(((string)financeMenu.Elements(ns + "button").Single(b => (string)b.Attribute("tag") == "LoadFinanceSilent").Attribute("supertip")).Contains("49"));
 
             var wordDoc = XDocument.Parse(wordXml);
             var pptDoc = XDocument.Parse(pptXml);
@@ -416,6 +420,18 @@ namespace OKO.IntegrationTests
             foreach (string olRx in new[] { olExpXml, olCmpXml, olReadXml, olApptXml })
             {
                 Require(!olRx.Contains("UTC (fixed)") && !olRx.Contains("Zulu time (UTC)"));
+            }
+            // Classic Outlook alignment is fixed (non-cycling): tooltips must not claim vertical cycling
+            foreach (var olAlignDoc in new[] { cmpDoc, expDoc })
+            {
+                foreach (var alignTag in new[] { "TopLeft", "Centre", "TopRight" })
+                {
+                    var btn = olAlignDoc.Descendants(ns + "button").Single(b => (string)b.Attribute("tag") == alignTag);
+                    string st = (string)btn.Attribute("screentip") ?? string.Empty;
+                    string sup = (string)btn.Attribute("supertip") ?? string.Empty;
+                    Require(st.IndexOf("cycle", StringComparison.OrdinalIgnoreCase) < 0 && sup.IndexOf("cycle", StringComparison.OrdinalIgnoreCase) < 0);
+                    Require(alignTag == "Centre" ? sup.Contains("Middle") : sup.Contains("Top"));
+                }
             }
         }
 
@@ -1452,7 +1468,7 @@ namespace OKO.IntegrationTests
                 Call(ctrl1, "ExecuteFormatAction", "Decimals");
                 Require(promptCount == 2);
 
-                // 2. NumberFormatsOnly branch: registers all 43 distinct formats via transient style, leaves 0 styles & 0 palette writes
+                // 2. NumberFormatsOnly branch: registers all 49 distinct formats (including bn) via transient style, leaves 0 styles & 0 palette writes
                 var h2 = new FakeExcelFinanceHarness(@"C:\Temp\BookSilent.xlsx", "BookSilent.xlsx");
                 object ctrl2 = Create("Excel", "ExcelController", h2.App);
                 int promptCount2 = 0;
@@ -1465,9 +1481,13 @@ namespace OKO.IntegrationTests
                 Require(promptCount2 == 1);
                 Require(h2.TransientStylesAdded == 1 && h2.TransientStylesDeleted == 1);
                 Require(h2.Styles.Count == 0 && h2.PaletteWrites.Count == 0);
-                Require(h2.AssignedTransientFormats.Count == 43);
+                Require(h2.AssignedTransientFormats.Count == 49);
                 Require(h2.AssignedTransientFormats.Contains("#,##0.0000_);(#,##0.0000);\"-\"_);@_)"));
+                Require(h2.AssignedTransientFormats.Contains("#,##0.00,,,\"bn\"_);(#,##0.00,,,\"bn\");\"-\"_);@_)"));
+                Require(h2.AssignedTransientFormats.Contains("#,##0.0,,,\"bn\"_);(#,##0.0,,,\"bn\");\"-\"_);@_)"));
+                Require(h2.AssignedTransientFormats.Contains("#,##0,,,\"bn\"_);(#,##0,,,\"bn\");\"-\"_);@_)"));
                 Require(h2.AssignedTransientFormats.Contains("[Black]#,##0.00,,\"m\"_);[Red](#,##0.00,,\"m\");[Black]\"-\"_);[Magenta]@_)"));
+                Require(h2.AssignedTransientFormats.Contains("[Black]#,##0.00,,,\"bn\"_);[Red](#,##0.00,,,\"bn\");[Black]\"-\"_);[Magenta]@_)"));
                 Require(Convert.ToString(h2.CustomProps["OKOFinanceFormatMode"].Values["Value"]) == "Silent");
                 Require(Convert.ToString(h2.Cell.Values["NumberFormat"]).Contains("\"m\""));
 
@@ -1507,6 +1527,20 @@ namespace OKO.IntegrationTests
                 });
                 Call(ctrl4, "ExecuteFormatAction", "ScaleMillions");
                 Require(promptCount4 == 0 && Convert.ToString(h4.Cell.Values["NumberFormat"]).Contains("\"m\""));
+
+                // 5. Pressing an OKO Formats button when scope target is unavailable (e.g. TableColumn outside a table) still prompts to set up Silent/Styles instead of being disabled
+                var h5 = new FakeExcelFinanceHarness(@"C:\Temp\BookOutOfScope.xlsx", "BookOutOfScope.xlsx");
+                object ctrl5 = Create("Excel", "ExcelController", h5.App);
+                Call(ctrl5, "SetScopeByTag", "TableColumn");
+                int promptCount5 = 0;
+                UiPrompts.AutomationHook = new FinancePromptHook(() =>
+                {
+                    promptCount5++;
+                    return new FinanceFormatPromptResult { Action = FinanceFormatPromptAction.NumberFormatsOnly };
+                });
+                Call(ctrl5, "ExecuteFormatAction", "ScaleThousands");
+                Require(promptCount5 == 1 && h5.TransientStylesAdded == 1 && h5.AssignedTransientFormats.Count == 49);
+                Require(Convert.ToString(h5.CustomProps["OKOFinanceFormatMode"].Values["Value"]) == "Silent");
             }
             finally
             {

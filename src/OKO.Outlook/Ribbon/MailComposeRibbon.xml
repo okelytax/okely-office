@@ -98,9 +98,9 @@
           <button id="btnOlBtDec" label="Gap -0.1" imageMso="LineSpacingGallery" onAction="OnBulletAction" tag="BtDec" screentip="Bullet-to-text gap -0.1 cm" supertip="Decrease bullet-to-text gap by 0.10 cm while keeping hanging lines aligned." />
           <button id="btnOlBulletOff" label="Off" imageMso="ClearFormatting" onAction="OnBulletAction" tag="Off" screentip="Remove bullets" supertip="Remove bullet markers while preserving current paragraph indents." />
           <button id="btnOlBulletProfile" label="Profile default" imageMso="BulletsGalleryWord" onAction="OnBulletAction" tag="ProfileDefault" getEnabled="GetBulletProfileEnabled" getVisible="GetBrandProfileVisible" supertip="Apply bullet marker and gap geometry from the installed external profile." />
-          <button id="btnOlTopLeft" label="Top Left" imageMso="AlignLeft" onAction="OnAlignAction" tag="TopLeft" screentip="Top Left (cycles vertical)" supertip="Left-align selected text and cycle cell vertical alignment starting at Top." />
-          <button id="btnOlCentre" label="Centre" imageMso="AlignCenter" onAction="OnAlignAction" tag="Centre" screentip="Centre (cycles vertical)" supertip="Centre-align selected text and cycle cell vertical alignment starting at Top." />
-          <button id="btnOlTopRight" label="Top Right" imageMso="AlignRight" onAction="OnAlignAction" tag="TopRight" screentip="Top Right (cycles vertical)" supertip="Right-align selected text and cycle cell vertical alignment starting at Top." />
+          <button id="btnOlTopLeft" label="Top Left" imageMso="AlignLeft" onAction="OnAlignAction" tag="TopLeft" screentip="Top Left" supertip="Left-align selected text and set table-cell vertical alignment to Top." />
+          <button id="btnOlCentre" label="Centre" imageMso="AlignCenter" onAction="OnAlignAction" tag="Centre" screentip="Centre" supertip="Centre-align selected text and set table-cell vertical alignment to Middle." />
+          <button id="btnOlTopRight" label="Top Right" imageMso="AlignRight" onAction="OnAlignAction" tag="TopRight" screentip="Top Right" supertip="Right-align selected text and set table-cell vertical alignment to Top." />
         </group>
 
         <!-- Profile Colours (Text/Fill inline with swatches; hidden until valid profile installed) -->

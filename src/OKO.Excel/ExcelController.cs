@@ -135,6 +135,7 @@ namespace OKO.Excel
                     _appEventsSink = new ExcelAppEventsSink(this);
                     _appEventsSubscription = ComEventSubscription.TryAdvise((object)_app, ExcelAppEventsSink.AppEventsGuid, _appEventsSink);
                 }
+                InvalidateRibbon();
             }
             catch { }
         }

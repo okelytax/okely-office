@@ -467,13 +467,13 @@ namespace OKO.Tests
             Assert.AreEqual(26, FinanceStyleCatalog.Build("$").Count);
 
             var distinct = FinanceStyleCatalog.BuildDistinctNumberFormats("$");
-            Assert.AreEqual(43, distinct.Count);
+            Assert.AreEqual(49, distinct.Count);
             Assert.IsFalse(distinct.Any(f => string.Equals(f, "General", StringComparison.OrdinalIgnoreCase)));
             Assert.AreEqual(distinct.Count, distinct.Distinct(StringComparer.Ordinal).Count());
             Assert.IsTrue(distinct.Contains("yyyy-mm-dd"));
             Assert.IsTrue(distinct.Any(f => f.Contains("\"m\"") && f.Contains("\"$\"")));
 
-            // Verify all 22 requested Ctrl+1 Silent formats (11 monochrome + 11 4-section coloured) are registered with OKO _) padding
+            // Verify all 28 requested Ctrl+1 Silent formats (14 monochrome + 14 4-section coloured, including b and bn) are registered with OKO _) padding
             string[] expectedSilentFormats =
             {
                 "#,##0.00%_);(#,##0.00%);\"-\"_);@_)",
@@ -486,6 +486,9 @@ namespace OKO.Tests
                 "#,##0,,\"m\"_);(#,##0,,\"m\");\"-\"_);@_)",
                 "#,##0.00,,,\"b\"_);(#,##0.00,,,\"b\");\"-\"_);@_)",
                 "#,##0,,,\"b\"_);(#,##0,,,\"b\");\"-\"_);@_)",
+                "#,##0.00,,,\"bn\"_);(#,##0.00,,,\"bn\");\"-\"_);@_)",
+                "#,##0.0,,,\"bn\"_);(#,##0.0,,,\"bn\");\"-\"_);@_)",
+                "#,##0,,,\"bn\"_);(#,##0,,,\"bn\");\"-\"_);@_)",
                 "#,##0.0000_);(#,##0.0000);\"-\"_);@_)",
                 "[Black]#,##0.00%_);[Red](#,##0.00%);[Black]\"-\"_);[Magenta]@_)",
                 "[Black]#,##0%_);[Red](#,##0%);[Black]\"-\"_);[Magenta]@_)",
@@ -497,6 +500,9 @@ namespace OKO.Tests
                 "[Black]#,##0,,\"m\"_);[Red](#,##0,,\"m\");[Black]\"-\"_);[Magenta]@_)",
                 "[Black]#,##0.00,,,\"b\"_);[Red](#,##0.00,,,\"b\");[Black]\"-\"_);[Magenta]@_)",
                 "[Black]#,##0,,,\"b\"_);[Red](#,##0,,,\"b\");[Black]\"-\"_);[Magenta]@_)",
+                "[Black]#,##0.00,,,\"bn\"_);[Red](#,##0.00,,,\"bn\");[Black]\"-\"_);[Magenta]@_)",
+                "[Black]#,##0.0,,,\"bn\"_);[Red](#,##0.0,,,\"bn\");[Black]\"-\"_);[Magenta]@_)",
+                "[Black]#,##0,,,\"bn\"_);[Red](#,##0,,,\"bn\");[Black]\"-\"_);[Magenta]@_)",
                 "[Black]#,##0.0000_);[Red](#,##0.0000);[Black]\"-\"_);[Magenta]@_)"
             };
             foreach (string fmt in expectedSilentFormats)
@@ -512,7 +518,7 @@ namespace OKO.Tests
             Assert.AreEqual("[Black]#,##0.00_);[Red](#,##0.00);[Black]\"nil\"_);[Magenta]@_)", zeroRes.OutputFormat);
 
             var gbp = FinanceStyleCatalog.BuildDistinctNumberFormats("£");
-            Assert.AreEqual(43, gbp.Count);
+            Assert.AreEqual(49, gbp.Count);
             Assert.IsTrue(gbp.Any(f => f.Contains("\"£\"")));
 
             Assert.AreEqual(FinanceFormatSetupMode.Ask, FinanceStyleCatalog.ParseSetupMode(null));

@@ -5,13 +5,13 @@
       <!-- Home tab: compact OKO Formats group positioned directly after Number -->
       <tab idMso="TabHome">
         <group id="okoHomeFormats" label="OKO Formats" insertAfterMso="GroupNumber">
-          <button id="homeThousands" getLabel="GetThousandsLabel" keytip="OK" imageMso="NumberFormatAccounting" onAction="OnFormatAction" tag="ScaleThousands" getEnabled="GetScopeTargetEnabled" screentip="Thousands" getSupertip="GetFormatSupertip" />
-          <button id="homeMillions" getLabel="GetMillionsLabel" keytip="OM" imageMso="NumberFormatAccounting" onAction="OnFormatAction" tag="ScaleMillions" getEnabled="GetScopeTargetEnabled" screentip="Millions" getSupertip="GetFormatSupertip" />
-          <button id="homeUnscaled" label="Unscaled" imageMso="ClearFormats" onAction="OnFormatAction" tag="Unscaled" getEnabled="GetScopeTargetEnabled" screentip="Unscaled" supertip="Remove display scaling and unit suffix while preserving decimals, currency, and negative convention." />
-          <button id="homeDecimals" getLabel="GetDecimalsLabel" keytip="OD" imageMso="DecimalsIncrease" onAction="OnFormatAction" tag="Decimals" getEnabled="GetScopeTargetEnabled" screentip="Decimals" getSupertip="GetFormatSupertip" />
-          <button id="homeNegatives" getLabel="GetNegativesLabel" keytip="ON" imageMso="AccountingFormat" onAction="OnFormatAction" tag="Negatives" getEnabled="GetScopeTargetEnabled" screentip="Negative style" getSupertip="GetFormatSupertip" />
-          <button id="homeCurrency" getLabel="GetCurrencyLabel" keytip="OS" imageMso="CurrencyFormat" onAction="OnFormatAction" tag="Currency" getEnabled="GetScopeTargetEnabled" screentip="Currency symbol" getSupertip="GetFormatSupertip" />
-          <menu id="homeZerosMenu" getLabel="GetZerosMenuLabel" keytip="OZ" imageMso="NumberFormatZero" getEnabled="GetScopeTargetEnabled" screentip="Zero display" supertip="Choose how zero values display (0, Dash, Nil, or Blank) without altering other sections.">
+          <button id="homeThousands" getLabel="GetThousandsLabel" keytip="OK" imageMso="NumberFormatAccounting" onAction="OnFormatAction" tag="ScaleThousands" screentip="Thousands" getSupertip="GetFormatSupertip" />
+          <button id="homeMillions" getLabel="GetMillionsLabel" keytip="OM" imageMso="NumberFormatAccounting" onAction="OnFormatAction" tag="ScaleMillions" screentip="Millions" getSupertip="GetFormatSupertip" />
+          <button id="homeUnscaled" label="Unscaled" imageMso="ClearFormats" onAction="OnFormatAction" tag="Unscaled" screentip="Unscaled" supertip="Remove display scaling and unit suffix while preserving decimals, currency, and negative convention." />
+          <button id="homeDecimals" getLabel="GetDecimalsLabel" keytip="OD" imageMso="DecimalsIncrease" onAction="OnFormatAction" tag="Decimals" screentip="Decimals" getSupertip="GetFormatSupertip" />
+          <button id="homeNegatives" getLabel="GetNegativesLabel" keytip="ON" imageMso="AccountingFormat" onAction="OnFormatAction" tag="Negatives" screentip="Negative style" getSupertip="GetFormatSupertip" />
+          <button id="homeCurrency" getLabel="GetCurrencyLabel" keytip="OS" imageMso="CurrencyFormat" onAction="OnFormatAction" tag="Currency" screentip="Currency symbol" getSupertip="GetFormatSupertip" />
+          <menu id="homeZerosMenu" getLabel="GetZerosMenuLabel" keytip="OZ" imageMso="NumberFormatZero" screentip="Zero display" supertip="Choose how zero values display (0, Dash, Nil, or Blank) without altering other sections.">
             <button id="homeZero0" label="0" onAction="OnZeroAction" tag="Zero" />
             <button id="homeZeroDash" label="Dash" onAction="OnZeroAction" tag="Dash" />
             <button id="homeZeroNil" label="Nil" onAction="OnZeroAction" tag="Nil" />
@@ -35,24 +35,24 @@
             <toggleButton id="homeMoreScopeTableColumn" label="Table Column" getPressed="GetMoreScopeTablePressed" onAction="OnMoreScopeToggle" tag="TableColumn" getEnabled="GetTableColumnScopeEnabled" />
             <toggleButton id="homeMoreScopePivot" label="Pivot Value Field" getPressed="GetMoreScopePivotPressed" onAction="OnMoreScopeToggle" tag="PivotValueField" getEnabled="GetPivotScopeEnabled" />
             <menuSeparator id="homeSepSpecial" title="Number-Format Tools" />
-            <button id="homeBtnBillions" getLabel="GetBillionsLabel" onAction="OnFormatAction" tag="ScaleBillions" getEnabled="GetScopeTargetEnabled" supertip="Cycle billions display scaling (b, bn, no suffix, unscaled)." />
-            <button id="homeBtnTrillions" getLabel="GetTrillionsLabel" onAction="OnFormatAction" tag="ScaleTrillions" getEnabled="GetScopeTargetEnabled" supertip="Cycle trillions display scaling (t, no suffix, unscaled)." />
-            <button id="homeBtnSuffixCase" label="Suffix case (m / M)" onAction="OnFormatAction" tag="SuffixCase" getEnabled="GetScopeTargetEnabled" supertip="Toggle lowercase vs uppercase scale suffixes (k/m/b/t vs K/M/B/T)." />
-            <button id="homeBtnSuffixSpacing" label="Suffix spacing (m / ' m')" onAction="OnFormatAction" tag="SuffixSpacing" getEnabled="GetScopeTargetEnabled" supertip="Toggle tight vs spaced scale suffixes (e.g. 1.0m vs 1.0 m)." />
-            <button id="homeBtnDrCr" label="Debit / Credit labels" onAction="OnFormatAction" tag="DrCr" getEnabled="GetScopeTargetEnabled" supertip="Cycle DR/CR accounting number-format labels on selected numbers." />
-            <button id="homeBtnArrows" label="Movement arrows" onAction="OnFormatAction" tag="Arrows" getEnabled="GetScopeTargetEnabled" supertip="Cycle upward/downward movement arrows for positive and negative values." />
+            <button id="homeBtnBillions" getLabel="GetBillionsLabel" onAction="OnFormatAction" tag="ScaleBillions" supertip="Cycle billions display scaling (b, bn, no suffix, unscaled)." />
+            <button id="homeBtnTrillions" getLabel="GetTrillionsLabel" onAction="OnFormatAction" tag="ScaleTrillions" supertip="Cycle trillions display scaling (t, no suffix, unscaled)." />
+            <button id="homeBtnSuffixCase" label="Suffix case (m / M)" onAction="OnFormatAction" tag="SuffixCase" supertip="Toggle lowercase vs uppercase scale suffixes (k/m/b/t vs K/M/B/T)." />
+            <button id="homeBtnSuffixSpacing" label="Suffix spacing (m / ' m')" onAction="OnFormatAction" tag="SuffixSpacing" supertip="Toggle tight vs spaced scale suffixes (e.g. 1.0m vs 1.0 m)." />
+            <button id="homeBtnDrCr" label="Debit / Credit labels" onAction="OnFormatAction" tag="DrCr" supertip="Cycle DR/CR accounting number-format labels on selected numbers." />
+            <button id="homeBtnArrows" label="Movement arrows" onAction="OnFormatAction" tag="Arrows" supertip="Cycle upward/downward movement arrows for positive and negative values." />
             <button id="homeBtnBasisPoints" label="Basis points..." onAction="OnFormatAction" tag="BasisPoints" supertip="Convert rates to/from basis points (with recovery sheet) or add a 'bps' display suffix." />
             <button id="homeBtnConvertAmounts" label="Convert amounts to text..." onAction="OnFormatAction" tag="ConvertAmountsToText" supertip="Preview and replace scaled currency amounts with compact text (backed up to OKO_Convert_Backup)." />
             <menuSeparator id="homeSepExplicit" title="Explicit Formats" />
-            <button id="homeExpFinanceDefault" label="Finance Default" onAction="OnFormatAction" tag="FinanceDefault" getEnabled="GetScopeTargetEnabled" />
-            <button id="homeExpGeneral" label="General" onAction="OnFormatAction" tag="General" getEnabled="GetScopeTargetEnabled" />
-            <button id="homeExpNum0" label="Number 0 dp" onAction="OnFormatAction" tag="Number0Dp" getEnabled="GetScopeTargetEnabled" />
-            <button id="homeExpNum2" label="Number 2 dp" onAction="OnFormatAction" tag="Number2Dp" getEnabled="GetScopeTargetEnabled" />
-            <button id="homeExpCurr0" label="Currency 0 dp" onAction="OnFormatAction" tag="Currency0Dp" getEnabled="GetScopeTargetEnabled" />
-            <button id="homeExpCurr2" label="Currency 2 dp" onAction="OnFormatAction" tag="Currency2Dp" getEnabled="GetScopeTargetEnabled" />
-            <button id="homeExpPct0" label="Percent 0 dp" onAction="OnFormatAction" tag="Percent0Dp" getEnabled="GetScopeTargetEnabled" />
-            <button id="homeExpPct2" label="Percent 2 dp" onAction="OnFormatAction" tag="Percent2Dp" getEnabled="GetScopeTargetEnabled" />
-            <button id="homeExpDate" label="ISO Date (yyyy-mm-dd)" onAction="OnFormatAction" tag="DateFormat" getEnabled="GetScopeTargetEnabled" />
+            <button id="homeExpFinanceDefault" label="Finance Default" onAction="OnFormatAction" tag="FinanceDefault" />
+            <button id="homeExpGeneral" label="General" onAction="OnFormatAction" tag="General" />
+            <button id="homeExpNum0" label="Number 0 dp" onAction="OnFormatAction" tag="Number0Dp" />
+            <button id="homeExpNum2" label="Number 2 dp" onAction="OnFormatAction" tag="Number2Dp" />
+            <button id="homeExpCurr0" label="Currency 0 dp" onAction="OnFormatAction" tag="Currency0Dp" />
+            <button id="homeExpCurr2" label="Currency 2 dp" onAction="OnFormatAction" tag="Currency2Dp" />
+            <button id="homeExpPct0" label="Percent 0 dp" onAction="OnFormatAction" tag="Percent0Dp" />
+            <button id="homeExpPct2" label="Percent 2 dp" onAction="OnFormatAction" tag="Percent2Dp" />
+            <button id="homeExpDate" label="ISO Date (yyyy-mm-dd)" onAction="OnFormatAction" tag="DateFormat" />
             <menuSeparator id="homeSepReplace" title="Format Replacement" />
             <toggleButton id="homeTglReplaceMatching" label="Replace matching formats" getPressed="GetReplaceMatchingPressed" onAction="OnReplaceMatchingToggle" />
             <toggleButton id="homeTglReplaceAllSheets" label="All sheets" getPressed="GetReplaceAllSheetsPressed" onAction="OnReplaceAllSheetsToggle" getEnabled="GetReplaceMatchingPressed" />
@@ -79,7 +79,7 @@
           <button id="homeCfClearAll" label="Clear All" imageMso="ConditionalFormattingClearMenu" onAction="OnConditionalAction" tag="ClearAll" screentip="Clear conditional formats" supertip="Delete all conditional-formatting rules intersecting the selected areas." />
           <button id="homeAddNames" label="Add Names" imageMso="NameDefine" onAction="OnLambdaAction" tag="AddNames" screentip="Add workbook defined names" supertip="Open the 29-name LAMBDA library picker with automatic dependency checks and rollback." />
           <button id="homeFinanceStyles" label="Finance Styles" imageMso="AccountingFormat" onAction="OnStyleAction" tag="LoadFinanceStyles" screentip="Load 26 __ finance styles" supertip="Add or update the 26 __ number-format-only workbook styles without changing workbook palette colours." />
-          <button id="homeFinanceSilent" label="Finance Silent" imageMso="NumberFormatsDialog" onAction="OnStyleAction" tag="LoadFinanceSilent" screentip="Finance Silent (Ctrl+1)" supertip="Register 43 custom finance number formats into Format Cells (Ctrl+1 -&gt; Custom) for this session without adding Cell Styles or changing workbook palette colours." />
+          <button id="homeFinanceSilent" label="Finance Silent" imageMso="NumberFormatsDialog" onAction="OnStyleAction" tag="LoadFinanceSilent" screentip="Finance Silent (Ctrl+1)" supertip="Register 49 custom finance number formats into Format Cells (Ctrl+1 -&gt; Custom) for this session without adding Cell Styles or changing workbook palette colours." />
           <button id="homePrepareSave" label="Prepare and Save" imageMso="FileSave" onAction="OnToolAction" tag="PrepareAndSave" screentip="Prepare and Save" supertip="Position every worksheet to A1 top-left across open windows and save the workbook." />
           <button id="homeGridlines" label="Gridlines" imageMso="GridlinesExcel" onAction="OnToolAction" tag="Gridlines" screentip="Toggle gridlines" supertip="Toggle worksheet gridlines consistently across every worksheet in the active workbook." />
           <button id="homeInspect" label="Inspect" imageMso="Info" onAction="OnToolAction" tag="Inspect" screentip="Inspect selection" supertip="Show number format, style, alignment, wrapping, font, and active profile details for the selection." />
@@ -97,16 +97,16 @@
             <item id="scopeTableColumn" label="Table Column" />
             <item id="scopePivotValueField" label="Pivot Value Field" />
           </dropDown>
-          <button id="btnThousands" getLabel="GetThousandsLabel" keytip="K" imageMso="NumberFormatAccounting" onAction="OnFormatAction" tag="ScaleThousands" getEnabled="GetScopeTargetEnabled" screentip="Thousands" getSupertip="GetFormatSupertip" />
-          <button id="btnMillions" getLabel="GetMillionsLabel" keytip="M" imageMso="NumberFormatAccounting" onAction="OnFormatAction" tag="ScaleMillions" getEnabled="GetScopeTargetEnabled" screentip="Millions" getSupertip="GetFormatSupertip" />
-          <button id="btnBillions" getLabel="GetBillionsLabel" keytip="B" imageMso="NumberFormatAccounting" onAction="OnFormatAction" tag="ScaleBillions" getEnabled="GetScopeTargetEnabled" screentip="Billions" getSupertip="GetFormatSupertip" />
-          <button id="btnTrillions" getLabel="GetTrillionsLabel" keytip="T" imageMso="NumberFormatAccounting" onAction="OnFormatAction" tag="ScaleTrillions" getEnabled="GetScopeTargetEnabled" screentip="Trillions" getSupertip="GetFormatSupertip" />
-          <button id="btnUnscaled" label="Unscaled" keytip="U" imageMso="ClearFormats" onAction="OnFormatAction" tag="Unscaled" getEnabled="GetScopeTargetEnabled" screentip="Unscaled" supertip="Remove display scaling and unit suffix while preserving decimals, currency, and negative convention." />
-          <button id="btnDecimals" getLabel="GetDecimalsLabel" keytip="D" imageMso="DecimalsIncrease" onAction="OnFormatAction" tag="Decimals" getEnabled="GetScopeTargetEnabled" screentip="Decimals" getSupertip="GetFormatSupertip" />
-          <button id="btnDateFormat" label="Date" keytip="I" imageMso="DateAndTimeInsert" onAction="OnFormatAction" tag="DateFormat" getEnabled="GetScopeTargetEnabled" screentip="ISO Date" supertip="Apply yyyy-mm-dd date formatting." />
-          <button id="btnNegatives" getLabel="GetNegativesLabel" keytip="N" imageMso="AccountingFormat" onAction="OnFormatAction" tag="Negatives" getEnabled="GetScopeTargetEnabled" screentip="Negative style" getSupertip="GetFormatSupertip" />
-          <button id="btnCurrency" getLabel="GetCurrencyLabel" imageMso="CurrencyFormat" onAction="OnFormatAction" tag="Currency" getEnabled="GetScopeTargetEnabled" screentip="Currency symbol" getSupertip="GetFormatSupertip" />
-          <menu id="mnuZeros" getLabel="GetZerosMenuLabel" keytip="Z" imageMso="NumberFormatZero" getEnabled="GetScopeTargetEnabled" screentip="Zero display" supertip="Set how zero values render (0, Dash, Nil, Blank).">
+          <button id="btnThousands" getLabel="GetThousandsLabel" keytip="K" imageMso="NumberFormatAccounting" onAction="OnFormatAction" tag="ScaleThousands" screentip="Thousands" getSupertip="GetFormatSupertip" />
+          <button id="btnMillions" getLabel="GetMillionsLabel" keytip="M" imageMso="NumberFormatAccounting" onAction="OnFormatAction" tag="ScaleMillions" screentip="Millions" getSupertip="GetFormatSupertip" />
+          <button id="btnBillions" getLabel="GetBillionsLabel" keytip="B" imageMso="NumberFormatAccounting" onAction="OnFormatAction" tag="ScaleBillions" screentip="Billions" getSupertip="GetFormatSupertip" />
+          <button id="btnTrillions" getLabel="GetTrillionsLabel" keytip="T" imageMso="NumberFormatAccounting" onAction="OnFormatAction" tag="ScaleTrillions" screentip="Trillions" getSupertip="GetFormatSupertip" />
+          <button id="btnUnscaled" label="Unscaled" keytip="U" imageMso="ClearFormats" onAction="OnFormatAction" tag="Unscaled" screentip="Unscaled" supertip="Remove display scaling and unit suffix while preserving decimals, currency, and negative convention." />
+          <button id="btnDecimals" getLabel="GetDecimalsLabel" keytip="D" imageMso="DecimalsIncrease" onAction="OnFormatAction" tag="Decimals" screentip="Decimals" getSupertip="GetFormatSupertip" />
+          <button id="btnDateFormat" label="Date" keytip="I" imageMso="DateAndTimeInsert" onAction="OnFormatAction" tag="DateFormat" screentip="ISO Date" supertip="Apply yyyy-mm-dd date formatting." />
+          <button id="btnNegatives" getLabel="GetNegativesLabel" keytip="N" imageMso="AccountingFormat" onAction="OnFormatAction" tag="Negatives" screentip="Negative style" getSupertip="GetFormatSupertip" />
+          <button id="btnCurrency" getLabel="GetCurrencyLabel" imageMso="CurrencyFormat" onAction="OnFormatAction" tag="Currency" screentip="Currency symbol" getSupertip="GetFormatSupertip" />
+          <menu id="mnuZeros" getLabel="GetZerosMenuLabel" keytip="Z" imageMso="NumberFormatZero" screentip="Zero display" supertip="Set how zero values render (0, Dash, Nil, Blank).">
             <button id="btnZero0" label="0" onAction="OnZeroAction" tag="Zero" />
             <button id="btnZeroDash" label="Dash" onAction="OnZeroAction" tag="Dash" />
             <button id="btnZeroNil" label="Nil" onAction="OnZeroAction" tag="Nil" />
@@ -121,22 +121,22 @@
             <toggleButton id="moreScopeTableColumn" label="Table Column" getPressed="GetMoreScopeTablePressed" onAction="OnMoreScopeToggle" tag="TableColumn" getEnabled="GetTableColumnScopeEnabled" />
             <toggleButton id="moreScopePivot" label="Pivot Value Field" getPressed="GetMoreScopePivotPressed" onAction="OnMoreScopeToggle" tag="PivotValueField" getEnabled="GetPivotScopeEnabled" />
             <menuSeparator id="sepMoreSpecial" title="Number-Format Tools" />
-            <button id="btnSuffixCase" label="Suffix case (m / M)" onAction="OnFormatAction" tag="SuffixCase" getEnabled="GetScopeTargetEnabled" supertip="Toggle lowercase vs uppercase scale suffixes (k/m/b/t vs K/M/B/T)." />
-            <button id="btnSuffixSpacing" label="Suffix spacing (m / ' m')" onAction="OnFormatAction" tag="SuffixSpacing" getEnabled="GetScopeTargetEnabled" supertip="Toggle tight vs spaced scale suffixes (e.g. 1.0m vs 1.0 m)." />
-            <button id="btnDrCr" label="Debit / Credit labels" onAction="OnFormatAction" tag="DrCr" getEnabled="GetScopeTargetEnabled" supertip="Cycle DR/CR accounting number-format labels on selected numbers." />
-            <button id="btnArrows" label="Movement arrows" onAction="OnFormatAction" tag="Arrows" getEnabled="GetScopeTargetEnabled" supertip="Cycle upward/downward movement arrows for positive and negative values." />
+            <button id="btnSuffixCase" label="Suffix case (m / M)" onAction="OnFormatAction" tag="SuffixCase" supertip="Toggle lowercase vs uppercase scale suffixes (k/m/b/t vs K/M/B/T)." />
+            <button id="btnSuffixSpacing" label="Suffix spacing (m / ' m')" onAction="OnFormatAction" tag="SuffixSpacing" supertip="Toggle tight vs spaced scale suffixes (e.g. 1.0m vs 1.0 m)." />
+            <button id="btnDrCr" label="Debit / Credit labels" onAction="OnFormatAction" tag="DrCr" supertip="Cycle DR/CR accounting number-format labels on selected numbers." />
+            <button id="btnArrows" label="Movement arrows" onAction="OnFormatAction" tag="Arrows" supertip="Cycle upward/downward movement arrows for positive and negative values." />
             <button id="btnBasisPoints" label="Basis points..." onAction="OnFormatAction" tag="BasisPoints" supertip="Convert rates to/from basis points (with recovery sheet) or add a 'bps' display suffix." />
             <button id="btnMoreCentreAcross" label="Centre Across" onAction="OnAlignAction" tag="CentreAcross" supertip="Toggle Centre Across Selection without merging cells." />
             <button id="btnConvertAmounts" label="Convert amounts to text..." onAction="OnFormatAction" tag="ConvertAmountsToText" supertip="Preview and replace scaled currency amounts with compact text (backed up to OKO_Convert_Backup)." />
             <menuSeparator id="sepMoreExplicit" title="Explicit Formats" />
-            <button id="btnExpFinanceDefault" label="Finance Default" onAction="OnFormatAction" tag="FinanceDefault" getEnabled="GetScopeTargetEnabled" />
-            <button id="btnExpGeneral" label="General" onAction="OnFormatAction" tag="General" getEnabled="GetScopeTargetEnabled" />
-            <button id="btnExpNum0" label="Number 0 dp" onAction="OnFormatAction" tag="Number0Dp" getEnabled="GetScopeTargetEnabled" />
-            <button id="btnExpNum2" label="Number 2 dp" onAction="OnFormatAction" tag="Number2Dp" getEnabled="GetScopeTargetEnabled" />
-            <button id="btnExpCurr0" label="Currency 0 dp" onAction="OnFormatAction" tag="Currency0Dp" getEnabled="GetScopeTargetEnabled" />
-            <button id="btnExpCurr2" label="Currency 2 dp" onAction="OnFormatAction" tag="Currency2Dp" getEnabled="GetScopeTargetEnabled" />
-            <button id="btnExpPct0" label="Percent 0 dp" onAction="OnFormatAction" tag="Percent0Dp" getEnabled="GetScopeTargetEnabled" />
-            <button id="btnExpPct2" label="Percent 2 dp" onAction="OnFormatAction" tag="Percent2Dp" getEnabled="GetScopeTargetEnabled" />
+            <button id="btnExpFinanceDefault" label="Finance Default" onAction="OnFormatAction" tag="FinanceDefault" />
+            <button id="btnExpGeneral" label="General" onAction="OnFormatAction" tag="General" />
+            <button id="btnExpNum0" label="Number 0 dp" onAction="OnFormatAction" tag="Number0Dp" />
+            <button id="btnExpNum2" label="Number 2 dp" onAction="OnFormatAction" tag="Number2Dp" />
+            <button id="btnExpCurr0" label="Currency 0 dp" onAction="OnFormatAction" tag="Currency0Dp" />
+            <button id="btnExpCurr2" label="Currency 2 dp" onAction="OnFormatAction" tag="Currency2Dp" />
+            <button id="btnExpPct0" label="Percent 0 dp" onAction="OnFormatAction" tag="Percent0Dp" />
+            <button id="btnExpPct2" label="Percent 2 dp" onAction="OnFormatAction" tag="Percent2Dp" />
             <menuSeparator id="sepMoreReplace" title="Format Replacement" />
             <toggleButton id="tglReplaceMatching" label="Replace matching formats" getPressed="GetReplaceMatchingPressed" onAction="OnReplaceMatchingToggle" />
             <toggleButton id="tglReplaceAllSheets" label="All sheets" getPressed="GetReplaceAllSheetsPressed" onAction="OnReplaceAllSheetsToggle" getEnabled="GetReplaceMatchingPressed" />
@@ -147,7 +147,7 @@
         <group id="grpModelStyles" label="Model Styles">
           <gallery idMso="CellStylesGallery" size="large" />
           <menu id="mnuFinanceFormats" label="Finance Formats" imageMso="AccountingFormat" screentip="Finance number formats &amp; styles" supertip="Register finance custom number formats silently in Format Cells (Ctrl+1) or load the 26 __ finance Cell Styles.">
-            <button id="btnFinanceSilent" label="Finance Silent (Ctrl+1)" imageMso="NumberFormatsDialog" onAction="OnStyleAction" tag="LoadFinanceSilent" screentip="Finance Silent (Ctrl+1)" supertip="Register 43 custom finance number formats into Format Cells (Ctrl+1 -&gt; Custom) for this session without adding Cell Styles or changing workbook palette colours." />
+            <button id="btnFinanceSilent" label="Finance Silent (Ctrl+1)" imageMso="NumberFormatsDialog" onAction="OnStyleAction" tag="LoadFinanceSilent" screentip="Finance Silent (Ctrl+1)" supertip="Register 49 custom finance number formats into Format Cells (Ctrl+1 -&gt; Custom) for this session without adding Cell Styles or changing workbook palette colours." />
             <button id="btnFinanceStyles" label="Finance Styles (__*)" imageMso="AccountingFormat" onAction="OnStyleAction" tag="LoadFinanceStyles" screentip="Load 26 __ finance styles" supertip="Add or update the 26 __ number-format-only workbook styles without changing workbook palette colours." />
             <menuSeparator id="sepFinancePref" title="First-Click Default" />
             <button id="btnResetFinancePrompt" getLabel="GetFinancePromptPrefLabel" getEnabled="GetFinancePromptResetEnabled" onAction="OnStyleAction" tag="ResetFinanceFormatPrompt" screentip="Reset OKO Formats prompt" supertip="Clear any remembered OKO Formats preference so new workbooks ask again between Number Formats Only, Finance Styles, and Format Selection Only." />

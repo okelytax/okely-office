@@ -153,7 +153,6 @@ namespace OKO.Excel
         public bool GetMoreScopePivotPressed(IRibbonControl control) => Controller.GetScopeSelectedId() == "scopePivotValueField";
         public bool GetTableColumnScopeEnabled(IRibbonControl control) => Controller.IsTableColumnScopeAvailable();
         public bool GetPivotScopeEnabled(IRibbonControl control) => Controller.IsPivotScopeAvailable();
-        public bool GetScopeTargetEnabled(IRibbonControl control) => Controller.IsActiveScopeTargetValid();
         public void OnMoreScopeToggle(IRibbonControl control, bool pressed) { if (pressed) Controller.SetScopeByTag(control.Tag); }
 
         public string GetThousandsLabel(IRibbonControl control) => Controller.GetScaleButtonLabel(1);

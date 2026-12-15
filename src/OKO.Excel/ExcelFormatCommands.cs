@@ -288,7 +288,7 @@ namespace OKO.Excel
                 return;
             }
 
-            if (_ctrl.IsActiveScopeTargetValid() && !_ctrl.EnsureFinanceFormatSetupForCurrentWorkbook())
+            if (!_ctrl.EnsureFinanceFormatSetupForCurrentWorkbook())
             {
                 return;
             }
@@ -372,7 +372,7 @@ namespace OKO.Excel
             {
                 return;
             }
-            if (_ctrl.IsActiveScopeTargetValid() && !_ctrl.EnsureFinanceFormatSetupForCurrentWorkbook())
+            if (!_ctrl.EnsureFinanceFormatSetupForCurrentWorkbook())
             {
                 return;
             }
@@ -786,7 +786,7 @@ namespace OKO.Excel
 
             if (choice == BasisPointsChoice.DisplaySuffixOnly)
             {
-                if (_ctrl.IsActiveScopeTargetValid() && !_ctrl.EnsureFinanceFormatSetupForCurrentWorkbook())
+                if (!_ctrl.EnsureFinanceFormatSetupForCurrentWorkbook())
                 {
                     return;
                 }

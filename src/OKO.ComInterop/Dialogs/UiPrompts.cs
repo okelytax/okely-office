@@ -734,9 +734,10 @@ namespace OKO.ComInterop.Dialogs
                     Height = 22,
                     Checked = true
                 };
+                int silentCount = OKO.Core.Excel.FinanceStyleCatalog.BuildDistinctNumberFormats().Count;
                 var lblSilentDesc = new Label
                 {
-                    Text = "Registers 43 custom finance number formats into Format Cells (Ctrl+1 -> Custom) for this session without adding Cell Styles or changing workbook palette colours.",
+                    Text = $"Registers {silentCount} custom finance number formats into Format Cells (Ctrl+1 -> Custom) for this session without adding Cell Styles or changing workbook palette colours.",
                     ForeColor = Color.DimGray,
                     Font = smallFont,
                     Left = 36,

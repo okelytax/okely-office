@@ -101,13 +101,13 @@ namespace OKO.Core.Excel
 
         /// <summary>
         /// Additional Ctrl+1 Custom number formats registered by Finance Silent beyond the 26 __* Cell Styles:
-        /// thousands-comma percentages, 0dp/2dp scaled k/m/b, 4dp precision, and 4-section
+        /// thousands-comma percentages, 0dp/1dp/2dp scaled k/m/b/bn, 4dp precision, and 4-section
         /// [Black] positive / [Red] negative / [Black] "-" zero / [Magenta] text counterparts,
         /// normalized to OKO's standard _) right-edge alignment.
         /// </summary>
         private static readonly string[] SilentAdditionalNumberFormats =
         {
-            // Monochrome additions (0dp/2dp unscaled already included from __0 / __0.00)
+            // Monochrome additions (0dp/2dp unscaled and 1dp k/m/b/t already included from __* styles)
             "#,##0.00%_);(#,##0.00%);\"-\"_);@_)",
             "#,##0%_);(#,##0%);\"-\"_);@_)",
             "#,##0.00,\"k\"_);(#,##0.00,\"k\");\"-\"_);@_)",
@@ -116,6 +116,9 @@ namespace OKO.Core.Excel
             "#,##0,,\"m\"_);(#,##0,,\"m\");\"-\"_);@_)",
             "#,##0.00,,,\"b\"_);(#,##0.00,,,\"b\");\"-\"_);@_)",
             "#,##0,,,\"b\"_);(#,##0,,,\"b\");\"-\"_);@_)",
+            "#,##0.00,,,\"bn\"_);(#,##0.00,,,\"bn\");\"-\"_);@_)",
+            "#,##0.0,,,\"bn\"_);(#,##0.0,,,\"bn\");\"-\"_);@_)",
+            "#,##0,,,\"bn\"_);(#,##0,,,\"bn\");\"-\"_);@_)",
             "#,##0.0000_);(#,##0.0000);\"-\"_);@_)",
 
             // 4-section coloured variants: [Black] positive ; [Red] negative ; [Black] "-" zero ; [Magenta] text
@@ -129,6 +132,9 @@ namespace OKO.Core.Excel
             "[Black]#,##0,,\"m\"_);[Red](#,##0,,\"m\");[Black]\"-\"_);[Magenta]@_)",
             "[Black]#,##0.00,,,\"b\"_);[Red](#,##0.00,,,\"b\");[Black]\"-\"_);[Magenta]@_)",
             "[Black]#,##0,,,\"b\"_);[Red](#,##0,,,\"b\");[Black]\"-\"_);[Magenta]@_)",
+            "[Black]#,##0.00,,,\"bn\"_);[Red](#,##0.00,,,\"bn\");[Black]\"-\"_);[Magenta]@_)",
+            "[Black]#,##0.0,,,\"bn\"_);[Red](#,##0.0,,,\"bn\");[Black]\"-\"_);[Magenta]@_)",
+            "[Black]#,##0,,,\"bn\"_);[Red](#,##0,,,\"bn\");[Black]\"-\"_);[Magenta]@_)",
             "[Black]#,##0.0000_);[Red](#,##0.0000);[Black]\"-\"_);[Magenta]@_)"
         };
 

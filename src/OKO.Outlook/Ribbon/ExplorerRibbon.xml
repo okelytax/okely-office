@@ -60,9 +60,9 @@
             <button id="btnExpPasteTableFmt" label="Paste Format" onAction="OnTablePresetAction" tag="PasteTableFormat" screentip="Paste Table Format" supertip="Apply the last copied table format to the target table in one undoable step." />
             <button id="btnExpSetDefaultTable" label="Set Default..." onAction="OnTablePresetAction" tag="SetDefaultTable" screentip="Set Default Table" supertip="Choose the default table preset for All programs or individually for Outlook, Word, and PowerPoint." />
             <menuSeparator id="sepExpAlign" />
-            <button id="btnExpTopLeft" label="Top Left" onAction="OnAlignAction" tag="TopLeft" supertip="Left-align text and cycle cell vertical alignment starting at Top." />
-            <button id="btnExpCentre" label="Centre" onAction="OnAlignAction" tag="Centre" supertip="Centre-align text and cycle cell vertical alignment starting at Top." />
-            <button id="btnExpTopRight" label="Top Right" onAction="OnAlignAction" tag="TopRight" supertip="Right-align text and cycle cell vertical alignment starting at Top." />
+            <button id="btnExpTopLeft" label="Top Left" onAction="OnAlignAction" tag="TopLeft" supertip="Left-align text and set table-cell vertical alignment to Top." />
+            <button id="btnExpCentre" label="Centre" onAction="OnAlignAction" tag="Centre" supertip="Centre-align text and set table-cell vertical alignment to Middle." />
+            <button id="btnExpTopRight" label="Top Right" onAction="OnAlignAction" tag="TopRight" supertip="Right-align text and set table-cell vertical alignment to Top." />
           </menu>
           <dynamicMenu id="mnuExpTablePresets" label="Table Presets" imageMso="TableStyleGallery" getContent="GetTablePresetsMenuXml" invalidateContentOnDrop="true" getEnabled="GetInlineEditorEnabled" screentip="Table Presets" supertip="Apply saved table presets, save the selected inline table to the toolbar, set per-program defaults, or manage presets." />
         </group>
