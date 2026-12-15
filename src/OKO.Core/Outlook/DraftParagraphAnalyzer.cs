@@ -194,5 +194,21 @@ namespace OKO.Core.Outlook
             for (int i = 0; i < output.Count; i++) output[i].Index = i;
             return output;
         }
+
+        /// <summary>
+        /// Computes the exclusive end offset of content pasted into a Word document range,
+        /// accounting for replaced selection length (including Ctrl+A selections that reach
+        /// the un-deletable final paragraph mark at <paramref name="beforeDocEnd"/> - 1).
+        /// </summary>
+        public static int ComputeInsertedRangeEnd(int insertStart, int originalSelectionEnd, int beforeDocEnd, int afterDocEnd)
+        {
+            int safeStart = Math.Max(0, insertStart);
+            int maxBeforeContentEnd = Math.Max(0, beforeDocEnd - 1);
+            int effectiveOrigEnd = Math.Min(Math.Max(safeStart, originalSelectionEnd), maxBeforeContentEnd);
+            int replacedLen = Math.Max(0, effectiveOrigEnd - safeStart);
+            int computedEnd = safeStart + replacedLen + (afterDocEnd - beforeDocEnd);
+            int maxAfterContentEnd = Math.Max(0, afterDocEnd - 1);
+            return Math.Min(maxAfterContentEnd, Math.Max(safeStart, computedEnd));
+        }
     }
 }

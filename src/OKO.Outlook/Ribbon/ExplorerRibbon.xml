@@ -41,6 +41,7 @@
         <!-- Inline Reply Formatting -->
         <group id="grpExpInlineFmt" label="Inline Reply Formatting">
           <button id="btnExpPasteFmt" label="Paste &amp;&amp; Format" size="large" imageMso="Paste" onAction="OnDraftAction" tag="PasteFormat" getEnabled="GetInlineEditorEnabled" supertip="Paste onto a blank body line in the active inline reply and format text and tables." />
+          <button id="btnExpPasteFmtOverwrite" label="Paste &amp;&amp; Format (Overwrite)" size="large" imageMso="PasteSpecial" onAction="OnDraftAction" tag="PasteFormatOverwrite" getEnabled="GetInlineEditorEnabled" screentip="Paste &amp; Format (Overwrite)" supertip="Replace the current selection (or paste at the cursor) in the active inline reply and format inserted text and tables." />
           <button id="btnExpFormatSel" label="Format Selection" size="large" imageMso="FormatPainter" onAction="OnDraftAction" tag="FormatSelection" getEnabled="GetInlineEditorEnabled" supertip="Format selected inline-reply text or the table at the cursor." />
           <button id="btnExpSpacing0" label="Spacing 0" imageMso="LineSpacingGallery" onAction="OnEditorAction" tag="Spacing0" getEnabled="GetInlineEditorEnabled" />
           <button id="btnExpIndent0" label="Indent 0" imageMso="IndentDecreaseWord" onAction="OnEditorAction" tag="Indent0" getEnabled="GetInlineEditorEnabled" />

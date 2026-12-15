@@ -44,6 +44,34 @@ namespace OKO.Tests
         }
 
         [Test]
+        public static void ComputeInsertedRangeEndHandlesBlankInsertShorterLongerSameAndWholeDocOverwrite()
+        {
+            // Blank line insert (collapsed caret): [10, 10) -> paste 20 chars -> [10, 30)
+            Assert.AreEqual(30, DraftParagraphAnalyzer.ComputeInsertedRangeEnd(10, 10, 50, 70));
+
+            // Overwrite 50-char selection [10, 60) with shorter 20-char text -> doc shrinks 100 -> 70 -> [10, 30)
+            Assert.AreEqual(30, DraftParagraphAnalyzer.ComputeInsertedRangeEnd(10, 60, 100, 70));
+
+            // Overwrite 50-char selection [10, 60) with longer 80-char text -> doc grows 100 -> 130 -> [10, 90)
+            Assert.AreEqual(90, DraftParagraphAnalyzer.ComputeInsertedRangeEnd(10, 60, 100, 130));
+
+            // Overwrite 50-char selection [10, 60) with equal-length 50-char text -> doc stays 100 -> [10, 60)
+            Assert.AreEqual(60, DraftParagraphAnalyzer.ComputeInsertedRangeEnd(10, 60, 100, 100));
+
+            // Ctrl+A whole-doc selection [0, 100) (final \r at 99 is un-deletable) replaced with 20 chars -> afterDocEnd=21 -> [0, 20)
+            Assert.AreEqual(20, DraftParagraphAnalyzer.ComputeInsertedRangeEnd(0, 100, 100, 21));
+
+            // Empty doc [0, 0) (beforeDocEnd=1) -> paste 15 chars -> afterDocEnd=16 -> [0, 15)
+            Assert.AreEqual(15, DraftParagraphAnalyzer.ComputeInsertedRangeEnd(0, 0, 1, 16));
+
+            // Selection reaching end of doc [10, 20) (beforeDocEnd=20, 9 replaceable chars) replaced with 5 chars -> afterDocEnd=16 -> [10, 15)
+            Assert.AreEqual(15, DraftParagraphAnalyzer.ComputeInsertedRangeEnd(10, 20, 20, 16));
+
+            // Zero-length insert clamps cleanly to insertStart
+            Assert.AreEqual(10, DraftParagraphAnalyzer.ComputeInsertedRangeEnd(10, 60, 100, 50));
+        }
+
+        [Test]
         public static void NumericColumnAnalyzerRightAlignsAmountsMarksNaAsTextAndPreservesIds()
         {
             // Genuine numeric column with parentheses, currency, and allowed placeholders (-, –, —, nil, empty)

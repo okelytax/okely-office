@@ -32,7 +32,11 @@ namespace OKO.Outlook
 
             if (tag == "PasteFormat")
             {
-                RunPasteAndFormat(ctx);
+                RunPasteAndFormat(ctx, allowOverwrite: false);
+            }
+            else if (tag == "PasteFormatOverwrite")
+            {
+                RunPasteAndFormat(ctx, allowOverwrite: true);
             }
             else if (tag == "FormatSelection")
             {
@@ -55,40 +59,46 @@ namespace OKO.Outlook
             }
         }
 
-        private void RunPasteAndFormat(EditableDraftContext ctx)
+        private void RunPasteAndFormat(EditableDraftContext ctx, bool allowOverwrite)
         {
+            string dialogTitle = allowOverwrite ? "OKO - Paste & Format (Overwrite)" : "OKO - Paste & Format";
             dynamic doc = ctx.WordDocument;
             dynamic sel = doc.Application.Selection;
 
             if (!IsMainBodyTextSelection(sel))
             {
-                UiPrompts.ShowWarning("OKO - Paste & Format",
-                    "Place the cursor on a blank line in the main email body (not inside a header, footer, or shape).");
+                UiPrompts.ShowWarning(dialogTitle,
+                    allowOverwrite
+                        ? "Select text or place the cursor in the main email body (not inside a header, footer, or shape)."
+                        : "Place the cursor on a blank line in the main email body (not inside a header, footer, or shape).");
                 return;
             }
 
-            // Require caret on a blank body line (collapsed selection on an empty paragraph)
             int start = Convert.ToInt32(sel.Start);
             int end = Convert.ToInt32(sel.End);
-            if (end != start)
+            if (!allowOverwrite)
             {
-                UiPrompts.ShowWarning("OKO - Paste & Format",
-                    "Place the caret on an empty body line before using Paste & Format.");
-                return;
-            }
+                // Require caret on a blank body line (collapsed selection on an empty paragraph)
+                if (end != start)
+                {
+                    UiPrompts.ShowWarning(dialogTitle,
+                        "Place the caret on an empty body line before using Paste & Format.");
+                    return;
+                }
 
-            string currentParaText = string.Empty;
-            try { currentParaText = Convert.ToString(sel.Paragraphs[1].Range.Text) ?? string.Empty; } catch { }
-            if (!DraftParagraphAnalyzer.IsBlankText(currentParaText))
-            {
-                UiPrompts.ShowWarning("OKO - Paste & Format",
-                    "Paste & Format requires a blank body line so existing draft text is never altered.");
-                return;
+                string currentParaText = string.Empty;
+                try { currentParaText = Convert.ToString(sel.Paragraphs[1].Range.Text) ?? string.Empty; } catch { }
+                if (!DraftParagraphAnalyzer.IsBlankText(currentParaText))
+                {
+                    UiPrompts.ShowWarning(dialogTitle,
+                        "Paste & Format requires a blank body line so existing draft text is never altered.");
+                    return;
+                }
             }
 
             if (!ClipboardHelper.HasAnyPasteableContent(out bool hasRich, out bool hasPlain))
             {
-                UiPrompts.ShowWarning("OKO - Paste & Format", "Clipboard does not contain pasteable text or rich content.");
+                UiPrompts.ShowWarning(dialogTitle, "Clipboard does not contain pasteable text or rich content.");
                 return;
             }
 
@@ -97,20 +107,26 @@ namespace OKO.Outlook
             if (string.IsNullOrWhiteSpace(destFont))
             {
                 try { destFont = Convert.ToString(sel.Font.Name); } catch { }
+                if (string.IsNullOrWhiteSpace(destFont))
+                {
+                    try { destFont = Convert.ToString(doc.Range(start, start).Font.Name); } catch { }
+                }
                 if (string.IsNullOrWhiteSpace(destFont)) destFont = "Calibri";
             }
             float bodySizePt = _ctrl.Profile.GetOutlookMailFontSizePt();
 
             if (!_ctrl.TryRevalidateEditableDraftForMutation(ctx, out string recheckReason))
             {
-                UiPrompts.ShowWarning("OKO - Paste & Format", recheckReason);
+                UiPrompts.ShowWarning(dialogTitle, recheckReason);
                 return;
             }
 
-            RunWithUndo((object)doc, "OKO Paste & Format", () =>
+            string undoName = allowOverwrite ? "OKO Paste & Format (Overwrite)" : "OKO Paste & Format";
+            RunWithUndo((object)doc, undoName, () =>
             {
                 int beforeLen = Convert.ToInt32(doc.Content.End);
                 int insertStart = Convert.ToInt32(sel.Start);
+                int origEnd = Convert.ToInt32(sel.End);
 
                 if (hasRich)
                 {
@@ -129,7 +145,7 @@ namespace OKO.Outlook
                 }
 
                 int afterLen = Convert.ToInt32(doc.Content.End);
-                int insertEnd = Math.Min(afterLen - 1, Math.Max(insertStart, insertStart + (afterLen - beforeLen)));
+                int insertEnd = DraftParagraphAnalyzer.ComputeInsertedRangeEnd(insertStart, origEnd, beforeLen, afterLen);
                 if (insertEnd > insertStart)
                 {
                     dynamic insertedRange = doc.Range(insertStart, insertEnd);

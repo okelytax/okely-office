@@ -6,6 +6,7 @@
       <tab idMso="TabNewMailMessage">
         <group id="grpComposeHomeDraftFmt" label="OKO Draft Formatting">
           <button id="btnComposeHomePasteFmt" label="Paste &amp;&amp; Format" size="large" imageMso="Paste" onAction="OnDraftAction" tag="PasteFormat" getEnabled="GetDraftFormatEnabled" supertip="Paste onto a blank line and format text and tables." />
+          <button id="btnComposeHomePasteFmtOverwrite" label="Paste &amp;&amp; Format (Overwrite)" imageMso="PasteSpecial" onAction="OnDraftAction" tag="PasteFormatOverwrite" getEnabled="GetDraftFormatEnabled" screentip="Paste &amp; Format (Overwrite)" supertip="Replace the current selection (or paste at the cursor) and format inserted text and tables in one undoable step." />
           <button id="btnComposeHomeFormatSel" label="Format Selection" imageMso="FormatPainter" onAction="OnDraftAction" tag="FormatSelection" getEnabled="GetDraftFormatEnabled" supertip="Format selected draft text or the table at the cursor." />
         </group>
         <group id="grpComposeHomePrompts" label="OKO Prompts">
@@ -26,6 +27,7 @@
         <!-- Draft Formatting -->
         <group id="grpOlDraftFmt" label="Draft Formatting">
           <button id="btnOlPasteFormat" label="Paste &amp;&amp; Format" keytip="PF" size="large" imageMso="Paste" onAction="OnDraftAction" tag="PasteFormat" getEnabled="GetDraftFormatEnabled" screentip="Paste &amp; Format" supertip="Paste onto a blank body line and format inserted text and tables with single spacing, blank separators, and clean table rules." />
+          <button id="btnOlPasteFormatOverwrite" label="Paste &amp;&amp; Format (Overwrite)" keytip="PO" size="large" imageMso="PasteSpecial" onAction="OnDraftAction" tag="PasteFormatOverwrite" getEnabled="GetDraftFormatEnabled" screentip="Paste &amp; Format (Overwrite)" supertip="Replace the current selection (or paste at the cursor) and format inserted text and tables with single spacing, blank separators, and clean table rules." />
           <button id="btnOlFormatSel" label="Format Selection" keytip="FS" size="large" imageMso="FormatPainter" onAction="OnDraftAction" tag="FormatSelection" getEnabled="GetDraftFormatEnabled" screentip="Format Selection" supertip="Format selected draft body text or the table containing the cursor while leaving surrounding text untouched." />
         </group>
 

@@ -149,10 +149,25 @@ namespace OKO.ComInterop
             }
         }
 
+        /// <summary>
+        /// Optional deterministic hook for automated safe regression tests so they never read or mutate the host clipboard.
+        /// Returns Tuple(hasRichOrHtml, hasPlainText).
+        /// </summary>
+        public static Func<Tuple<bool, bool>> AutomationPasteProbe { get; set; }
+
         public static bool HasAnyPasteableContent(out bool hasRichOrHtml, out bool hasPlainText)
         {
             hasRichOrHtml = false;
             hasPlainText = false;
+            Func<Tuple<bool, bool>> probe = AutomationPasteProbe;
+            if (probe != null)
+            {
+                Tuple<bool, bool> result = probe();
+                if (result == null) return false;
+                hasRichOrHtml = result.Item1;
+                hasPlainText = result.Item2;
+                return hasRichOrHtml || hasPlainText;
+            }
             try
             {
                 hasRichOrHtml = Clipboard.ContainsData(DataFormats.Html) || Clipboard.ContainsData(DataFormats.Rtf);

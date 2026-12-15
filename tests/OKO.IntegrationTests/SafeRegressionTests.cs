@@ -7,6 +7,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Xml.Linq;
+using OKO.ComInterop;
 using OKO.ComInterop.Dialogs;
 using OKO.Core;
 using OKO.Core.Excel;
@@ -80,6 +81,7 @@ namespace OKO.IntegrationTests
                 Check(ctx, "Outlook", "Custom .txt and .md prompt loading via OutlookController updates tooltip, exports, and resets cleanly to defaults", OutlookCustomPromptImportAndReset);
                 Check(ctx, "Outlook", "Approval removes current Outlook user from proposed Cc on received mail", ApprovalRemovesCurrentUserFromCc);
                 Check(ctx, "Outlook", "Safe Reply All preserves To/Cc recipients, adds non-send Bcc guard, discards on failure, and blocks drafts/Outbox", SafeReplyAllPreservesRecipientsAndAddsBccGuard);
+                Check(ctx, "Outlook", "Paste & Format (Overwrite) replaces selections, formats exact pasted range, preserves blank-line PasteFormat, and enforces guards", PasteFormatOverwriteReplacesSelectionFormatsInsertedRangeAndRespectsGuards);
                 Check(ctx, "Outlook", "Prompt MSG writer enforces UTF-8, flushes detached copy before SaveAs, verifies read-back, and deletes corrupt exports", PromptMsgWriterSyncsUtf8SavesDetachedCopyAndVerifiesReadBack);
                 Check(ctx, "Outlook", "Session export folder uses Windows IFileOpenDialog folder picker, opens at current folder, preserves cancel, and supports Reset to Downloads", OutlookSaveFolderUsesModernWindowsFolderPickerAndPreservesCancelAndReset);
                 UiPrompts.ClearLastNotification();
@@ -274,17 +276,34 @@ namespace OKO.IntegrationTests
             }));
             Require(!expHomeTab.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "ManagePrompts"));
             Require(expOkoTab.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "ManagePrompts"));
+            var expInlineOverwrite = expOkoTab.Descendants(ns + "button").Single(b => (string)b.Attribute("tag") == "PasteFormatOverwrite");
+            Require((string)expInlineOverwrite.Attribute("label") == "Paste && Format (Overwrite)" &&
+                (string)expInlineOverwrite.Attribute("imageMso") == "PasteSpecial" &&
+                (string)expInlineOverwrite.Attribute("getEnabled") == "GetInlineEditorEnabled" &&
+                (string)expInlineOverwrite.Parent.Attribute("id") == "grpExpInlineFmt");
 
-            // Compose (Drafting): NO Approval or Safe Reply All button; Load Prompts present on BOTH TabNewMailMessage and okoOlComposeTab
+            // Compose (Drafting): NO Approval or Safe Reply All button; Paste & Format (Overwrite) in BOTH Draft Formatting groups; Load Prompts on BOTH tabs
             var cmpDoc = XDocument.Parse(olCmpXml);
             var cmpMsgTab = cmpDoc.Descendants(ns + "tab").Single(t => (string)t.Attribute("idMso") == "TabNewMailMessage");
             var cmpOkoTab = cmpDoc.Descendants(ns + "tab").Single(t => (string)t.Attribute("id") == "okoOlComposeTab");
             Require(!cmpDoc.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "Approval" || (string)b.Attribute("tag") == "SafeReplyAll"));
+            var cmpHomeOverwrite = cmpMsgTab.Descendants(ns + "button").Single(b => (string)b.Attribute("tag") == "PasteFormatOverwrite");
+            Require((string)cmpHomeOverwrite.Attribute("label") == "Paste && Format (Overwrite)" &&
+                (string)cmpHomeOverwrite.Attribute("imageMso") == "PasteSpecial" &&
+                (string)cmpHomeOverwrite.Attribute("getEnabled") == "GetDraftFormatEnabled" &&
+                (string)cmpHomeOverwrite.Attribute("size") != "large" &&
+                (string)cmpHomeOverwrite.Parent.Attribute("label") == "OKO Draft Formatting");
+            var cmpOkoOverwrite = cmpOkoTab.Descendants(ns + "button").Single(b => (string)b.Attribute("tag") == "PasteFormatOverwrite");
+            Require((string)cmpOkoOverwrite.Attribute("label") == "Paste && Format (Overwrite)" &&
+                (string)cmpOkoOverwrite.Attribute("imageMso") == "PasteSpecial" &&
+                (string)cmpOkoOverwrite.Attribute("getEnabled") == "GetDraftFormatEnabled" &&
+                (string)cmpOkoOverwrite.Parent.Attribute("label") == "Draft Formatting");
             Require(cmpMsgTab.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "ManagePrompts"));
             Require(cmpOkoTab.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "ManagePrompts"));
 
-            // Reading: Approval + Safe Reply All stacked compactly in Approval group on both TabReadMessage and okoOlReadTab; Load Prompts on okoOlReadTab (not TabReadMessage)
+            // Reading: Approval + Safe Reply All stacked compactly in Approval group on both TabReadMessage and okoOlReadTab; NO paste controls; Load Prompts on okoOlReadTab
             var readDoc = XDocument.Parse(olReadXml);
+            Require(!readDoc.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "PasteFormat" || (string)b.Attribute("tag") == "PasteFormatOverwrite"));
             var readMsgTab = readDoc.Descendants(ns + "tab").Single(t => (string)t.Attribute("idMso") == "TabReadMessage");
             var readOkoTab = readDoc.Descendants(ns + "tab").Single(t => (string)t.Attribute("id") == "okoOlReadTab");
             var readApprovals = readDoc.Descendants(ns + "button").Where(b => (string)b.Attribute("tag") == "Approval").ToList();
@@ -590,6 +609,182 @@ namespace OKO.IntegrationTests
                 Call(controller, "ExecuteExportOrApprovalAction", "SafeReplyAll", new FakeCom().Value("Class", 34).Value("CurrentFolder", inbox).Value("Selection", new FakeList(draft, outboxItem)));
 
                 Require(blockedReplyAllCalls == 0);
+            }
+        }
+
+        private static void PasteFormatOverwriteReplacesSelectionFormatsInsertedRangeAndRespectsGuards()
+        {
+            var store = MakeStore("outbox-paste-overwrite");
+            var drafts = MakeFolder("Drafts", "drafts-paste-overwrite", store);
+            var outbox = MakeFolder("Outbox", "outbox-paste-overwrite", store);
+            var inbox = MakeFolder("Inbox", "inbox-paste-overwrite", store);
+
+            Tuple<int[], List<string>, List<Tuple<int, int>>> wirePasteWord(
+                FakeMailHarness mailHarness, string pastedText, int selStart, int selEnd, int initialDocEnd)
+            {
+                // counts: [0]=PasteAndFormat(16), [1]=PasteAndFormat(22), [2]=Paste(), [3]=UndoEnds
+                int[] counts = new int[4];
+                var undoNames = new List<string>();
+                var formattedRanges = new List<Tuple<int, int>>();
+
+                var content = (FakeCom)mailHarness.Word.Document.Values["Content"];
+                content.Values["End"] = initialDocEnd;
+                mailHarness.Word.Selection.Values["Start"] = selStart;
+                mailHarness.Word.Selection.Values["End"] = selEnd;
+
+                var existingRange = (FakeCom)mailHarness.Word.Document.Methods["Range"](new object[] { 0, 0 });
+                mailHarness.Word.Document.Method("Range", args =>
+                {
+                    int s = Convert.ToInt32(args[0]);
+                    int e = Convert.ToInt32(args[1]);
+                    if (e > s) formattedRanges.Add(Tuple.Create(s, e));
+                    return existingRange;
+                });
+
+                var wordApp = (FakeCom)mailHarness.Word.Document.Values["Application"];
+                var undoRec = (FakeCom)wordApp.Values["UndoRecord"];
+                undoRec.Method("StartCustomRecord", args =>
+                {
+                    mailHarness.Word.UndoStarts++;
+                    undoNames.Add(Convert.ToString(args[0]));
+                    return null;
+                });
+                undoRec.Method("EndCustomRecord", args => { counts[3]++; return null; });
+
+                Action simulatePaste = () =>
+                {
+                    int curDocEnd = Convert.ToInt32(content.Values["End"]);
+                    int s = Convert.ToInt32(mailHarness.Word.Selection.Values["Start"]);
+                    int e = Convert.ToInt32(mailHarness.Word.Selection.Values["End"]);
+                    int replaced = Math.Max(0, Math.Min(e, Math.Max(0, curDocEnd - 1)) - s);
+                    int nextDocEnd = curDocEnd - replaced + pastedText.Length;
+                    content.Values["End"] = nextDocEnd;
+                    mailHarness.Word.Selection.Values["Start"] = s + pastedText.Length;
+                    mailHarness.Word.Selection.Values["End"] = s + pastedText.Length;
+                };
+
+                mailHarness.Word.Selection.Method("PasteAndFormat", args =>
+                {
+                    int mode = Convert.ToInt32(args[0]);
+                    if (mode == 16) counts[0]++;
+                    else if (mode == 22) counts[1]++;
+                    simulatePaste();
+                    return null;
+                });
+                mailHarness.Word.Selection.Method("Paste", args => { counts[2]++; simulatePaste(); return null; });
+
+                return Tuple.Create(counts, undoNames, formattedRanges);
+            }
+
+            try
+            {
+                // 1. Standard PasteFormat still refuses selected text & non-blank lines; PasteFormatOverwrite replaces 50-char selection with shorter 20-char rich text and formats exact [10, 30)
+                ClipboardHelper.AutomationPasteProbe = () => Tuple.Create(true, true);
+                {
+                    var draft = MakeMailHarness(outbox, entryId: "", sent: false, submitted: false, bodyFormat: 2, bodyText: "Existing draft paragraph");
+                    var state = wirePasteWord(draft, "12345678901234567890", selStart: 10, selEnd: 60, initialDocEnd: 100);
+                    object controller = Create("Outlook", "OutlookController", new FakeCom());
+
+                    // Blank-line PasteFormat must still block non-empty selection
+                    Call(controller, "ExecuteDraftAction", "PasteFormat", draft.Inspector);
+                    Require(state.Item1[0] == 0 && state.Item1[1] == 0 && draft.Word.UndoStarts == 0);
+                    Require((UiPrompts.LastNotification ?? "").Contains("empty body line"));
+
+                    // Overwrite replaces [10, 60) with 20 chars -> doc shrinks 100 -> 70 -> formats exact [10, 30) under single Undo record
+                    Call(controller, "ExecuteDraftAction", "PasteFormatOverwrite", draft.Inspector);
+                    Require(state.Item1[0] == 1 && state.Item1[1] == 0 && state.Item1[2] == 0);
+                    Require(draft.Word.UndoStarts == 1 && state.Item1[3] == 1);
+                    Require(state.Item2.Count == 1 && state.Item2[0] == "OKO Paste & Format (Overwrite)");
+                    Require(state.Item3.Any(r => r.Item1 == 10 && r.Item2 == 30));
+                    Require(draft.Word.FormatWrites > 0 && draft.SaveCalls == 0 && draft.SendCalls == 0);
+                }
+
+                // 2. Non-blank collapsed caret with plain-text clipboard: PasteFormat blocks, PasteFormatOverwrite inserts via PasteAndFormat(22) and formats exact range
+                ClipboardHelper.AutomationPasteProbe = () => Tuple.Create(false, true);
+                {
+                    var draft = MakeMailHarness(drafts, entryId: "draft-nonblank-1", sent: false, submitted: false, bodyFormat: 2, bodyText: "Existing line text");
+                    var state = wirePasteWord(draft, "Inserted plain", selStart: 5, selEnd: 5, initialDocEnd: 25);
+                    object controller = Create("Outlook", "OutlookController", new FakeCom());
+
+                    Call(controller, "ExecuteDraftAction", "PasteFormat", draft.Inspector);
+                    Require(state.Item1[1] == 0 && draft.Word.UndoStarts == 0);
+                    Require((UiPrompts.LastNotification ?? "").Contains("blank body line"));
+
+                    Call(controller, "ExecuteDraftAction", "PasteFormatOverwrite", draft.Inspector);
+                    Require(state.Item1[0] == 0 && state.Item1[1] == 1 && draft.Word.UndoStarts == 1 && state.Item1[3] == 1);
+                    Require(state.Item3.Any(r => r.Item1 == 5 && r.Item2 == 19));
+                }
+
+                // 3. Inline reply in Inbox Explorer supports PasteFormatOverwrite; Ctrl+A whole-doc replacement formats exact [0, 12)
+                ClipboardHelper.AutomationPasteProbe = () => Tuple.Create(true, false);
+                {
+                    var inlineDraft = MakeMailHarness(outbox, entryId: "", sent: false, submitted: false, bodyFormat: 2, bodyText: "Old inline body");
+                    var state = wirePasteWord(inlineDraft, "Fresh reply!", selStart: 0, selEnd: 40, initialDocEnd: 40);
+                    var explorer = new FakeCom()
+                        .Value("Class", 34)
+                        .Value("CurrentFolder", inbox)
+                        .Value("ActiveInlineResponse", inlineDraft.Mail)
+                        .Value("ActiveInlineResponseWordEditor", inlineDraft.Word.Document);
+                    object controller = Create("Outlook", "OutlookController", new FakeCom());
+
+                    Call(controller, "ExecuteDraftAction", "PasteFormatOverwrite", explorer);
+                    Require(state.Item1[0] == 1 && inlineDraft.Word.UndoStarts == 1 && state.Item1[3] == 1);
+                    Require(state.Item3.Any(r => r.Item1 == 0 && r.Item2 == 12));
+                }
+
+                // 4. Empty clipboard refuses BEFORE pasting or mutating selected text
+                ClipboardHelper.AutomationPasteProbe = () => Tuple.Create(false, false);
+                {
+                    var draft = MakeMailHarness(drafts, entryId: "draft-empty-clip", sent: false, submitted: false);
+                    var state = wirePasteWord(draft, "unused", selStart: 0, selEnd: 10, initialDocEnd: 30);
+                    object controller = Create("Outlook", "OutlookController", new FakeCom());
+
+                    Call(controller, "ExecuteDraftAction", "PasteFormatOverwrite", draft.Inspector);
+                    Require(state.Item1[0] == 0 && state.Item1[1] == 0 && state.Item1[2] == 0 && draft.Word.UndoStarts == 0);
+                    Require((UiPrompts.LastNotification ?? "").Contains("Clipboard"));
+                }
+
+                // 5. Non-body selection (header/shape), persisted Outbox, Submitted=True, sent mail, and mid-flight Submitted transition all fail closed
+                ClipboardHelper.AutomationPasteProbe = () => Tuple.Create(true, true);
+                {
+                    object controller = Create("Outlook", "OutlookController", new FakeCom());
+
+                    // Header StoryType=2
+                    var hdrDraft = MakeMailHarness(drafts, entryId: "draft-hdr", sent: false, submitted: false);
+                    var hdrState = wirePasteWord(hdrDraft, "text", 0, 5, 20);
+                    hdrDraft.Word.Selection.Values["StoryType"] = 2;
+                    Call(controller, "ExecuteDraftAction", "PasteFormatOverwrite", hdrDraft.Inspector);
+                    Require(hdrState.Item1[0] == 0 && hdrDraft.Word.UndoStarts == 0);
+
+                    // Persisted Outbox item
+                    var queued = MakeMailHarness(outbox, entryId: "persisted-ob-paste", sent: false, submitted: false);
+                    var qState = wirePasteWord(queued, "text", 0, 5, 20);
+                    Call(controller, "ExecuteDraftAction", "PasteFormatOverwrite", queued.Inspector);
+                    Require(qState.Item1[0] == 0 && queued.Word.UndoStarts == 0);
+
+                    // Submitted=True
+                    var sub = MakeMailHarness(drafts, entryId: "sub-paste", sent: false, submitted: true);
+                    var subState = wirePasteWord(sub, "text", 0, 5, 20);
+                    Call(controller, "ExecuteDraftAction", "PasteFormatOverwrite", sub.Inspector);
+                    Require(subState.Item1[0] == 0 && sub.Word.UndoStarts == 0);
+
+                    // Sent/received mail
+                    var sentMail = MakeMailHarness(inbox, entryId: "rx-paste", sent: true, submitted: false);
+                    var sentState = wirePasteWord(sentMail, "text", 0, 5, 20);
+                    Call(controller, "ExecuteDraftAction", "PasteFormatOverwrite", sentMail.Inspector);
+                    Require(sentState.Item1[0] == 0 && sentMail.Word.UndoStarts == 0);
+
+                    // Mid-flight transition to Submitted=True during clipboard probe before RunWithUndo
+                    var midFlight = MakeMailHarness(outbox, entryId: "", sent: false, submitted: false);
+                    var midState = wirePasteWord(midFlight, "text", 0, 5, 20);
+                    ClipboardHelper.AutomationPasteProbe = () => { midFlight.Mail.Values["Submitted"] = true; return Tuple.Create(true, true); };
+                    Call(controller, "ExecuteDraftAction", "PasteFormatOverwrite", midFlight.Inspector);
+                    Require(midState.Item1[0] == 0 && midFlight.Word.UndoStarts == 0);
+                }
+            }
+            finally
+            {
+                ClipboardHelper.AutomationPasteProbe = null;
             }
         }
 
@@ -2062,6 +2257,7 @@ namespace OKO.IntegrationTests
                 Require(!(bool)Call(controller, "IsEditableDraftAvailable", explorer));
                 Require(!(bool)Call(controller, "IsInlineDraftAvailable", explorer));
                 Call(controller, "ExecuteDraftAction", "FormatSelection", explorer);
+                Call(controller, "ExecuteDraftAction", "PasteFormatOverwrite", explorer);
                 Call(controller, "ExecuteEditorAction", "Spacing0", explorer);
                 Call(controller, "ExecuteExportOrApprovalAction", "Approval", explorer);
                 Call(controller, "ExecuteExportOrApprovalAction", "SafeReplyAll", explorer);
