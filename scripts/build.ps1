@@ -2,7 +2,7 @@
 param(
     [ValidateSet('Release', 'Debug')]
     [string]$Configuration = 'Release',
-    [string]$Version = '2026-12-14',
+    [string]$Version = '2026-12-15',
     [string]$BuildDate = ([DateTimeOffset]::UtcNow.ToString('yyyy-MM-dd')),
     [string]$DotNetPath = ''
 )
