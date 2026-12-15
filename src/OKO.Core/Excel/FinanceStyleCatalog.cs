@@ -104,9 +104,42 @@ namespace OKO.Core.Excel
         }
 
         /// <summary>
-        /// Returns the distinct non-General number-format codes from the Finance catalog in catalog order.
-        /// Used by Finance Silent to register custom formats into Excel's Format Cells (Ctrl+1) table
-        /// without adding workbook Cell Styles.
+        /// Additional Ctrl+1 Custom number formats registered by Finance Silent beyond the 26 __* Cell Styles:
+        /// thousands-comma percentages, 0dp/2dp scaled k/m/b, 4dp precision, and 4-section
+        /// [Black] positive / [Red] negative / [Black] "-" zero / [Magenta] text counterparts,
+        /// normalized to OKO's standard _) right-edge alignment.
+        /// </summary>
+        private static readonly string[] SilentAdditionalNumberFormats =
+        {
+            // Monochrome additions (0dp/2dp unscaled already included from __0 / __0.00)
+            "#,##0.00%_);(#,##0.00%);\"-\"_);@_)",
+            "#,##0%_);(#,##0%);\"-\"_);@_)",
+            "#,##0.00,\"k\"_);(#,##0.00,\"k\");\"-\"_);@_)",
+            "#,##0,\"k\"_);(#,##0,\"k\");\"-\"_);@_)",
+            "#,##0.00,,\"m\"_);(#,##0.00,,\"m\");\"-\"_);@_)",
+            "#,##0,,\"m\"_);(#,##0,,\"m\");\"-\"_);@_)",
+            "#,##0.00,,,\"b\"_);(#,##0.00,,,\"b\");\"-\"_);@_)",
+            "#,##0,,,\"b\"_);(#,##0,,,\"b\");\"-\"_);@_)",
+            "#,##0.0000_);(#,##0.0000);\"-\"_);@_)",
+
+            // 4-section coloured variants: [Black] positive ; [Red] negative ; [Black] "-" zero ; [Magenta] text
+            "[Black]#,##0.00%_);[Red](#,##0.00%);[Black]\"-\"_);[Magenta]@_)",
+            "[Black]#,##0%_);[Red](#,##0%);[Black]\"-\"_);[Magenta]@_)",
+            "[Black]#,##0.00_);[Red](#,##0.00);[Black]\"-\"_);[Magenta]@_)",
+            "[Black]#,##0_);[Red](#,##0);[Black]\"-\"_);[Magenta]@_)",
+            "[Black]#,##0.00,\"k\"_);[Red](#,##0.00,\"k\");[Black]\"-\"_);[Magenta]@_)",
+            "[Black]#,##0,\"k\"_);[Red](#,##0,\"k\");[Black]\"-\"_);[Magenta]@_)",
+            "[Black]#,##0.00,,\"m\"_);[Red](#,##0.00,,\"m\");[Black]\"-\"_);[Magenta]@_)",
+            "[Black]#,##0,,\"m\"_);[Red](#,##0,,\"m\");[Black]\"-\"_);[Magenta]@_)",
+            "[Black]#,##0.00,,,\"b\"_);[Red](#,##0.00,,,\"b\");[Black]\"-\"_);[Magenta]@_)",
+            "[Black]#,##0,,,\"b\"_);[Red](#,##0,,,\"b\");[Black]\"-\"_);[Magenta]@_)",
+            "[Black]#,##0.0000_);[Red](#,##0.0000);[Black]\"-\"_);[Magenta]@_)"
+        };
+
+        /// <summary>
+        /// Returns the distinct non-General number-format codes registered by Finance Silent into
+        /// Excel's Format Cells (Ctrl+1 -> Custom) table without adding workbook Cell Styles:
+        /// all distinct formats from the 26-style Finance catalog plus the expanded Ctrl+1 silent set.
         /// </summary>
         public static IReadOnlyList<string> BuildDistinctNumberFormats(string currencySymbol = "$")
         {
@@ -122,6 +155,13 @@ namespace OKO.Core.Excel
                 if (seen.Add(def.NumberFormat))
                 {
                     list.Add(def.NumberFormat);
+                }
+            }
+            foreach (string extra in SilentAdditionalNumberFormats)
+            {
+                if (seen.Add(extra))
+                {
+                    list.Add(extra);
                 }
             }
             return list;

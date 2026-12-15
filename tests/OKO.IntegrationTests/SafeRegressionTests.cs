@@ -1409,7 +1409,7 @@ namespace OKO.IntegrationTests
                 Call(ctrl1, "ExecuteFormatAction", "Decimals");
                 Require(promptCount == 2);
 
-                // 2. NumberFormatsOnly branch: registers all 23 distinct formats via transient style, leaves 0 styles & 0 palette writes
+                // 2. NumberFormatsOnly branch: registers all 43 distinct formats via transient style, leaves 0 styles & 0 palette writes
                 var h2 = new FakeExcelFinanceHarness(@"C:\Temp\BookSilent.xlsx", "BookSilent.xlsx");
                 object ctrl2 = Create("Excel", "ExcelController", h2.App);
                 int promptCount2 = 0;
@@ -1422,7 +1422,9 @@ namespace OKO.IntegrationTests
                 Require(promptCount2 == 1);
                 Require(h2.TransientStylesAdded == 1 && h2.TransientStylesDeleted == 1);
                 Require(h2.Styles.Count == 0 && h2.PaletteWrites.Count == 0);
-                Require(h2.AssignedTransientFormats.Count == 23);
+                Require(h2.AssignedTransientFormats.Count == 43);
+                Require(h2.AssignedTransientFormats.Contains("#,##0.0000_);(#,##0.0000);\"-\"_);@_)"));
+                Require(h2.AssignedTransientFormats.Contains("[Black]#,##0.00,,\"m\"_);[Red](#,##0.00,,\"m\");[Black]\"-\"_);[Magenta]@_)"));
                 Require(Convert.ToString(h2.CustomProps["OKOFinanceFormatMode"].Values["Value"]) == "Silent");
                 Require(Convert.ToString(h2.Cell.Values["NumberFormat"]).Contains("\"m\""));
 

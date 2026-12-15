@@ -1076,18 +1076,21 @@ namespace OKO.Core.Excel
                 }
             }
 
+            Match zeroColorMatch = LeadingColorToken.Match(sections[2]);
+            string zeroColorPrefix = zeroColorMatch.Success ? zeroColorMatch.Value : string.Empty;
+
             switch (mode)
             {
                 case ZeroDisplayMode.Zero:
                     int dp = DetectDecimalPlaces(sections[0]) ?? 2;
                     string core = dp == 0 ? "#,##0" : "#,##0." + new string('0', dp);
-                    sections[2] = core + "_)";
+                    sections[2] = zeroColorPrefix + core + "_)";
                     break;
                 case ZeroDisplayMode.Dash:
-                    sections[2] = "\"-\"_)";
+                    sections[2] = zeroColorPrefix + "\"-\"_)";
                     break;
                 case ZeroDisplayMode.Nil:
-                    sections[2] = "\"nil\"_)";
+                    sections[2] = zeroColorPrefix + "\"nil\"_)";
                     break;
                 case ZeroDisplayMode.Blank:
                     sections[2] = string.Empty;

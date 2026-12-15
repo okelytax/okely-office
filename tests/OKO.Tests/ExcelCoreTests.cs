@@ -398,15 +398,56 @@ namespace OKO.Tests
         [Test]
         public static void FinanceSilentDistinctFormatsAndSetupModeRoundTrip()
         {
+            // Finance Styles catalog remains strictly 26 __* styles
+            Assert.AreEqual(26, FinanceStyleCatalog.Build("$").Count);
+
             var distinct = FinanceStyleCatalog.BuildDistinctNumberFormats("$");
-            Assert.AreEqual(23, distinct.Count);
+            Assert.AreEqual(43, distinct.Count);
             Assert.IsFalse(distinct.Any(f => string.Equals(f, "General", StringComparison.OrdinalIgnoreCase)));
             Assert.AreEqual(distinct.Count, distinct.Distinct(StringComparer.Ordinal).Count());
             Assert.IsTrue(distinct.Contains("yyyy-mm-dd"));
             Assert.IsTrue(distinct.Any(f => f.Contains("\"m\"") && f.Contains("\"$\"")));
 
+            // Verify all 22 requested Ctrl+1 Silent formats (11 monochrome + 11 4-section coloured) are registered with OKO _) padding
+            string[] expectedSilentFormats =
+            {
+                "#,##0.00%_);(#,##0.00%);\"-\"_);@_)",
+                "#,##0%_);(#,##0%);\"-\"_);@_)",
+                "#,##0.00_);(#,##0.00);\"-\"_);@_)",
+                "#,##0_);(#,##0);\"-\"_);@_)",
+                "#,##0.00,\"k\"_);(#,##0.00,\"k\");\"-\"_);@_)",
+                "#,##0,\"k\"_);(#,##0,\"k\");\"-\"_);@_)",
+                "#,##0.00,,\"m\"_);(#,##0.00,,\"m\");\"-\"_);@_)",
+                "#,##0,,\"m\"_);(#,##0,,\"m\");\"-\"_);@_)",
+                "#,##0.00,,,\"b\"_);(#,##0.00,,,\"b\");\"-\"_);@_)",
+                "#,##0,,,\"b\"_);(#,##0,,,\"b\");\"-\"_);@_)",
+                "#,##0.0000_);(#,##0.0000);\"-\"_);@_)",
+                "[Black]#,##0.00%_);[Red](#,##0.00%);[Black]\"-\"_);[Magenta]@_)",
+                "[Black]#,##0%_);[Red](#,##0%);[Black]\"-\"_);[Magenta]@_)",
+                "[Black]#,##0.00_);[Red](#,##0.00);[Black]\"-\"_);[Magenta]@_)",
+                "[Black]#,##0_);[Red](#,##0);[Black]\"-\"_);[Magenta]@_)",
+                "[Black]#,##0.00,\"k\"_);[Red](#,##0.00,\"k\");[Black]\"-\"_);[Magenta]@_)",
+                "[Black]#,##0,\"k\"_);[Red](#,##0,\"k\");[Black]\"-\"_);[Magenta]@_)",
+                "[Black]#,##0.00,,\"m\"_);[Red](#,##0.00,,\"m\");[Black]\"-\"_);[Magenta]@_)",
+                "[Black]#,##0,,\"m\"_);[Red](#,##0,,\"m\");[Black]\"-\"_);[Magenta]@_)",
+                "[Black]#,##0.00,,,\"b\"_);[Red](#,##0.00,,,\"b\");[Black]\"-\"_);[Magenta]@_)",
+                "[Black]#,##0,,,\"b\"_);[Red](#,##0,,,\"b\");[Black]\"-\"_);[Magenta]@_)",
+                "[Black]#,##0.0000_);[Red](#,##0.0000);[Black]\"-\"_);[Magenta]@_)"
+            };
+            foreach (string fmt in expectedSilentFormats)
+            {
+                Assert.IsTrue(distinct.Contains(fmt), "Missing expected Finance Silent format: " + fmt);
+                Assert.AreEqual(4, NumberFormatEngine.SplitSections(fmt).Count);
+                Assert.IsTrue(NumberFormatEngine.IsSafeNumericFormat(fmt, out _), "Format must remain ribbon-transformable: " + fmt);
+            }
+
+            // Toggling Zero display on a 4-section coloured format preserves [Black] on section 3 and [Magenta]@_) on section 4
+            var zeroRes = NumberFormatEngine.SetZeroDisplayMode("[Black]#,##0.00_);[Red](#,##0.00);[Black]\"-\"_);[Magenta]@_)", ZeroDisplayMode.Nil);
+            Assert.IsFalse(zeroRes.Skipped);
+            Assert.AreEqual("[Black]#,##0.00_);[Red](#,##0.00);[Black]\"nil\"_);[Magenta]@_)", zeroRes.OutputFormat);
+
             var gbp = FinanceStyleCatalog.BuildDistinctNumberFormats("£");
-            Assert.AreEqual(23, gbp.Count);
+            Assert.AreEqual(43, gbp.Count);
             Assert.IsTrue(gbp.Any(f => f.Contains("\"£\"")));
 
             Assert.AreEqual(FinanceFormatSetupMode.Ask, FinanceStyleCatalog.ParseSetupMode(null));
