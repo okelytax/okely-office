@@ -3,7 +3,7 @@ param(
     [ValidateSet('Release', 'Debug')]
     [string]$Configuration = 'Release',
     [string]$Version = '2026-12-14',
-    [string]$BuildDate = ([TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTimeOffset]::UtcNow, 'W. Australia Standard Time').ToString('yyyy-MM-dd')),
+    [string]$BuildDate = ([DateTimeOffset]::UtcNow.ToString('yyyy-MM-dd')),
     [string]$DotNetPath = ''
 )
 
@@ -30,20 +30,20 @@ Write-Host "Using MSBuild: $msbuild"
 
 # 1. Build core libraries, all 4 desktop Office add-ins, and test projects
 $projects = @(
-    'src\OkelyOffice.Core\OkelyOffice.Core.csproj',
-    'src\OkelyOffice.ComInterop\OkelyOffice.ComInterop.csproj',
-    'src\OkelyOffice.Excel\OkelyOffice.Excel.csproj',
-    'src\OkelyOffice.Word\OkelyOffice.Word.csproj',
-    'src\OkelyOffice.PowerPoint\OkelyOffice.PowerPoint.csproj',
-    'src\OkelyOffice.Outlook\OkelyOffice.Outlook.csproj',
-    'tests\OkelyOffice.Tests\OkelyOffice.Tests.csproj',
-    'tests\OkelyOffice.IntegrationTests\OkelyOffice.IntegrationTests.csproj'
+    'src\OKO.Core\OKO.Core.csproj',
+    'src\OKO.ComInterop\OKO.ComInterop.csproj',
+    'src\OKO.Excel\OKO.Excel.csproj',
+    'src\OKO.Word\OKO.Word.csproj',
+    'src\OKO.PowerPoint\OKO.PowerPoint.csproj',
+    'src\OKO.Outlook\OKO.Outlook.csproj',
+    'tests\OKO.Tests\OKO.Tests.csproj',
+    'tests\OKO.IntegrationTests\OKO.IntegrationTests.csproj'
 )
 
 foreach ($proj in $projects) {
     $fullProj = Join-Path $RepoRoot $proj
     Write-Host "Building $proj ($Configuration)..."
-    & $msbuild @buildPrefix $fullProj /p:Configuration=$Configuration /p:OkelyVersion=$Version /p:OkelyBuildDate=$BuildDate /nologo /v:minimal
+    & $msbuild @buildPrefix $fullProj /p:Configuration=$Configuration /p:OkoVersion=$Version /p:OkoBuildDate=$BuildDate /nologo /v:minimal
     if ($LASTEXITCODE -ne 0) {
         throw "MSBuild failed for $proj with exit code $LASTEXITCODE."
     }
@@ -52,7 +52,7 @@ foreach ($proj in $projects) {
 # 2. Stage clean release payload + deterministic manifest.json + Payload.zip
 $distDir = Join-Path $RepoRoot 'dist'
 $stageDir = Join-Path $distDir 'stage'
-$setupPayloadDir = Join-Path $RepoRoot 'src\OkelyOffice.Setup\Payload'
+$setupPayloadDir = Join-Path $RepoRoot 'src\OKO.Setup\Payload'
 
 foreach ($target in @($stageDir, $setupPayloadDir)) {
     $resolvedTarget = [IO.Path]::GetFullPath($target)
@@ -71,15 +71,15 @@ New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
 New-Item -ItemType Directory -Path $setupPayloadDir -Force | Out-Null
 
 $payloadSources = @(
-    "src\OkelyOffice.Core\bin\$Configuration\OkelyOffice.Core.dll",
-    "src\OkelyOffice.ComInterop\bin\$Configuration\OkelyOffice.ComInterop.dll",
-    "src\OkelyOffice.Excel\bin\$Configuration\OkelyOffice.Excel.dll",
-    "src\OkelyOffice.Word\bin\$Configuration\OkelyOffice.Word.dll",
-    "src\OkelyOffice.PowerPoint\bin\$Configuration\OkelyOffice.PowerPoint.dll",
-    "src\OkelyOffice.Outlook\bin\$Configuration\OkelyOffice.Outlook.dll",
-    "src\OkelyOffice.Outlook\Prompts\Prompt_Email.txt",
-    "src\OkelyOffice.Outlook\Prompts\Prompt_Review_Draft.txt",
-    "src\OkelyOffice.Outlook\Prompts\Prompt_Change_Draft.txt"
+    "src\OKO.Core\bin\$Configuration\OKO.Core.dll",
+    "src\OKO.ComInterop\bin\$Configuration\OKO.ComInterop.dll",
+    "src\OKO.Excel\bin\$Configuration\OKO.Excel.dll",
+    "src\OKO.Word\bin\$Configuration\OKO.Word.dll",
+    "src\OKO.PowerPoint\bin\$Configuration\OKO.PowerPoint.dll",
+    "src\OKO.Outlook\bin\$Configuration\OKO.Outlook.dll",
+    "src\OKO.Outlook\Prompts\Prompt_Email.txt",
+    "src\OKO.Outlook\Prompts\Prompt_Review_Draft.txt",
+    "src\OKO.Outlook\Prompts\Prompt_Change_Draft.txt"
 )
 
 $fileEntries = @()
@@ -102,7 +102,7 @@ function Get-AsmFullName([string]$dllName) {
 }
 
 $manifest = [ordered]@{
-    ProductName    = 'Okely Office'
+    ProductName    = 'OKO'
     Version        = $Version
     BuildDate      = $BuildDate
     RuntimeVersion = 'v4.0.30319'
@@ -110,46 +110,46 @@ $manifest = [ordered]@{
     AddIns         = @(
         [ordered]@{
             HostKey      = 'Excel'
-            OfficeSubKey = 'Software\Microsoft\Office\Excel\Addins\OkelyOffice.ExcelAddIn'
-            ProgId       = 'OkelyOffice.ExcelAddIn'
-            Clsid        = '{E110C3A1-7B2D-4C8E-9A11-000100000001}'
-            ClassName    = 'OkelyOffice.Excel.ExcelAddIn'
-            AssemblyName = (Get-AsmFullName 'OkelyOffice.Excel.dll')
-            DllFileName  = 'OkelyOffice.Excel.dll'
-            FriendlyName = 'Okely Office for Excel'
+            OfficeSubKey = 'Software\Microsoft\Office\Excel\Addins\OKO.ExcelAddIn'
+            ProgId       = 'OKO.ExcelAddIn'
+            Clsid        = '{E220D4B2-8C3E-4D9F-8B22-000100000001}'
+            ClassName    = 'OKO.Excel.ExcelAddIn'
+            AssemblyName = (Get-AsmFullName 'OKO.Excel.dll')
+            DllFileName  = 'OKO.Excel.dll'
+            FriendlyName = 'OKO for Excel'
             Description  = 'Formatting, model styles, finance formats, and Lambda library tools for desktop Excel.'
         },
         [ordered]@{
             HostKey      = 'Word'
-            OfficeSubKey = 'Software\Microsoft\Office\Word\Addins\OkelyOffice.WordAddIn'
-            ProgId       = 'OkelyOffice.WordAddIn'
-            Clsid        = '{E110C3A1-7B2D-4C8E-9A11-000200000002}'
-            ClassName    = 'OkelyOffice.Word.WordAddIn'
-            AssemblyName = (Get-AsmFullName 'OkelyOffice.Word.dll')
-            DllFileName  = 'OkelyOffice.Word.dll'
-            FriendlyName = 'Okely Office for Word'
+            OfficeSubKey = 'Software\Microsoft\Office\Word\Addins\OKO.WordAddIn'
+            ProgId       = 'OKO.WordAddIn'
+            Clsid        = '{E220D4B2-8C3E-4D9F-8B22-000200000002}'
+            ClassName    = 'OKO.Word.WordAddIn'
+            AssemblyName = (Get-AsmFullName 'OKO.Word.dll')
+            DllFileName  = 'OKO.Word.dll'
+            FriendlyName = 'OKO for Word'
             Description  = 'Application-level formatting, bullet geometry, and table cleanup add-in for desktop Word.'
         },
         [ordered]@{
             HostKey      = 'PowerPoint'
-            OfficeSubKey = 'Software\Microsoft\Office\PowerPoint\Addins\OkelyOffice.PowerPointAddIn'
-            ProgId       = 'OkelyOffice.PowerPointAddIn'
-            Clsid        = '{E110C3A1-7B2D-4C8E-9A11-000300000003}'
-            ClassName    = 'OkelyOffice.PowerPoint.PowerPointAddIn'
-            AssemblyName = (Get-AsmFullName 'OkelyOffice.PowerPoint.dll')
-            DllFileName  = 'OkelyOffice.PowerPoint.dll'
-            FriendlyName = 'Okely Office for PowerPoint'
+            OfficeSubKey = 'Software\Microsoft\Office\PowerPoint\Addins\OKO.PowerPointAddIn'
+            ProgId       = 'OKO.PowerPointAddIn'
+            Clsid        = '{E220D4B2-8C3E-4D9F-8B22-000300000003}'
+            ClassName    = 'OKO.PowerPoint.PowerPointAddIn'
+            AssemblyName = (Get-AsmFullName 'OKO.PowerPoint.dll')
+            DllFileName  = 'OKO.PowerPoint.dll'
+            FriendlyName = 'OKO for PowerPoint'
             Description  = 'Margins, bullets, alignment, and table cleanup add-in for desktop PowerPoint.'
         },
         [ordered]@{
             HostKey      = 'Outlook'
-            OfficeSubKey = 'Software\Microsoft\Office\Outlook\Addins\OkelyOffice.OutlookAddIn'
-            ProgId       = 'OkelyOffice.OutlookAddIn'
-            Clsid        = '{E110C3A1-7B2D-4C8E-9A11-000400000004}'
-            ClassName    = 'OkelyOffice.Outlook.OutlookAddIn'
-            AssemblyName = (Get-AsmFullName 'OkelyOffice.Outlook.dll')
-            DllFileName  = 'OkelyOffice.Outlook.dll'
-            FriendlyName = 'Okely Office for Classic Outlook'
+            OfficeSubKey = 'Software\Microsoft\Office\Outlook\Addins\OKO.OutlookAddIn'
+            ProgId       = 'OKO.OutlookAddIn'
+            Clsid        = '{E220D4B2-8C3E-4D9F-8B22-000400000004}'
+            ClassName    = 'OKO.Outlook.OutlookAddIn'
+            AssemblyName = (Get-AsmFullName 'OKO.Outlook.dll')
+            DllFileName  = 'OKO.Outlook.dll'
+            FriendlyName = 'OKO for Classic Outlook'
             Description  = 'Draft formatting, table styling, export, approval draft, and time copy tools for classic Outlook.'
         }
     )
@@ -164,21 +164,21 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $payloadZip = Join-Path $setupPayloadDir 'Payload.zip'
 [System.IO.Compression.ZipFile]::CreateFromDirectory($stageDir, $payloadZip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
 
-Get-ChildItem -LiteralPath $distDir -Filter 'OkelyOffice-*-portable.zip' -File -ErrorAction SilentlyContinue | Remove-Item -Force
-$portableZip = Join-Path $distDir "OkelyOffice-$Version-portable.zip"
+Get-ChildItem -LiteralPath $distDir -Filter 'OKO-*-portable.zip' -File -ErrorAction SilentlyContinue | Remove-Item -Force
+$portableZip = Join-Path $distDir "OKO-$Version-portable.zip"
 Copy-Item (Join-Path $distDir 'manifest.json') (Join-Path $stageDir 'manifest.json') -Force
 [System.IO.Compression.ZipFile]::CreateFromDirectory($stageDir, $portableZip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
 
-# 3. Compile single-file Windows installer OkelyOfficeSetup.exe with embedded Payload.zip & manifest.json
-$setupProj = Join-Path $RepoRoot 'src\OkelyOffice.Setup\OkelyOffice.Setup.csproj'
-Write-Host "Building single-file Windows installer OkelyOfficeSetup.exe ($Configuration)..."
-& $msbuild @buildPrefix $setupProj /t:Rebuild /p:Configuration=$Configuration /p:OkelyVersion=$Version /p:OkelyBuildDate=$BuildDate /nologo /v:minimal
+# 3. Compile single-file Windows installer OKOSetup.exe with embedded Payload.zip & manifest.json
+$setupProj = Join-Path $RepoRoot 'src\OKO.Setup\OKO.Setup.csproj'
+Write-Host "Building single-file Windows installer OKOSetup.exe ($Configuration)..."
+& $msbuild @buildPrefix $setupProj /t:Rebuild /p:Configuration=$Configuration /p:OkoVersion=$Version /p:OkoBuildDate=$BuildDate /nologo /v:minimal
 if ($LASTEXITCODE -ne 0) {
-    throw "MSBuild failed for OkelyOffice.Setup with exit code $LASTEXITCODE."
+    throw "MSBuild failed for OKO.Setup with exit code $LASTEXITCODE."
 }
 
-$setupOut = Join-Path $RepoRoot "src\OkelyOffice.Setup\bin\$Configuration\OkelyOfficeSetup.exe"
-$distSetup = Join-Path $distDir 'OkelyOfficeSetup.exe'
+$setupOut = Join-Path $RepoRoot "src\OKO.Setup\bin\$Configuration\OKOSetup.exe"
+$distSetup = Join-Path $distDir 'OKOSetup.exe'
 Copy-Item $setupOut $distSetup -Force
 
 # Clean transient staging directory and embedded build artifacts from src/

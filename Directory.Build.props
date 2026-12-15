@@ -5,7 +5,7 @@
     <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
     <LangVersion>latest</LangVersion>
     <Deterministic>true</Deterministic>
-    <PathMap>$(MSBuildThisFileDirectory)=/okely-office/</PathMap>
+    <PathMap>$(MSBuildThisFileDirectory)=/oko/</PathMap>
     <GenerateSerializationAssemblies>Off</GenerateSerializationAssemblies>
     <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
     <ErrorReport>prompt</ErrorReport>
@@ -14,8 +14,8 @@
     <!-- Allow clean builds on Windows machines with .NET Framework 4.8 runtime and VS Build Tools even without targeting packs installed -->
     <FrameworkPathOverride Condition=" '$(FrameworkPathOverride)' == '' and !Exists('$(ProgramFiles)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8\mscorlib.dll') and Exists('$(SystemRoot)\Microsoft.NET\Framework64\v4.0.30319\mscorlib.dll') ">$(SystemRoot)\Microsoft.NET\Framework64\v4.0.30319</FrameworkPathOverride>
     <TargetFrameworkProfile />
-    <OkelyVersion Condition=" '$(OkelyVersion)' == '' ">2026-12-14</OkelyVersion>
-    <OkelyBuildDate Condition=" '$(OkelyBuildDate)' == '' ">2026-12-14</OkelyBuildDate>
+    <OkoVersion Condition=" '$(OkoVersion)' == '' ">2026-12-14</OkoVersion>
+    <OkoBuildDate Condition=" '$(OkoBuildDate)' == '' ">2026-12-14</OkoBuildDate>
   </PropertyGroup>
 
   <PropertyGroup Condition=" '$(Configuration)' == 'Release' ">

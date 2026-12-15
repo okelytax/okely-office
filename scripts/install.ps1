@@ -8,7 +8,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
-$setupExe = Join-Path $RepoRoot 'dist\OkelyOfficeSetup.exe'
+$setupExe = Join-Path $RepoRoot 'dist\OKOSetup.exe'
 if (-not (Test-Path $setupExe)) {
     throw "Installer not found at $setupExe. Run scripts\build.ps1 first."
 }

@@ -1,6 +1,6 @@
 # Create Your Brand Profile Using Your Work AI / LLM
 
-Okely Office ships with clean, neutral colours out of the box. In about **3 minutes**, you can ask your workplace AI assistant (such as ChatGPT Enterprise, Microsoft 365 Copilot, Claude, or Gemini) to read your organisation's **brand guidelines**, **writing/style guide**, or **website** and generate a ready-to-import `profile.json` file.
+OKO ships with clean, neutral colours out of the box. In about **3 minutes**, you can ask your workplace AI assistant (such as ChatGPT Enterprise, Microsoft 365 Copilot, Claude, or Gemini) to read your organisation's **brand guidelines**, **writing/style guide**, or **website** and generate a ready-to-import `profile.json` file.
 
 Your `profile.json` stays **100% on your own computer** — nothing about your organisation is ever uploaded to GitHub.
 
@@ -13,8 +13,8 @@ Your `profile.json` stays **100% on your own computer** — nothing about your o
 Attach your company's brand guidelines PDF, colour palette, writing/style guide, or paste your company's public website link alongside the prompt below:
 
 ````text
-I use Okely Office (a local Windows formatting add-in for Excel, Word, PowerPoint, and Classic Outlook).
-Please read the attached brand guidelines / writing style guide / website I have provided and create a valid `profile.json` file for Okely Office to use.
+I use OKO (a local Windows formatting add-in for Excel, Word, PowerPoint, and Classic Outlook).
+Please read the attached brand guidelines / writing style guide / website I have provided and create a valid `profile.json` file for OKO to use.
 
 Follow these rules strictly:
 1. Output a single, valid JSON code block named `profile.json` using the exact schema below.
@@ -37,7 +37,7 @@ Follow these rules strictly:
    - `swatchLabels`: Short 1-to-2-word Ribbon labels matching our brand colour names.
    - `tableHeaderHex` & `tableHeaderTextHex`: Must achieve at least WCAG AA 4.5:1 contrast (e.g., `#FFFFFF` text on a dark `primary` table header).
    - `tableGridHex`: Subtle light grey/neutral for thin 0.5 pt inner table borders.
-   - `modelColours` (Excel financial model styles): Keep `*Fill` colours very pale/soft pastels so dark text stays effortless to read on screen and in print, while `accent`, `positive`, `modelInput`, `modelLink`, `referenceLink`, `negativeInk`, `modelNeutral`, and `modelMuted` achieve WCAG AA ≥ 4.5:1 contrast on light fills/white (Okely Office also automatically darkens overly bright style text/borders to preserve accessibility).
+   - `modelColours` (Excel financial model styles): Keep `*Fill` colours very pale/soft pastels so dark text stays effortless to read on screen and in print, while `accent`, `positive`, `modelInput`, `modelLink`, `referenceLink`, `negativeInk`, `modelNeutral`, and `modelMuted` achieve WCAG AA ≥ 4.5:1 contrast on light fills/white (OKO also automatically darkens overly bright style text/borders to preserve accessibility).
 3. Typography, bullets, and Outlook Approval rules:
    - `preferredFontFamily`: Our primary Windows/Office-safe corporate font for Classic Outlook draft formatting (if our brand uses a web-only font, pick the approved Microsoft Office fallback font such as Aptos, Calibri, Segoe UI, or Arial; Excel styles follow each workbook's own `Normal` font and size).
    - `preferredBodyFontSizePt`: Whole number from 6 to 72 for Classic Outlook draft body text (typically 10 or 11).
@@ -124,11 +124,11 @@ If I attached a writing or tone-of-voice guide, also output three short plain-te
 
 ---
 
-## Step 3 — Import `profile.json` into Okely Office (2 clicks)
+## Step 3 — Import `profile.json` into OKO (2 clicks)
 
-1. Double-click **`OkelyOfficeSetup.exe`**.
+1. Double-click **`OKOSetup.exe`**.
 2. Click **Import Brand Profile (.json)...** and select the `profile.json` file you just saved.
-   - The installer automatically checks every colour and setting for typos and copies it into `%LOCALAPPDATA%\OkelyOffice\profile.json`.
+   - The installer automatically checks every colour and setting for typos and copies it into `%LOCALAPPDATA%\OKO\profile.json`.
    - If the AI made a typo in a colour code, the installer tells you the exact field name without overwriting your existing profile.
 3. Close and reopen **Excel**, **Word**, **PowerPoint**, or **Classic Outlook**.
 
@@ -138,8 +138,8 @@ Your custom **Brand Colours**, **Apply Brand to Built-in Styles** option (Excel 
 
 If your AI also created customised `Prompt_Email.txt`, `Prompt_Review_Draft.txt`, or `Prompt_Change_Draft.txt` files:
 
-1. Press **Win + R**, paste `%LOCALAPPDATA%\OkelyOffice\Prompts`, and press **Enter** (create the `Prompts` folder if it does not exist yet).
-2. Save those `.txt` files inside that folder. Okely Office will pick them up automatically on the next prompt export.
+1. Press **Win + R**, paste `%LOCALAPPDATA%\OKO\Prompts`, and press **Enter** (create the `Prompts` folder if it does not exist yet).
+2. Save those `.txt` files inside that folder. OKO will pick them up automatically on the next prompt export.
 
 ---
 
@@ -149,5 +149,5 @@ If your AI also created customised `Prompt_Email.txt`, `Prompt_Review_Draft.txt`
 |---|---|
 | Notepad saved `profile.json.txt` instead of `profile.json` | Re-save with **Save as type: All Files (`*.*`)** and filename `profile.json`. |
 | Setup reports an invalid hex colour | Make sure the colour is 6 hex digits like `#1E3A5F` (not a colour name like `"navy"` or `rgb(...)`). |
-| Brand Colours still do not appear in Office | Fully close all open windows of that Office app (including Classic Outlook) and reopen it, then check **Status** in `OkelyOfficeSetup.exe`. |
-| Want to go back to Neutral defaults | Open `OkelyOfficeSetup.exe` and click **Reset Brand Profile to Neutral**, then restart Office. |
+| Brand Colours still do not appear in Office | Fully close all open windows of that Office app (including Classic Outlook) and reopen it, then check **Status** in `OKOSetup.exe`. |
+| Want to go back to Neutral defaults | Open `OKOSetup.exe` and click **Reset Brand Profile to Neutral**, then restart Office. |

@@ -14,18 +14,18 @@ function Add-Finding([string]$File, [string]$Category, [string]$Detail) {
     $findings.Add("[$Category] $File : $Detail")
 }
 
-Write-Host '=== Okely Office Validation & Deep Clean-Room Audit ==='
+Write-Host '=== OKO Validation & Deep Clean-Room Audit ==='
 
 # 1. Run installer validation-only mode (read-only; zero registry/filesystem writes)
-$setupExe = Join-Path $RepoRoot 'dist\OkelyOfficeSetup.exe'
+$setupExe = Join-Path $RepoRoot 'dist\OKOSetup.exe'
 if (-not $SkipInstallerValidate -and -not $SourceOnly) {
     if (-not (Test-Path $setupExe)) {
-        Add-Finding $setupExe 'MissingArtifact' 'dist\OkelyOfficeSetup.exe does not exist. Run scripts\build.ps1 first.'
+        Add-Finding $setupExe 'MissingArtifact' 'dist\OKOSetup.exe does not exist. Run scripts\build.ps1 first.'
     } else {
-        Write-Host 'Running OkelyOfficeSetup.exe --validate...'
+        Write-Host 'Running OKOSetup.exe --validate...'
         & $setupExe --validate
         if ($LASTEXITCODE -ne 0) {
-            Add-Finding $setupExe 'InstallerValidation' "OkelyOfficeSetup.exe --validate exited with code $LASTEXITCODE."
+            Add-Finding $setupExe 'InstallerValidation' "OKOSetup.exe --validate exited with code $LASTEXITCODE."
         }
     }
 }
@@ -38,7 +38,8 @@ $textPatterns = @(
     @{ Name = 'TenantGuidHeader'; Regex = '(?i)(?:tenant[_-]?id|directory[_-]?id)\s*[:=]\s*[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' },
     @{ Name = 'SensitivityLabel'; Regex = '(?i)(?:MSIP_Label_|<[^>]*SensitivityLabel|Confidential\s*-\s*Internal|Internal\s*Use\s*Only|Strictly\s*Confidential)' },
     @{ Name = 'HardcodedSecret'; Regex = '(?i)(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN (?:RSA |EC )?PRIVATE KEY-----)' },
-    @{ Name = 'RealEmailAddress'; Regex = '(?i)[A-Z0-9._%+-]+@(?!example\.invalid(?![A-Z0-9.-])|users\.noreply\.github\.com(?![A-Z0-9.-]))[A-Z0-9.-]+\.[A-Z]{2,}' }
+    @{ Name = 'RealEmailAddress'; Regex = '(?i)[A-Z0-9._%+-]+@(?!example\.invalid(?![A-Z0-9.-])|users\.noreply\.github\.com(?![A-Z0-9.-]))[A-Z0-9.-]+\.[A-Z]{2,}' },
+    @{ Name = 'TrademarkLegacyName'; Regex = ('(?i)\b' + 'Okely' + '\s+' + 'Office\b') }
 )
 if ($currentUserName -and $currentUserName.Length -ge 3) {
     $escapedUser = [Regex]::Escape($currentUserName)
@@ -52,8 +53,10 @@ if ($PSBoundParameters.ContainsKey('PrivateProfilePath')) {
     if ($PrivateProfilePath) { $profilePathsToCheck += $PrivateProfilePath }
 } else {
     $profilePathsToCheck += @(
-        (Join-Path $env:LOCALAPPDATA 'OkelyOffice\profile.json'),
-        (Join-Path $env:LOCALAPPDATA 'OkelyOffice\OfficeProfile.ini'),
+        (Join-Path $env:LOCALAPPDATA 'OKO\profile.json'),
+        (Join-Path $env:LOCALAPPDATA 'OKO\OfficeProfile.ini'),
+        (Join-Path $env:LOCALAPPDATA ('Okely' + 'Office\profile.json')),
+        (Join-Path $env:LOCALAPPDATA ('Okely' + 'Office\OfficeProfile.ini')),
         $PrivateProfilePath
     )
 }
@@ -76,7 +79,7 @@ foreach ($nh in @(
 )) {
     [void]$neutralSampleHexes.Add($nh)
 }
-$genericLabels = @('primary','accent','highlight','dark accent','light accent','bright accent','positive','negative','ink','paper','brand colours','profile colours','sample brand colours','office theme colours','dark blue','ice blue','navy','charcoal','mist','teal','dark','light','bright','blue','green','red','white','black','yellow','cyan','magenta','grey','gray','orange','purple','okelyprofilequickstylesbackup')
+$genericLabels = @('primary','accent','highlight','dark accent','light accent','bright accent','positive','negative','ink','paper','brand colours','profile colours','sample brand colours','office theme colours','dark blue','ice blue','navy','charcoal','mist','teal','dark','light','bright','blue','green','red','white','black','yellow','cyan','magenta','grey','gray','orange','purple','okoprofilequickstylesbackup','okelyprofilequickstylesbackup')
 
 function Add-PrivateHexCheck([string]$RawHex) {
     if ($RawHex -notmatch '^#?([0-9a-fA-F]{6})$') { return }
@@ -164,7 +167,7 @@ function Compute-Sha256Hex([byte[]]$Bytes) {
 function Get-BytesWithoutEmbeddedPayloadZip([byte[]]$Bytes) {
     try {
         $asm = [Reflection.Assembly]::Load($Bytes)
-        $stream = $asm.GetManifestResourceStream('OkelyOffice.Setup.Payload.zip')
+        $stream = $asm.GetManifestResourceStream('OKO.Setup.Payload.zip')
         if ($null -eq $stream) { return @{ ScanBytes = $Bytes; ZipBytes = $null } }
         try {
             $ms = New-Object System.IO.MemoryStream
@@ -195,7 +198,7 @@ $binaryRealEmailRegex = '(?i)(?<![A-Z0-9._%+-])[A-Z0-9][A-Z0-9._%+-]+@(?!example
 
 function Audit-BinaryBytes([string]$Label, [byte[]]$Bytes) {
     $scanBytes = $Bytes
-    if ($Label -match '(?i)OkelyOfficeSetup\.exe$') {
+    if ($Label -match '(?i)OKOSetup\.exe$') {
         $split = Get-BytesWithoutEmbeddedPayloadZip $Bytes
         $scanBytes = $split.ScanBytes
         # In -SourceOnly mode section 4 does not run, so still audit any embedded Payload.zip uncompressed.
@@ -278,10 +281,10 @@ function Audit-ZipEntries([string]$Label, [System.IO.Compression.ZipArchive]$Zip
             }
             if ($name -match '(?i)^docProps/(core|app)\.xml$') {
                 $xmlText = [System.Text.Encoding]::UTF8.GetString($bytes)
-                if ($xmlText -match '(?i)<dc:creator>[^<]+</dc:creator>' -and $xmlText -notmatch '(?i)<dc:creator>\s*(?:Okely Office)?\s*</dc:creator>') {
+                if ($xmlText -match '(?i)<dc:creator>[^<]+</dc:creator>' -and $xmlText -notmatch '(?i)<dc:creator>\s*(?:OKO)?\s*</dc:creator>') {
                     Add-Finding $entryLabel 'PersonalAuthorMetadata' 'Non-neutral dc:creator metadata detected in Office file.'
                 }
-                if ($xmlText -match '(?i)<cp:lastModifiedBy>[^<]+</cp:lastModifiedBy>' -and $xmlText -notmatch '(?i)<cp:lastModifiedBy>\s*(?:Okely Office)?\s*</cp:lastModifiedBy>') {
+                if ($xmlText -match '(?i)<cp:lastModifiedBy>[^<]+</cp:lastModifiedBy>' -and $xmlText -notmatch '(?i)<cp:lastModifiedBy>\s*(?:OKO)?\s*</cp:lastModifiedBy>') {
                     Add-Finding $entryLabel 'PersonalAuthorMetadata' 'Non-neutral cp:lastModifiedBy metadata detected in Office file.'
                 }
                 if ($xmlText -match '(?i)<(?:Company|Manager)>[^<\s][^<]*</(?:Company|Manager)>') {
@@ -334,7 +337,7 @@ Get-ChildItem -LiteralPath $RepoRoot -Recurse -File | Where-Object {
     if ($seenBinaryHashes.Add((Compute-Sha256Hex $bytes))) { Audit-BinaryBytes ($_.FullName.Substring($RepoRoot.Length + 1)) $bytes }
 }
 
-# 4. Audit dist artifacts, embedded Payload.zip inside OkelyOfficeSetup.exe, manifest SHA-256 parity, and Prompt_*.txt parity
+# 4. Audit dist artifacts, embedded Payload.zip inside OKOSetup.exe, manifest SHA-256 parity, and Prompt_*.txt parity
 $distDir = Join-Path $RepoRoot 'dist'
 if (-not $SourceOnly -and (Test-Path $distDir)) {
     Get-ChildItem -Path $distDir -Recurse -File | ForEach-Object {
@@ -358,7 +361,7 @@ if (-not $SourceOnly -and (Test-Path $distDir)) {
 
     # Verify manifest SHA-256 checksums, portable ZIP inventory, and Prompt_*.txt byte-for-byte source parity
     $manifestPath = Join-Path $distDir 'manifest.json'
-    $portableZip = Get-ChildItem -Path $distDir -Filter 'OkelyOffice-*-portable.zip' -File | Select-Object -First 1
+    $portableZip = Get-ChildItem -Path $distDir -Filter 'OKO-*-portable.zip' -File | Select-Object -First 1
     if ((Test-Path $manifestPath) -and $portableZip) {
         $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
         $zip = [System.IO.Compression.ZipFile]::OpenRead($portableZip.FullName)
@@ -384,7 +387,7 @@ if (-not $SourceOnly -and (Test-Path $distDir)) {
                     Add-Finding "$($portableZip.Name)!$($rec.FileName)" 'Sha256Mismatch' "Expected $($rec.Sha256), actual $actualHash"
                 }
                 if ($rec.FileName -like 'Prompt_*.txt') {
-                    $srcPrompt = Join-Path $RepoRoot "src\OkelyOffice.Outlook\Prompts\$($rec.FileName)"
+                    $srcPrompt = Join-Path $RepoRoot "src\OKO.Outlook\Prompts\$($rec.FileName)"
                     if (-not (Test-Path $srcPrompt)) {
                         Add-Finding $rec.FileName 'MissingPromptSource' "Prompt template source not found at $srcPrompt"
                     } else {
@@ -403,26 +406,26 @@ if (-not $SourceOnly -and (Test-Path $distDir)) {
 }
 
 if (-not $SourceOnly) {
-    foreach ($required in @('manifest.json','OkelyOfficeSetup.exe')) {
+    foreach ($required in @('manifest.json','OKOSetup.exe')) {
         if (-not (Test-Path -LiteralPath (Join-Path $distDir $required))) { Add-Finding $required 'MissingArtifact' 'Required release artefact is missing.' }
     }
-    if (@(Get-ChildItem -LiteralPath $distDir -Filter 'OkelyOffice-*-portable.zip' -File -ErrorAction SilentlyContinue).Count -ne 1) {
+    if (@(Get-ChildItem -LiteralPath $distDir -Filter 'OKO-*-portable.zip' -File -ErrorAction SilentlyContinue).Count -ne 1) {
         Add-Finding 'dist' 'PortableInventory' 'Exactly one portable archive is required.'
     }
     if (Test-Path -LiteralPath $setupExe) {
         try {
             $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($setupExe))
-            $payload = $assembly.GetManifestResourceStream('OkelyOffice.Setup.Payload.zip')
+            $payload = $assembly.GetManifestResourceStream('OKO.Setup.Payload.zip')
             if ($null -eq $payload) { throw 'Embedded payload resource is missing.' }
             $embeddedZip = New-Object IO.Compression.ZipArchive($payload, [IO.Compression.ZipArchiveMode]::Read)
-            try { Audit-ZipEntries 'OkelyOfficeSetup.exe!Payload.zip' $embeddedZip $false } finally { $embeddedZip.Dispose(); $payload.Dispose() }
-            $embeddedManifest = $assembly.GetManifestResourceStream('OkelyOffice.Setup.manifest.json')
+            try { Audit-ZipEntries 'OKOSetup.exe!Payload.zip' $embeddedZip $false } finally { $embeddedZip.Dispose(); $payload.Dispose() }
+            $embeddedManifest = $assembly.GetManifestResourceStream('OKO.Setup.manifest.json')
             if ($null -eq $embeddedManifest) { throw 'Embedded manifest resource is missing.' }
             $reader = New-Object IO.StreamReader($embeddedManifest)
             try { $embeddedJson = $reader.ReadToEnd() } finally { $reader.Dispose() }
             $outerJson = [IO.File]::ReadAllText((Join-Path $distDir 'manifest.json'))
             if ($embeddedJson -cne $outerJson) { throw 'Embedded and external manifests differ.' }
-        } catch { Add-Finding 'OkelyOfficeSetup.exe' 'EmbeddedAudit' $_.Exception.Message }
+        } catch { Add-Finding 'OKOSetup.exe' 'EmbeddedAudit' $_.Exception.Message }
     }
 }
 

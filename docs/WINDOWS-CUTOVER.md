@@ -10,7 +10,7 @@ Save a new draft with **Ctrl+S** and confirm it is in Drafts before using format
 
 ### Status of the save-first correction: verified formatting on 4 December 2026
 
-- **Implemented and installed:** A narrowly scoped, fail-closed `MailOutboxGuard` correction in `OkelyOffice.Core` and `OkelyOffice.Outlook` permits positively verified transient unsaved compose items without auto-saving formatting targets. Submitted and persisted Outbox messages remain blocked, with Explorer folder checks before item retrieval and guard rechecks before mutations/exports. The approved build from `f101492a65599141d57a0b348dfd3697479243f9` replaced the earlier `09f0ef2` installation on 4 December 2026 (Australia/Perth).
+- **Implemented and installed:** A narrowly scoped, fail-closed `MailOutboxGuard` correction in `OKO.Core` and `OKO.Outlook` permits positively verified transient unsaved compose items without auto-saving formatting targets. Submitted and persisted Outbox messages remain blocked, with Explorer folder checks before item retrieval and guard rechecks before mutations/exports. The approved build from `f101492a65599141d57a0b348dfd3697479243f9` replaced the earlier `09f0ef2` installation on 4 December 2026 (Australia/Perth).
 - **Verification completed:** Windows build, automated regressions, installer validation, and clean-room auditing passed. All four installed add-ins then loaded on startup, displayed one Ribbon with external profile controls, and passed basic disposable-content smoke checks. In native Classic Outlook, a new recipient-free draft still had an empty `EntryID` after its first successful formatting command; repeated formatting, table styling, and list/text preservation passed. The draft remained unsubmitted and was discarded unsaved. See [the verification record](TESTING.md#verified-fresh-install-4-december-2026).
 - **Remaining live checks:** Approval, exports, inline responses, shared stores, and actual queued/submitted-message transport cases are not claimed as live-verified. The save-first workaround above remains historical guidance for `09f0ef2`, rather than a requirement for the tested formatting flow in the new build. No mail was sent or queued by the tests, and no Office process was force-closed.
 
@@ -20,13 +20,13 @@ Use a normal, 64-bit PowerShell session as the Office user. Do not elevate. The 
 
 The approved build `3d3090cfba6cabddfa431ba2dab19bf75ecf4551` was installed after all four Office hosts were closed. The previous build and scoped registrations were backed up, all 11 installed files matched the candidate, and all four `LoadBehavior=3` entries and both COM CodeBase registry views were verified. The external profile, four customised prompts, and existing Excel ribbon customisation file retained their hashes.
 
-Installed Excel startup, the full-width and 1280-pixel compact Home controls, and native gallery ordering passed disposable-workbook checks. The 26 `__` financial styles appeared before the 25 `_` model styles. In this setup, Okely Office still preceded Power Pivot and Custom; saved ribbon order was preserved. No Office process was force-closed and no email was sent or queued. Word, PowerPoint, and Classic Outlook were not retested in this update. See the [detailed installed Excel results](TESTING.md#installed-excel-home-and-style-update-4-december-2026) for scope and limitations. Backups and rollback material remain local and private; recording these results does not reinstall the suite.
+Installed Excel startup, the full-width and 1280-pixel compact Home controls, and native gallery ordering passed disposable-workbook checks. The 26 `__` financial styles appeared before the 25 `_` model styles. In this setup, OKO still preceded Power Pivot and Custom; saved ribbon order was preserved. No Office process was force-closed and no email was sent or queued. Word, PowerPoint, and Classic Outlook were not retested in this update. See the [detailed installed Excel results](TESTING.md#installed-excel-home-and-style-update-4-december-2026) for scope and limitations. Backups and rollback material remain local and private; recording these results does not reinstall the suite.
 
 ## External profiles and clean reinstalls
 
 Removing and reinstalling suite binaries and COM registrations preserves external user configuration. An existing valid profile can therefore populate organisation-specific colour labels and swatches immediately after a clean reinstall. The generic installer does not need to contain those values.
 
-Normal profile discovery checks an explicit `OKELY_OFFICE_PROFILE_PATH`, then `ProfilePath` in user settings, then local `profile.json` or `OfficeProfile.ini` in the active data directory, and finally the roaming `%APPDATA%\Okely\OfficeFormaters\OfficeProfile.ini`. Roaming discovery is skipped for an isolated custom data directory. A valid roaming `Schema=1` profile can supply the palette without using the new JSON importer. Custom prompts remain in the external user prompt directory. Keep private profile values and prompts out of repository examples, binaries, test fixtures, and packaged prompt defaults.
+Normal profile discovery checks an explicit `OKO_PROFILE_PATH`, then `ProfilePath` in user settings, then local `profile.json` or `OfficeProfile.ini` in the active data directory, and finally the roaming `%APPDATA%\Okely\OfficeFormaters\OfficeProfile.ini`. Roaming discovery is skipped for an isolated custom data directory. A valid roaming `Schema=1` profile can supply the palette without using the new JSON importer. Custom prompts remain in the external user prompt directory. Keep private profile values and prompts out of repository examples, binaries, test fixtures, and packaged prompt defaults.
 
 In an imported JSON profile, `label` supplies the ribbon group title, `swatchLabels` supplies the colour-button names, and `palette` supplies the colours. Organisation-specific wording can therefore appear in the ribbon while the installed binaries and packaged defaults remain neutral. Confirm the active external profile before treating such wording as embedded branding; never copy private values into a repository example or verification record.
 
@@ -38,16 +38,16 @@ Keep all build, cache, temporary, test, and backup files in local storage:
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$repo = Join-Path $env:LOCALAPPDATA 'OkelyOfficeBuild\src\okely-office'
-$env:TEMP = Join-Path $env:USERPROFILE '.cache\OkelyOffice\Temp'
+$repo = Join-Path $env:LOCALAPPDATA 'OKOBuild\src\oko'
+$env:TEMP = Join-Path $env:USERPROFILE '.cache\OKO\Temp'
 $env:TMP = $env:TEMP
-$env:DOTNET_CLI_HOME = Join-Path $env:USERPROFILE '.cache\OkelyOffice\DotNetHome'
-$env:NUGET_PACKAGES = Join-Path $env:USERPROFILE '.cache\OkelyOffice\NuGet'
+$env:DOTNET_CLI_HOME = Join-Path $env:USERPROFILE '.cache\OKO\DotNetHome'
+$env:NUGET_PACKAGES = Join-Path $env:USERPROFILE '.cache\OKO\NuGet'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
 New-Item -ItemType Directory -Path (Split-Path $repo), $env:TEMP -Force | Out-Null
 if (-not (Test-Path -LiteralPath (Join-Path $repo '.git'))) {
-    git clone https://github.com/okelytax/okely-office.git $repo
+    git clone https://github.com/okelytax/oko.git $repo
     if ($LASTEXITCODE -ne 0) { throw 'Clone failed.' }
 }
 Set-Location -LiteralPath $repo
@@ -60,7 +60,7 @@ $approvedCommit = 'REPLACE_WITH_APPROVED_COMMIT_SHA'
 if ((git rev-parse HEAD).Trim() -ne $approvedCommit) { throw 'HEAD is not the approved commit.' }
 
 # If using the local SDK prepared for this review, expose it only to this session.
-$localSdk = Join-Path $env:USERPROFILE '.cache\okely-office-dotnet'
+$localSdk = Join-Path $env:USERPROFILE '.cache\oko-dotnet'
 if (Test-Path -LiteralPath (Join-Path $localSdk 'sdk')) { $env:PATH = "$localSdk;$env:PATH" }
 
 .\scripts\build.ps1
@@ -69,7 +69,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
 if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
 .\scripts\validate.ps1
 if ($LASTEXITCODE -ne 0) { throw 'Clean-room validation failed.' }
-.\dist\OkelyOfficeSetup.exe --validate
+.\dist\OKOSetup.exe --validate
 if ($LASTEXITCODE -ne 0) { throw 'Installer pre-flight failed.' }
 $manifest = Get-Content -LiteralPath .\dist\manifest.json -Raw | ConvertFrom-Json
 ```
@@ -82,7 +82,7 @@ The validator also reads the external profile, where present, to check for profi
 
 ```powershell
 # Set this to your external file; never save its contents in the repository.
-$privateAudit = Join-Path $env:LOCALAPPDATA 'OkelyOfficeBuild\PrivateAudit\denylist.json'
+$privateAudit = Join-Path $env:LOCALAPPDATA 'OKOBuild\PrivateAudit\denylist.json'
 if (Test-Path -LiteralPath $privateAudit) {
     .\scripts\validate.ps1 -DenyListPath $privateAudit
     if ($LASTEXITCODE -ne 0) { throw 'Private-content audit failed.' }
@@ -101,7 +101,7 @@ function Assert-OfficeClosed {
 }
 Assert-OfficeClosed
 $stamp = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTimeOffset]::UtcNow, 'W. Australia Standard Time').ToString('yyyy-MM-dd-HHmm')
-$cutover = Join-Path $env:LOCALAPPDATA "OkelyOfficeCutover\$stamp"
+$cutover = Join-Path $env:LOCALAPPDATA "OKOCutover\$stamp"
 New-Item -ItemType Directory -Path $cutover, (Join-Path $cutover 'files'), (Join-Path $cutover 'registry'), (Join-Path $cutover 'quarantine'), (Join-Path $cutover 'new-package') -Force | Out-Null
 
 $legacyOutlookKey = 'HKCU:\Software\Microsoft\Office\Outlook\Addins\Okely.OfficeFormaters.OutlookAddIn'
@@ -113,12 +113,12 @@ if (Test-Path -LiteralPath $legacyClass) {
     $legacyDll = ([Uri]$inproc.GetValue('CodeBase')).LocalPath
 }
 $templates = @(
-    (Join-Path $env:APPDATA 'Microsoft\Excel\XLSTART\Okely_Office_Formater_Excel.xlam'),
-    (Join-Path $env:APPDATA 'Microsoft\Word\STARTUP\Okely_Office_Formater_Word.dotm'),
-    (Join-Path $env:APPDATA 'Microsoft\AddIns\Okely_Office_Formater_PowerPoint.ppam')
+    (Join-Path $env:APPDATA 'Microsoft\Excel\XLSTART\OKO_Office_Formater_Excel.xlam'),
+    (Join-Path $env:APPDATA 'Microsoft\Word\STARTUP\OKO_Office_Formater_Word.dotm'),
+    (Join-Path $env:APPDATA 'Microsoft\AddIns\OKO_Office_Formater_PowerPoint.ppam')
 )
 $profile = Join-Path $env:APPDATA 'Okely\OfficeFormaters\OfficeProfile.ini'
-$userPrompts = Join-Path $env:LOCALAPPDATA 'OkelyOffice\Prompts'
+$userPrompts = Join-Path $env:LOCALAPPDATA 'OKO\Prompts'
 $state = [ordered]@{ Commit=$approvedCommit; Files=@(); Registry=@(); ExcelOpen=@(); LegacyDll=$legacyDll; Templates=$templates }
 $sources = @($templates | Where-Object { Test-Path -LiteralPath $_ })
 if (Test-Path -LiteralPath $profile) { $sources += $profile }
@@ -137,8 +137,8 @@ foreach ($source in ($sources | Select-Object -Unique)) {
 # Back up only suite registrations. Leave unrelated Office add-ins, mail profiles, and security policy alone.
 $registryKeys = @(
     $legacyOutlookKey,
-    'HKCU:\Software\Microsoft\Office\8.0\PowerPoint\AddIns\Okely_Office_Formater_PowerPoint',
-    'HKCU:\Software\Microsoft\Office\16.0\PowerPoint\AddIns\Okely_Office_Formater_PowerPoint'
+    'HKCU:\Software\Microsoft\Office\8.0\PowerPoint\AddIns\OKO_Office_Formater_PowerPoint',
+    'HKCU:\Software\Microsoft\Office\16.0\PowerPoint\AddIns\OKO_Office_Formater_PowerPoint'
 )
 foreach ($key in $registryKeys) {
     if (Test-Path -LiteralPath $key) {
@@ -153,12 +153,12 @@ if (Test-Path -LiteralPath $excelOptions) {
     $key = Get-Item -LiteralPath $excelOptions
     foreach ($name in $key.GetValueNames()) {
         $value = [string]$key.GetValue($name)
-        if ($name -match '^OPEN\d*$' -and $value -match 'Okely_Office_Formater_Excel\.xlam(?:"|\s|$)') {
+        if ($name -match '^OPEN\d*$' -and $value -match 'OKO_Office_Formater_Excel\.xlam(?:"|\s|$)') {
             $state.ExcelOpen += [ordered]@{ Name=$name; Value=$value; Kind=[string]$key.GetValueKind($name) }
         }
     }
 }
-Copy-Item -LiteralPath .\dist\OkelyOfficeSetup.exe, .\dist\manifest.json -Destination (Join-Path $cutover 'new-package')
+Copy-Item -LiteralPath .\dist\OKOSetup.exe, .\dist\manifest.json -Destination (Join-Path $cutover 'new-package')
 $state | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $cutover 'state.json') -Encoding UTF8
 Write-Host "Verified backup: $cutover"
 ```
@@ -209,8 +209,8 @@ Do not move `PERSONAL.XLSB`, unrelated startup templates, third-party add-ins, o
 Assert-OfficeClosed
 .\scripts\install.ps1
 if ($LASTEXITCODE -ne 0) { throw 'Installation failed. Use section 7 before reopening Office.' }
-# Alternative: .\dist\OkelyOfficeSetup.exe --install
-$installed = Join-Path $env:LOCALAPPDATA 'OkelyOffice\bin'
+# Alternative: .\dist\OKOSetup.exe --install
+$installed = Join-Path $env:LOCALAPPDATA 'OKO\bin'
 foreach ($addIn in $manifest.AddIns) {
     $registration = Get-ItemProperty -LiteralPath ('HKCU:\' + $addIn.OfficeSubKey)
     if ($registration.LoadBehavior -ne 3) { throw ('Unexpected LoadBehavior: ' + $addIn.HostKey) }
@@ -230,7 +230,7 @@ Expect four unsigned host DLLs (`NotSigned`) plus shared Core/ComInterop depende
 
 ## 5. Confirm startup and enterprise-policy compatibility
 
-Open each host normally, one at a time, using disposable files. In **File > Options > Add-ins**, confirm the correct `OkelyOffice.<Host>AddIn` is active, connected, and represented by one Ribbon. Confirm the legacy Ribbon does not also appear. Exercise a command in every host. Optionally inspect `Application.COMAddIns.Item("OkelyOffice.ExcelAddIn").Connect` and the corresponding Word, PowerPoint, and Outlook entries from an already-open host; it must be `True`.
+Open each host normally, one at a time, using disposable files. In **File > Options > Add-ins**, confirm the correct `OKO.<Host>AddIn` is active, connected, and represented by one Ribbon. Confirm the legacy Ribbon does not also appear. Exercise a command in every host. Optionally inspect `Application.COMAddIns.Item("OKO.ExcelAddIn").Connect` and the corresponding Word, PowerPoint, and Outlook entries from an already-open host; it must be `True`.
 
 For Word/Excel/PowerPoint, inspect **Trust Center > Add-ins**. A requirement for a trusted publisher can prevent unsigned DLLs from loading; managed settings need an approved IT deployment/signing decision. Do not treat macro trusted locations as proof that a COM add-in is permitted. See [Microsoft's add-in settings](https://support.microsoft.com/en-us/office/add-ins/view-manage-and-install-add-ins-for-excel-powerpoint-and-word).
 
@@ -247,7 +247,7 @@ $channels = @(
 )
 foreach ($channel in $channels) {
     Get-WinEvent -FilterHashtable @{LogName=$channel; StartTime=$cutoverStarted} -ErrorAction SilentlyContinue |
-        Where-Object { $_.Message -match 'OkelyOffice|Okely Office' } |
+        Where-Object { $_.Message -match 'OKO|OKO' } |
         Select-Object TimeCreated,Id,ProviderName,Message
 }
 ```
@@ -264,7 +264,7 @@ Use local files under `$cutover\smoke`. Use synthetic content, one unsent HTML d
 | Word | Reset bullets to 0/0.1 cm; test below/at 0.15 cm separators, B>T floor, font, Profile default, and Off. Test grouped text boxes, whole-table/cell margins, merged and final-cell cleanup, and live alignment after changing the horizontal button. Copy/paste a custom table style between saved disposable documents with different definitions; confirm the conflict prompt and recovery copy. Convert ordinary and header/text-box amounts beside a field; check that field code/result and main-story text remain intact. |
 | PowerPoint | Test groups, whole-table/final-cell and selected-cell cleanup with a neighbouring table untouched. Select a later paragraph and run bullet Reset/Off; earlier paragraphs must remain unchanged. Check TextRange2, legacy text, and ruler positions, shape Line/cell formatting transfer, and live anchor cycling. |
 | Classic Outlook | Test a newly created, **unsaved** synthetic HTML draft (empty To/Cc, before pressing Ctrl+S) to confirm formatting, table styling, Approval, and detached Prompt export work without saving, moving, or sending the source draft; then save to Drafts and re-verify. Test Inspector and inline Format Selection/Paste & Format twice, with numbered lists, hyperlinks, sign-off/name, table, and attachment. Test Fixed layout and Cell indents 0. Approval must create a separate unsent draft with the non-send Bcc guard and preserve the source. Test received-mail Forward approval using harmless existing mail only if suitable. Prompt exports must be detached MSGs with the timestamp/kind/subject/mode filename and attachments retained. Save an inline draft, test ` (2)` collisions, Show in Explorer for single/batch/moved files, and rejection of a deleted export folder. Copy Details must use the correct UTC event and clean clipboard wording; test a shared Sent Items store if available. Switch folders/selections and start/close an inline reply to check Ribbon refresh. |
-| Brand Mode | Confirm actual external palette/labels, model/link colours, table colours, greeting/approval colour, and font defaults. Close a host, launch it from a shell with `OKELY_OFFICE_PROFILE_PATH` pointing to an external disposable INI copy, append one invalid optional colour, and confirm Brand Mode stays available with that key's fallback. Set `OKELY_OFFICE_DATA_DIR` to a disposable local folder for this probe. Remove the two environment variables and restart the host afterwards. Never edit the original profile for this test. |
+| Brand Mode | Confirm actual external palette/labels, model/link colours, table colours, greeting/approval colour, and font defaults. Close a host, launch it from a shell with `OKO_PROFILE_PATH` pointing to an external disposable INI copy, append one invalid optional colour, and confirm Brand Mode stays available with that key's fallback. Set `OKO_DATA_DIR` to a disposable local folder for this probe. Remove the two environment variables and restart the host afterwards. Never edit the original profile for this test. |
 
 Outbox/submitted-message, inaccessible-store, and transport-specific tests belong in a separate offline test profile/VM with no live transport. Do not queue mail in your work mailbox to test a blocker. These cases and Exchange/shared-store behaviour remain unverified unless actually exercised. Discard all test drafts and close disposable documents without saving over any real file.
 
@@ -282,9 +282,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Uninstall failed. Use the blocked-installer fa
 # Do not pass -PurgeSettings. Preserve the roaming profile and user-side prompts.
 
 $allowedTemplates = @(
-    (Join-Path $env:APPDATA 'Microsoft\Excel\XLSTART\Okely_Office_Formater_Excel.xlam'),
-    (Join-Path $env:APPDATA 'Microsoft\Word\STARTUP\Okely_Office_Formater_Word.dotm'),
-    (Join-Path $env:APPDATA 'Microsoft\AddIns\Okely_Office_Formater_PowerPoint.ppam')
+    (Join-Path $env:APPDATA 'Microsoft\Excel\XLSTART\OKO_Office_Formater_Excel.xlam'),
+    (Join-Path $env:APPDATA 'Microsoft\Word\STARTUP\OKO_Office_Formater_Word.dotm'),
+    (Join-Path $env:APPDATA 'Microsoft\AddIns\OKO_Office_Formater_PowerPoint.ppam')
 )
 foreach ($file in $state.Files | Where-Object Template) {
     if ([IO.Path]::GetFullPath($file.Source) -notin $allowedTemplates) { throw 'Unexpected restore target.' }

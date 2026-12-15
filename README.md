@@ -1,8 +1,8 @@
-# Okely Office
+# OKO
 
-**Okely Office** is a free, open-source Windows formatting and productivity add-in suite for **Microsoft Excel**, **Microsoft Word**, **Microsoft PowerPoint**, and **Classic Microsoft Outlook**.
+**OKO** is a free, open-source Windows formatting and productivity add-in suite for **Microsoft Excel**, **Microsoft Word**, **Microsoft PowerPoint**, and **Classic Microsoft Outlook**.
 
-It runs **100% locally on your Windows PC**, needs **no administrator rights**, makes **no internet or telemetry calls**, and adds one clean **Okely Office** tab to each desktop Office app.
+It runs **100% locally on your Windows PC**, needs **no administrator rights**, makes **no internet or telemetry calls**, and adds one clean **OKO** tab to each desktop Office app.
 
 ---
 
@@ -17,49 +17,50 @@ It runs **100% locally on your Windows PC**, needs **no administrator rights**, 
 
 ## Excel Home shortcuts and style ordering
 
-The compact **Home > Okely Formats** group (right after Number) provides a 3×3 grid of Thousands, Millions, Unscaled, Decimals, Negatives, Currency, Zeros, Alignment, and More (with ISO Date available in **Home > Okely Formats > More** and directly on the **Okely Office** tab). On your first **Okely Formats** click in a fresh workbook, Okely Office prompts you once to choose between **Number Formats Only (Ctrl+1)** (silent custom number formats, zero Cell Styles, untouched palette), **Finance Styles (`__*`)**, or **Format Selection Only** — with an optional *"Remember my choice for future workbooks"* checkbox (resettable anytime under **Okely Office > Model Styles > Finance Formats**). When a brand profile is loaded, **Profile Colours** (`Text`, `Fill`, `Swatches`) sits directly after **Styles**, and **Home > Okely Tools** (`Flags`, `Colour Scale`, `Clear All`, `Add Names`, `Finance Styles`, `Finance Silent`, `Prepare and Save`, `Gridlines`) appears at the right of the Home tab.
+The compact **Home > OKO Formats** group (right after Number) provides a 3×3 grid of Thousands, Millions, Unscaled, Decimals, Negatives, Currency, Zeros, Alignment, and More (with ISO Date available in **Home > OKO Formats > More** and directly on the **OKO** tab). On your first **OKO Formats** click in a fresh workbook, OKO prompts you once to choose between **Number Formats Only (Ctrl+1)** (silent custom number formats, zero Cell Styles, untouched palette), **Finance Styles (`__*`)**, or **Format Selection Only** — with an optional *"Remember my choice for future workbooks"* checkbox (resettable anytime under **OKO > Model Styles > Finance Formats**). When a brand profile is loaded, **Profile Colours** (`Text`, `Fill`, `Swatches`) sits directly after **Styles**, and **Home > OKO Tools** (`Flags`, `Colour Scale`, `Clear All`, `Add Names`, `Finance Styles`, `Finance Silent`, `Prepare and Save`, `Gridlines`) appears at the right of the Home tab.
 
-On the **Okely Office** tab, **Model Styles** places the full-height native **Cell Styles** gallery alongside compact **Finance Formats** (`Finance Silent (Ctrl+1)`, `Finance Styles (__*)`, and first-click default reset), **Insert model styles** (27 `_` styles), and **Style Options** (`Reset Cells to Workbook Normal`, `Reset Cells to Blank Excel Default`, `Apply Brand to Built-in Styles`, and `Restore Built-in Excel Styles`), followed by **Headings** and an expanded **Model Roles** grid (`Input`/`Output`/`Calculation`, `Same-sheet`/`Other-sheet`/`External-workbook` links, `Check Cell`/`Note`/`Explanatory Text`, `Normal`/`Total`/`Other roles`, and `Good`/`Neutral`/`Bad`). All model and built-in style colours automatically enforce WCAG 2.1 AA readability (≥ 4.5:1 text contrast and ≥ 3.0:1 border contrast), darkening overly bright brand colours while preserving hue. Excel's native alphabetical ordering places double underscores first (`__0.00`, `__0.0m`, then `_H1`, `_Input`), while existing `A_` and `Z_` styles and saved custom prefixes remain preserved.
+On the **OKO** tab, **Model Styles** places the full-height native **Cell Styles** gallery alongside compact **Finance Formats** (`Finance Silent (Ctrl+1)`, `Finance Styles (__*)`, and first-click default reset), **Insert model styles** (27 `_` styles), and **Style Options** (`Reset Cells to Workbook Normal`, `Reset Cells to Blank Excel Default`, `Apply Brand to Built-in Styles`, and `Restore Built-in Excel Styles`), followed by **Headings** and an expanded **Model Roles** grid (`Input`/`Output`/`Calculation`, `Same-sheet`/`Other-sheet`/`External-workbook` links, `Check Cell`/`Note`/`Explanatory Text`, `Normal`/`Total`/`Other roles`, and `Good`/`Neutral`/`Bad`). All model and built-in style colours automatically enforce WCAG 2.1 AA readability (≥ 4.5:1 text contrast and ≥ 3.0:1 border contrast), darkening overly bright brand colours while preserving hue. Excel's native alphabetical ordering places double underscores first (`__0.00`, `__0.0m`, then `_H1`, `_Input`), while existing `A_` and `Z_` styles and saved custom prefixes remain preserved.
 
-The **Okely Office** tab uses Office's default appended position. It does not overwrite a customised ribbon order or reposition tabs loaded later by another add-in (such as Power Pivot, Analysis, or a user's `Custom` tab). To move it to the far right in an existing Excel setup, use **File > Options > Customize Ribbon**, select **Okely Office**, and click **Move Down** (Excel saves this order permanently across restarts and upgrades). Do not reset all ribbon customisations.
+The **OKO** tab uses Office's default appended position. It does not overwrite a customised ribbon order or reposition tabs loaded later by another add-in (such as Power Pivot, Analysis, or a user's `Custom` tab). To move it to the far right in an existing Excel setup, use **File > Options > Customize Ribbon**, select **OKO**, and click **Move Down** (Excel saves this order permanently across restarts and upgrades). Do not reset all ribbon customisations.
 
 See [Microsoft's tab-position specification](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-customui/141f881c-a5a4-473f-9449-55d3d36579ed) and [Excel's alphabetical style collection](https://learn.microsoft.com/en-us/office/vba/api/excel.style).
 
 ## Easy Install (No Technical Knowledge Required)
 
-You do **not** need Git, Visual Studio, PowerShell, or administrator rights to install Okely Office.
+You do **not** need Git, Visual Studio, PowerShell, or administrator rights to install OKO.
 
 ### 1. Download the Installer
-Go to the **[Releases](https://github.com/okelytax/okely-office/releases)** page on GitHub and download **`OkelyOfficeSetup.exe`** from the latest release.
+Go to the **[Releases](https://github.com/okelytax/oko/releases)** page on GitHub and download **`OKOSetup.exe`** from the latest release.
 
-> **Using a work laptop?** Because `OkelyOfficeSetup.exe` is an unsigned open-source installer, Windows SmartScreen or your IT endpoint policy may warn or block it. If SmartScreen shows *"Windows protected your PC"*, click **More info → Run anyway** (or ask your IT team to review the source code and `SHA256SUMS.txt` first; never bypass corporate security policies).
+> **Using a work laptop?** Because `OKOSetup.exe` is an unsigned open-source installer, Windows SmartScreen or your IT endpoint policy may warn or block it. If SmartScreen shows *"Windows protected your PC"*, click **More info → Run anyway** (or ask your IT team to review the source code and `SHA256SUMS.txt` first; never bypass corporate security policies).
 
 ### 2. Close Microsoft Office
 Close all open windows of **Excel**, **Word**, **PowerPoint**, and **Classic Outlook**.
 
 ### 3. Run the Installer
-1. Double-click **`OkelyOfficeSetup.exe`**.
+1. Double-click **`OKOSetup.exe`**.
 2. Leave the default install folder and host checkboxes as they are (or untick any Office app you do not want).
-3. Click **Install**.
-4. Wait for `[OK] Mutation journal committed cleanly.` in the log box, then close the installer.
+3. Under **Time zone**, leave **`Follow Windows system time zone (Automatic)`** selected (or pick a pinned Windows time zone and optional short display label for timestamps and Outlook Copy Details).
+4. Click **Install** (if upgrading from a prior installation, `OKOSetup.exe` automatically cleans up prior per-user registrations to prevent duplicate Ribbons and migrates your existing profile, settings, and custom prompts).
+5. Wait for `[OK] Mutation journal committed cleanly.` in the log box, then close the installer.
 
 ### 4. Reopen Office
-Open Excel, Word, PowerPoint, or Classic Outlook. You will see the new **Okely Office** tab on the Ribbon!
+Open Excel, Word, PowerPoint, or Classic Outlook. You will see the new **OKO** tab on the Ribbon!
 
 ---
 
 ## Customise with Your Company's Colours & Writing Style (Optional — 3 Minutes)
 
-By default, Okely Office uses a clean **Neutral** colour palette and hides Brand Colour buttons so it stays completely generic.
+By default, OKO uses a clean **Neutral** colour palette and hides Brand Colour buttons so it stays completely generic.
 
-Want Okely Office to match your organisation's brand palette, fonts, bullet spacing, and writing style?
+Want OKO to match your organisation's brand palette, fonts, bullet spacing, and writing style?
 
 1. Open our ready-to-use **[Work AI / LLM Brand Profile Prompt](docs/CREATE-BRAND-PROFILE-PROMPT.md)**.
 2. Copy the prompt into your **work AI assistant** (ChatGPT Enterprise, Copilot, Claude, or Gemini) and attach your brand guidelines, writing guide, or company website.
 3. Save the generated JSON as **`profile.json`**.
-4. Open **`OkelyOfficeSetup.exe`**, click **Import Brand Profile (.json)...**, pick your `profile.json`, and restart Office!
+4. Open **`OKOSetup.exe`**, click **Import Brand Profile (.json)...**, pick your `profile.json`, and restart Office!
 
-You can also inspect [docs/profile.example.json](docs/profile.example.json) to edit a profile by hand (legacy roaming `OfficeProfile.ini` with `Schema=1` is also supported). Your profile stays strictly local on your computer (`%LOCALAPPDATA%\OkelyOffice\profile.json`) and is never uploaded to GitHub.
+You can also inspect [docs/profile.example.json](docs/profile.example.json) to edit a profile by hand (legacy roaming `OfficeProfile.ini` with `Schema=1` is also supported). Your profile stays strictly local on your computer (`%LOCALAPPDATA%\OKO\profile.json`) and is never uploaded to GitHub.
 
 **Reinstalling an existing setup?** External profiles and customised prompts are preserved. A valid existing profile can automatically restore your organisation's colour labels and swatches after reinstalling the generic suite. A computer without a valid external profile uses the neutral defaults. See [profile discovery and clean reinstalls](docs/WINDOWS-CUTOVER.md#external-profiles-and-clean-reinstalls).
 
@@ -67,22 +68,22 @@ You can also inspect [docs/profile.example.json](docs/profile.example.json) to e
 
 ## Customise Classic Outlook AI Prompts (`.txt` or `.md`)
 
-Classic Outlook's **Respond**, **Review draft**, and **Change draft** buttons export a standalone `.msg` brief with an untrusted-source security boundary for your AI assistant. By default, Okely Office uses built-in neutral prompts — and you can load your own `.txt` or `.md` prompt files directly inside Outlook:
+Classic Outlook's **Respond**, **Review draft**, and **Change draft** buttons export a standalone `.msg` brief with an untrusted-source security boundary for your AI assistant. By default, OKO uses built-in neutral prompts — and you can load your own `.txt` or `.md` prompt files directly inside Outlook:
 
-1. In Classic Outlook, open the **Okely Office** tab (in the main window, Reading window, or Mail Drafting window) — or the **Message** tab while drafting an email — and click **Load Prompts**.
+1. In Classic Outlook, open the **OKO** tab (in the main window, Reading window, or Mail Drafting window) — or the **Message** tab while drafting an email — and click **Load Prompts**.
 2. Click **Load .txt / .md...** next to **Respond**, **Review draft**, or **Change draft** and choose your prompt file.
 3. Click **Reset** at any time to fall back to the built-in default prompt.
 
-Loaded files are copied locally into `%LOCALAPPDATA%\OkelyOffice\Prompts\` (surviving updates and never uploaded anywhere). See the full **[Custom Outlook AI Prompts Guide](docs/OUTLOOK-CUSTOM-PROMPTS.md)** for formatting tips and a ready-to-paste Work AI prompt to generate all three files from your writing guide.
+Loaded files are copied locally into `%LOCALAPPDATA%\OKO\Prompts\` (surviving updates and never uploaded anywhere). See the full **[Custom Outlook AI Prompts Guide](docs/OUTLOOK-CUSTOM-PROMPTS.md)** for formatting tips and a ready-to-paste Work AI prompt to generate all three files from your writing guide.
 
 ---
 
 ## How to Uninstall or Reset
 
-- **Remove your custom brand profile:** Open `OkelyOfficeSetup.exe` → click **Reset Brand Profile to Neutral** → restart Office.
-- **Uninstall Okely Office completely:** Close Office, then either open `OkelyOfficeSetup.exe` → click **Uninstall**, or go to **Windows Settings → Apps → Installed apps → Okely Office → Uninstall**.
+- **Remove your custom brand profile:** Open `OKOSetup.exe` → click **Reset Brand Profile to Neutral** → restart Office.
+- **Uninstall OKO completely:** Close Office, then either open `OKOSetup.exe` → click **Uninstall**, or go to **Windows Settings → Apps → Installed apps → OKO → Uninstall**.
 
-Uninstalling removes only Okely Office's own files and per-user (`HKCU`) registrations; your documents, emails, Office settings, and other add-ins are never touched.
+Uninstalling removes only OKO's own files and per-user (`HKCU`) registrations; your documents, emails, Office settings, and other add-ins are never touched.
 
 ---
 
@@ -105,33 +106,33 @@ Uninstalling removes only Okely Office's own files and per-user (`HKCU`) registr
 
 ## For Developers & IT Administrators
 
-Okely Office is built as four **per-user `.NET Framework 4.8` AnyCPU COM Add-ins (`IDTExtensibility2` + `IRibbonExtensibility`)** with **zero PIA**, **zero VSTO**, and **zero NuGet dependencies**, backed by a pure Office-independent core library (`OkelyOffice.Core`) and a single-file transactional installer (`OkelyOfficeSetup.exe`).
+OKO is built as four **per-user `.NET Framework 4.8` AnyCPU COM Add-ins (`IDTExtensibility2` + `IRibbonExtensibility`)** with **zero PIA**, **zero VSTO**, and **zero NuGet dependencies**, backed by a pure Office-independent core library (`OKO.Core`) and a single-file transactional installer (`OKOSetup.exe`).
 
 ### Build, Test, and Audit from Source
 
 Prerequisites: Windows, `.NET Framework 4.8`, and Visual Studio Build Tools / MSBuild (or a .NET SDK via `-DotNetPath`).
 
 ```powershell
-# 1. Build all 4 COM add-ins, tests, portable ZIP, manifest.json, and OkelyOfficeSetup.exe
+# 1. Build all 4 COM add-ins, tests, portable ZIP, manifest.json, and OKOSetup.exe
 .\scripts\build.ps1
 
 # 2. Run unit tests + safe adapter/package regressions + validator regressions (no install or Office startup)
 .\scripts\test.ps1 -Integration
 
 # 3. Run read-only installer validation and clean-room audit (source, binaries, ZIP, embedded installer payload)
-.\dist\OkelyOfficeSetup.exe --validate
+.\dist\OKOSetup.exe --validate
 .\scripts\validate.ps1
 ```
 
 ### Installer CLI Options
 
 ```powershell
-.\dist\OkelyOfficeSetup.exe --validate                    # Read-only pre-flight (zero file/registry writes)
-.\dist\OkelyOfficeSetup.exe --install                     # Per-user HKCU install into %LOCALAPPDATA%\OkelyOffice\bin
-.\dist\OkelyOfficeSetup.exe --status                      # Show registered hosts and active Brand Profile
-.\dist\OkelyOfficeSetup.exe --import-profile profile.json # Validate & import a brand profile JSON/INI
-.\dist\OkelyOfficeSetup.exe --remove-profile              # Remove local profile.json
-.\dist\OkelyOfficeSetup.exe --uninstall                   # Clean removal of Okely Office files and HKCU keys only
+.\dist\OKOSetup.exe --validate                    # Read-only pre-flight (zero file/registry writes)
+.\dist\OKOSetup.exe --install                     # Per-user HKCU install into %LOCALAPPDATA%\OKO\bin
+.\dist\OKOSetup.exe --status                      # Show registered hosts and active Brand Profile
+.\dist\OKOSetup.exe --import-profile profile.json # Validate & import a brand profile JSON/INI
+.\dist\OKOSetup.exe --remove-profile              # Remove local profile.json
+.\dist\OKOSetup.exe --uninstall                   # Clean removal of OKO files and HKCU keys only
 ```
 
 ### Technical Documentation

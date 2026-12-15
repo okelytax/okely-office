@@ -34,10 +34,10 @@ jobs:
           } elseif (-not [string]::IsNullOrWhiteSpace('${{ github.event.inputs.version }}')) {
             $ver = '${{ github.event.inputs.version }}'
           }
-          $date = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTimeOffset]::UtcNow, 'W. Australia Standard Time').ToString('yyyy-MM-dd')
+          $date = [DateTimeOffset]::UtcNow.ToString('yyyy-MM-dd')
           "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "build_date=$date" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          Write-Host "Building Okely Office $ver ($date)"
+          Write-Host "Building OKO $ver ($date)"
 
       - name: Build Release suite and single-file installer
         shell: pwsh
@@ -52,15 +52,15 @@ jobs:
       - name: Run read-only installer validation and clean-room audit
         shell: pwsh
         run: |
-          .\dist\OkelyOfficeSetup.exe --validate
+          .\dist\OKOSetup.exe --validate
           .\scripts\validate.ps1
 
       - name: Generate SHA-256 checksums for release assets
         shell: pwsh
         run: |
           $assets = @(
-            'dist\OkelyOfficeSetup.exe',
-            "dist\OkelyOffice-${{ steps.meta.outputs.version }}-portable.zip",
+            'dist\OKOSetup.exe',
+            "dist\OKO-${{ steps.meta.outputs.version }}-portable.zip",
             'dist\manifest.json'
           )
           $lines = foreach ($path in $assets) {
@@ -73,10 +73,10 @@ jobs:
       - name: Upload build artefacts
         uses: actions/upload-artifact@v4
         with:
-          name: OkelyOffice-${{ steps.meta.outputs.version }}
+          name: OKO-${{ steps.meta.outputs.version }}
           path: |
-            dist/OkelyOfficeSetup.exe
-            dist/OkelyOffice-${{ steps.meta.outputs.version }}-portable.zip
+            dist/OKOSetup.exe
+            dist/OKO-${{ steps.meta.outputs.version }}-portable.zip
             dist/manifest.json
             dist/SHA256SUMS.txt
           if-no-files-found: error
@@ -90,24 +90,24 @@ jobs:
           $tag = $env:GITHUB_REF_NAME
           $ver = '${{ steps.meta.outputs.version }}'
           $notes = @(
-            "## Okely Office $ver",
+            "## OKO $ver",
             '',
             '### Simple Windows Install (No Coding Required)',
-            '1. Download **`OkelyOfficeSetup.exe`** from the assets below.',
+            '1. Download **`OKOSetup.exe`** from the assets below.',
             '2. Close **Excel**, **Word**, **PowerPoint**, and **Classic Outlook**.',
-            '3. Double-click **`OkelyOfficeSetup.exe`** and click **Install** (per-user install; no administrator rights required).',
-            '4. Reopen Office to see the **Okely Office** tab.',
+            '3. Double-click **`OKOSetup.exe`** and click **Install** (per-user install; no administrator rights required).',
+            '4. Reopen Office to see the **OKO** tab.',
             '',
             '### Optional: Customise with Your Organisation''s Brand Colours',
-            'Follow `docs/CREATE-BRAND-PROFILE-PROMPT.md` with your work AI/LLM to generate a `profile.json`, then click **Import Brand Profile (.json)...** inside `OkelyOfficeSetup.exe`.',
+            'Follow `docs/CREATE-BRAND-PROFILE-PROMPT.md` with your work AI/LLM to generate a `profile.json`, then click **Import Brand Profile (.json)...** inside `OKOSetup.exe`.',
             '',
             '### Verification',
-            'All builds are verified by automated unit tests, safe adapter/package regressions, `OkelyOfficeSetup.exe --validate`, and `scripts/validate.ps1` clean-room auditing. Verify downloads against `SHA256SUMS.txt`.'
+            'All builds are verified by automated unit tests, safe adapter/package regressions, `OKOSetup.exe --validate`, and `scripts/validate.ps1` clean-room auditing. Verify downloads against `SHA256SUMS.txt`.'
           ) -join "`n"
           gh release create $tag `
-            "dist/OkelyOfficeSetup.exe" `
-            "dist/OkelyOffice-$ver-portable.zip" `
+            "dist/OKOSetup.exe" `
+            "dist/OKO-$ver-portable.zip" `
             "dist/manifest.json" `
             "dist/SHA256SUMS.txt" `
-            --title "Okely Office $tag" `
+            --title "OKO $tag" `
             --notes $notes

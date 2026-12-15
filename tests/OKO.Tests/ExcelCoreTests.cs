@@ -1,0 +1,407 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using OKO.Core;
+using OKO.Core.Excel;
+
+namespace OKO.Tests
+{
+    public static class ExcelCoreTests
+    {
+        [Test]
+        public static void ScalingCyclesThroughSuffixNoSuffixAndUnscaledAndTogglesCaseAndSpacing()
+        {
+            string start = "#,##0.00_);(#,##0.00);\"-\"_);@_)";
+
+            // Step 1: unscaled -> Millions with visible "m"
+            var next1 = NumberFormatEngine.DetermineNextScaleState(new[] { start }, ScaleUnit.Millions);
+            Assert.AreEqual(ScaleUnit.Millions, next1.Item1);
+            Assert.IsTrue(next1.Item2);
+            var step1 = NumberFormatEngine.ApplyScale(start, next1.Item1, next1.Item2);
+            Assert.AreEqual("#,##0.00,,\"m\"_);(#,##0.00,,\"m\");\"-\"_);@_)", step1.OutputFormat);
+
+            // Q10: Suffix case ("m" -> "M") and suffix spacing ("M" -> " M")
+            var upper = NumberFormatEngine.ToggleScaleSuffixCase(step1.OutputFormat);
+            Assert.IsTrue(upper.Changed);
+            Assert.AreEqual("#,##0.00,,\"M\"_);(#,##0.00,,\"M\");\"-\"_);@_)", upper.OutputFormat);
+
+            var spaced = NumberFormatEngine.ToggleScaleSuffixSpacing(upper.OutputFormat);
+            Assert.IsTrue(spaced.Changed);
+            Assert.AreEqual("#,##0.00,,\" M\"_);(#,##0.00,,\" M\");\"-\"_);@_)", spaced.OutputFormat);
+
+            // Step 2: Millions with suffix -> Millions with no suffix
+            var next2 = NumberFormatEngine.DetermineNextScaleState(new[] { step1.OutputFormat }, ScaleUnit.Millions);
+            Assert.AreEqual(ScaleUnit.Millions, next2.Item1);
+            Assert.IsFalse(next2.Item2);
+            var step2 = NumberFormatEngine.ApplyScale(step1.OutputFormat, next2.Item1, next2.Item2);
+            Assert.AreEqual("#,##0.00,,_);(#,##0.00,,);\"-\"_);@_)", step2.OutputFormat);
+
+            // Step 3: Millions no suffix -> Unscaled
+            var next3 = NumberFormatEngine.DetermineNextScaleState(new[] { step2.OutputFormat }, ScaleUnit.Millions);
+            Assert.AreEqual(ScaleUnit.None, next3.Item1);
+            var step3 = NumberFormatEngine.ApplyScale(step2.OutputFormat, next3.Item1, next3.Item2);
+            Assert.AreEqual(start, step3.OutputFormat);
+        }
+
+        [Test]
+        public static void DecimalsCycleAndPreserveCustomSectionsAndColors()
+        {
+            Assert.AreEqual(1, NumberFormatEngine.GetNextDecimalTarget(new[] { "#,##0" }));
+            Assert.AreEqual(2, NumberFormatEngine.GetNextDecimalTarget(new[] { "#,##0.0" }));
+            Assert.AreEqual(0, NumberFormatEngine.GetNextDecimalTarget(new[] { "#,##0.00" }));
+            Assert.AreEqual(2, NumberFormatEngine.GetNextDecimalTarget(new[] { "General" }));
+            Assert.AreEqual(2, NumberFormatEngine.GetNextDecimalTarget(new[] { "#,##0", "#,##0.00" }));
+
+            // Surgical precision change preserving [Color10]/[Color11], currency, zero section, and text section
+            string custom = "[Color10]\"$\"#,##0_);[Color11](\"$\"#,##0);\"nil\"_);\"Text: \"@_)";
+            var updated = NumberFormatEngine.SetDecimalPlaces(custom, 2);
+            Assert.IsTrue(updated.Changed);
+            Assert.AreEqual("[Color10]\"$\"#,##0.00_);[Color11](\"$\"#,##0.00);\"nil\"_);\"Text: \"@_)", updated.OutputFormat);
+        }
+
+        [Test]
+        public static void UnsupportedFormatsAreSafelySkippedByNumericMutators()
+        {
+            Assert.IsTrue(NumberFormatEngine.SetDecimalPlaces("yyyy-mm-dd", 2).Skipped);
+            Assert.IsTrue(NumberFormatEngine.SetDecimalPlaces("[>100]#,##0;#,##0", 2).Skipped);
+            Assert.IsTrue(NumberFormatEngine.SetDecimalPlaces("[$-409]#,##0.00", 2).Skipped);
+            Assert.IsTrue(NumberFormatEngine.SetDecimalPlaces("[h]:mm:ss", 2).Skipped);
+            Assert.IsTrue(NumberFormatEngine.SetDecimalPlaces("#,##0\\x", 2).Skipped);
+        }
+
+        [Test]
+        public static void ExactQ8NumberFormatsAndBidirectionalBpsFormulasWorkCorrectly()
+        {
+            string baseFmt = NumberFormatEngine.DefaultFinanceFormat;
+            Assert.AreEqual("#,##0.00_);(#,##0.00);\"-\"_);@_)", baseFmt);
+
+            // Zeros exact strings
+            Assert.AreEqual("#,##0.00_);(#,##0.00);#,##0.00_);@_)", NumberFormatEngine.SetZeroDisplayMode(baseFmt, ZeroDisplayMode.Zero).OutputFormat);
+            Assert.AreEqual("#,##0.00_);(#,##0.00);\"-\"_);@_)", NumberFormatEngine.SetZeroDisplayMode(baseFmt, ZeroDisplayMode.Dash).OutputFormat);
+            Assert.AreEqual("#,##0.00_);(#,##0.00);\"nil\"_);@_)", NumberFormatEngine.SetZeroDisplayMode(baseFmt, ZeroDisplayMode.Nil).OutputFormat);
+            Assert.AreEqual("#,##0.00_);(#,##0.00);;@_)", NumberFormatEngine.SetZeroDisplayMode(baseFmt, ZeroDisplayMode.Blank).OutputFormat);
+
+            // Currency exact strings
+            var currAdj = NumberFormatEngine.ApplyCurrencyStyle(baseFmt, CurrencyStyle.Adjacent, "$");
+            Assert.AreEqual("\"$\"#,##0.00_);(\"$\"#,##0.00);\"-\"_);@_)", currAdj.OutputFormat);
+            var currLeft = NumberFormatEngine.ApplyCurrencyStyle(currAdj.OutputFormat, CurrencyStyle.LeftAligned, "$");
+            Assert.AreEqual("\"$ \" * #,##0.00_);\"$ \" * (#,##0.00);\"-\"_);@_)", currLeft.OutputFormat);
+            var currNone = NumberFormatEngine.ApplyCurrencyStyle(currLeft.OutputFormat, CurrencyStyle.None, "$");
+            Assert.AreEqual(baseFmt, currNone.OutputFormat);
+
+            // Negatives exact strings
+            var adjMinus = NumberFormatEngine.ApplyNegativeStyle(baseFmt, NegativeStyle.AdjacentMinus);
+            Assert.AreEqual("#,##0.00_);-#,##0.00;\"-\"_);@_)", adjMinus.OutputFormat);
+            var leftMinus = NumberFormatEngine.ApplyNegativeStyle(adjMinus.OutputFormat, NegativeStyle.LeftAlignedMinus);
+            Assert.AreEqual("#,##0.00_);\"- \" * #,##0.00;\"-\"_);@_)", leftMinus.OutputFormat);
+            var paren = NumberFormatEngine.ApplyNegativeStyle(leftMinus.OutputFormat, NegativeStyle.Parentheses);
+            Assert.AreEqual(baseFmt, paren.OutputFormat);
+
+            // DR/CR, Arrows, and Basis Points exact strings
+            Assert.AreEqual("\"DR \" #,##0.00_);\"CR \" (#,##0.00);\"-\"_);@_)", NumberFormatEngine.ApplyDebitCreditStyle(baseFmt, DebitCreditStyle.AdjacentDrCr).OutputFormat);
+            Assert.AreEqual("\"↑ \" #,##0.00_);\"↓ \" (#,##0.00);\"-\"_);@_)", NumberFormatEngine.ApplyMovementArrowStyle(baseFmt, MovementArrowStyle.AdjacentUpDown).OutputFormat);
+            Assert.AreEqual("#,##0.00\" bps\"_);(#,##0.00\" bps\");\"-\"_);@_)", NumberFormatEngine.ApplyBasisPointsDisplaySuffix(baseFmt).OutputFormat);
+
+            // Bidirectional Basis points formula wrap & inverse unwrap
+            string toBps = NumberFormatEngine.ConvertFormulaToBasisPoints("=A1/B1", true, out bool already1);
+            Assert.IsFalse(already1);
+            Assert.AreEqual("=(A1/B1)*_BasisPoint", toBps);
+
+            string repeated = NumberFormatEngine.ConvertFormulaToBasisPoints(toBps, true, out bool already2);
+            Assert.IsTrue(already2);
+            Assert.AreEqual(toBps, repeated);
+
+            string unwrapped = NumberFormatEngine.ConvertFormulaFromBasisPoints(toBps, true, out bool already3);
+            Assert.IsFalse(already3);
+            Assert.AreEqual("=A1/B1", unwrapped);
+
+            string toRate = NumberFormatEngine.ConvertFormulaFromBasisPoints("=C1", true, out bool already4);
+            Assert.IsFalse(already4);
+            Assert.AreEqual("=(C1)/_BasisPoint", toRate);
+        }
+
+        [Test]
+        public static void ModelQuickAndFinanceStyleCatalogsMatchQ17Q18Q19Spec()
+        {
+            Assert.AreEqual(27, ModelStyleCatalog.All.Count);
+            Assert.IsTrue(ModelStyleCatalog.All.All(s => !s.IncludeNumber && !s.IncludeAlignment && !s.IncludeProtection));
+
+            var title = ModelStyleCatalog.FindByRoleKey("Title");
+            var h1 = ModelStyleCatalog.FindByRoleKey("H1");
+            var h2 = ModelStyleCatalog.FindByRoleKey("H2");
+            var input = ModelStyleCatalog.FindByRoleKey("Input");
+            var calc = ModelStyleCatalog.FindByRoleKey("Calculation");
+            var linkBook = ModelStyleCatalog.FindByRoleKey("LinkBook");
+            var note = ModelStyleCatalog.FindByRoleKey("Note");
+            var explanatory = ModelStyleCatalog.FindByRoleKey("Explanatory");
+            var wip = ModelStyleCatalog.FindByRoleKey("WIP");
+            Assert.AreNear(6.0, title.SizeOffsetPt);
+            Assert.AreNear(4.0, h1.SizeOffsetPt);
+            Assert.AreNear(2.0, h2.SizeOffsetPt);
+            Assert.AreEqual(BorderEdgeStyle.Medium, input.LeftBorder);
+            Assert.AreEqual(BorderEdgeStyle.Thin, calc.LeftBorder);
+            Assert.AreEqual(BorderEdgeStyle.Thin, calc.RightBorder);
+            Assert.AreEqual(BorderEdgeStyle.Double, linkBook.LeftBorder);
+            Assert.AreEqual("_Note", note.CompactName);
+            Assert.AreEqual("Note", note.UnprefixedName);
+            Assert.AreEqual(BorderEdgeStyle.Thin, note.LeftBorder);
+            Assert.AreEqual(BorderEdgeStyle.Thin, note.TopBorder);
+            Assert.AreEqual(BorderEdgeStyle.Thin, note.BottomBorder);
+            Assert.AreEqual(BorderEdgeStyle.Thin, note.RightBorder);
+            Assert.AreEqual("_Explanatory", explanatory.CompactName);
+            Assert.AreEqual("Explanatory Text", explanatory.UnprefixedName);
+            Assert.IsTrue(explanatory.Italic);
+            Assert.AreEqual(BorderEdgeStyle.DashedThin, wip.BottomBorder);
+
+            // Arbitrary prefix support (Q18)
+            Assert.AreEqual("_H1", ModelStyleCatalog.GetStyleNameForPrefix(h1, ModelStyleCatalog.DefaultPrefix));
+            Assert.AreEqual("A_H1", ModelStyleCatalog.GetStyleNameForPrefix(h1, "A_"));
+            Assert.AreEqual("A_Link Same", ModelStyleCatalog.GetStyleNameForPrefix(ModelStyleCatalog.FindByRoleKey("LinkSame"), "a_"));
+            Assert.AreEqual("Heading 1", ModelStyleCatalog.GetStyleNameForPrefix(h1, ""));
+            Assert.AreEqual("Custom_Heading 1", ModelStyleCatalog.GetStyleNameForPrefix(h1, "Custom_"));
+
+            // 19 Built-in Quick Styles (Q19)
+            Assert.AreEqual(19, ModelStyleCatalog.BuiltInQuickStyles.Count);
+            Assert.IsTrue(ModelStyleCatalog.BuiltInQuickStyles.Any(q => q.Name == "Normal"));
+            Assert.IsTrue(ModelStyleCatalog.BuiltInQuickStyles.Any(q => q.Name == "Explanatory Text"));
+            Assert.IsTrue(ModelStyleCatalog.BuiltInQuickStyles.Any(q => q.Name == "Warning Text"));
+
+            // New finance family with legacy recognition; model names must not be finance styles.
+            var fin = FinanceStyleCatalog.DefaultAll;
+            Assert.AreEqual(26, fin.Count);
+            Assert.IsTrue(fin.All(s => s.Name.StartsWith("__", StringComparison.Ordinal)));
+            Assert.IsTrue(ModelStyleCatalog.All.All(s => s.CompactName.StartsWith("_", StringComparison.Ordinal) && !s.CompactName.StartsWith("__", StringComparison.Ordinal)));
+            Assert.AreEqual(53, fin.Select(s => s.Name).Concat(ModelStyleCatalog.All.Select(s => s.CompactName)).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+            Assert.IsTrue(fin.All(s => s.IncludeNumber && !s.IncludeFont && !s.IncludeAlignment && !s.IncludeBorder && !s.IncludePatterns && !s.IncludeProtection));
+            Assert.IsTrue(FinanceStyleCatalog.IsRecognizedFinanceStyleName("Z_0.00"));
+            Assert.IsTrue(FinanceStyleCatalog.IsRecognizedFinanceStyleName("__0.00"));
+            Assert.IsFalse(FinanceStyleCatalog.IsRecognizedFinanceStyleName("_Input"));
+            Assert.AreEqual(FinanceStyleCatalog.FindByName("__0.00").NumberFormat, FinanceStyleCatalog.FindByName("Z_0.00").NumberFormat);
+            Assert.IsTrue(FinanceStyleCatalog.IsRecognizedFinanceStyleName("FF 0.00"));
+        }
+
+        [Test]
+        public static void DefinedNameCatalogHas29PickerNamesAndQ25Q26Signatures()
+        {
+            Assert.AreEqual(29, DefinedNameCatalog.PickerNames.Count);
+            Assert.IsFalse(DefinedNameCatalog.PickerNames.Any(n => n.Name == "OKO_Tax_Analysis_SearchTerms"));
+
+            // Q26: 6-parameter ETS forecast functions + OKO_Check text check
+            var departs = DefinedNameCatalog.FindByName("OKO_Forecast_DepartsFromETS");
+            var within = DefinedNameCatalog.FindByName("OKO_Forecast_WithinETSCI");
+            Assert.AreEqual(6, departs.Parameters.Length);
+            Assert.AreEqual(6, within.Parameters.Length);
+            Assert.Contains("FORECAST.ETS.CONFINT", departs.Formula);
+            Assert.Contains("FORECAST.ETS.CONFINT", within.Formula);
+            Assert.Contains("\"TEXT\"", DefinedNameCatalog.FindByName("OKO_Check").Formula);
+            Assert.Contains("ROUND(ABS(second_amount-first_amount),-round_power)=0", DefinedNameCatalog.FindByName("OKO_Check").Formula);
+
+            string pctFormula = DefinedNameCatalog.FindByName("OKO_Percent_Change").Formula;
+            Assert.Contains("Positive from Zero", pctFormula);
+            Assert.Contains("Zero from Positive", pctFormula);
+
+            // Formula audit hygiene: all parameters are readable snake_case and never collide with A1/R1C1 addresses
+            var a1CellRx = new System.Text.RegularExpressions.Regex("^[A-Za-z]{1,3}[0-9]+$");
+            foreach (var spec in DefinedNameCatalog.PickerNames)
+            {
+                foreach (string param in spec.Parameters)
+                {
+                    Assert.IsFalse(a1CellRx.IsMatch(param), $"Parameter '{param}' on {spec.Name} looks like an A1 cell address.");
+                    Assert.IsFalse(string.Equals(param, "r", StringComparison.OrdinalIgnoreCase) || string.Equals(param, "c", StringComparison.OrdinalIgnoreCase),
+                        $"Parameter '{param}' on {spec.Name} collides with reserved R1C1 name.");
+                    Assert.IsTrue(param == param.ToLowerInvariant(), $"Parameter '{param}' on {spec.Name} should use snake_case.");
+                }
+            }
+
+            // Q25: OKO_Narrative_Analysis defaults to ALL/ANY and calls OKO_Percent_Change; OKO_Narrative_Movement accepts label
+            var narrAnalysis = DefinedNameCatalog.FindByName("OKO_Narrative_Analysis");
+            Assert.Contains("\"ALL\"", narrAnalysis.Formula);
+            Assert.Contains("OKO_Percent_Change", narrAnalysis.Formula);
+            Assert.Contains("Review: from zero", DefinedNameCatalog.FindByName("OKO_SignificantMovement").Formula);
+            Assert.AreEqual(7, DefinedNameCatalog.FindByName("OKO_Narrative_Movement").Parameters.Length);
+
+            // Dependency resolution puts OKO_TestThreshold and OKO_Percent_Change before OKO_Narrative_Analysis
+            var order = DefinedNameCatalog.ResolveInstallOrder(new[] { "OKO_Narrative_Analysis" });
+            int idxThresh = order.FindIndex(x => x.Name == "OKO_TestThreshold");
+            int idxPct = order.FindIndex(x => x.Name == "OKO_Percent_Change");
+            int idxNarr = order.FindIndex(x => x.Name == "OKO_Narrative_Analysis");
+            Assert.IsTrue(idxThresh >= 0 && idxPct >= 0 && idxNarr > idxThresh && idxNarr > idxPct);
+
+            // Cannot uncheck dependency while dependent is selected
+            var deps = DefinedNameCatalog.FindSelectedDependents("OKO_TestThreshold", new[] { "OKO_TestThreshold", "OKO_SignificantMovement" });
+            Assert.IsTrue(deps.Contains("OKO_SignificantMovement"));
+
+            // _xlfn. / _xlpm. COM normalization
+            string comFormula = DefinedNameCatalog.ToExcelComRefersTo(DefinedNameCatalog.FindByName("OKO_SafeDivide").Formula);
+            Assert.Contains("_xlfn.LAMBDA(", comFormula);
+            Assert.Contains("_xlpm.numerator", comFormula);
+            Assert.Contains("_xlfn.ISOMITTED(", comFormula);
+        }
+
+        [Test]
+        public static void FormulaTransformerHandlesPrefixRemovalCollisionsAndInliningGuards()
+        {
+            string formula = "=IF(A1=\"OKO_SafeDivide\", OKO_SafeDivide(B1, C1), 0)";
+            Assert.IsTrue(FormulaTransformer.FormulaReferencesIdentifier(formula, "OKO_SafeDivide"));
+            string renamed = FormulaTransformer.ReplaceIdentifierInFormula(formula, "OKO_SafeDivide", "SafeDivide");
+            Assert.AreEqual("=IF(A1=\"OKO_SafeDivide\", SafeDivide(B1, C1), 0)", renamed);
+
+            var proposals = FormulaTransformer.ProposeStripOkoPrefix(
+                new[] { "OKO_SafeDivide", "OKO_ETR" },
+                new[] { "OKO_SafeDivide", "OKO_ETR", "ETR" });
+            Assert.IsFalse(proposals.First(p => p.OldName == "OKO_SafeDivide").HasCollision);
+            Assert.IsTrue(proposals.First(p => p.OldName == "OKO_ETR").HasCollision);
+
+            var installed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                { "OKO_SafeDivide", DefinedNameCatalog.FindByName("OKO_SafeDivide").Formula }
+            };
+            var inlined = FormulaTransformer.TryInlineLibraryCalls("=OKO_SafeDivide(A1,B1,0)", installed);
+            Assert.IsTrue(inlined.Success);
+            Assert.DoesNotContain("OKO_SafeDivide", inlined.InlinedFormula);
+            Assert.Contains("LAMBDA(numerator,denominator,[fallback]", inlined.InlinedFormula);
+
+            // Q29: Structured reference involving library name is rejected
+            var badStruct = FormulaTransformer.TryInlineLibraryCalls("=SUM(Table1[OKO_SafeDivide])", installed);
+            Assert.IsFalse(badStruct.Success);
+        }
+
+        [Test]
+        public static void ReferenceFormatterQuotesSheetsEscapesApostrophesAndRejectsMultiArea()
+        {
+            Assert.AreEqual("'O''Brien Summary'!A1:B10", ReferenceFormatter.FormatSingleAreaReference("O'Brien Summary", "$A$1:$B$10", asFormula: false));
+            Assert.AreEqual("='Model Sheet'!C2", ReferenceFormatter.FormatSingleAreaReference("Model Sheet", "$C$2", asFormula: true));
+            string localUrl = ReferenceFormatter.BuildWorkbookRangeUrl(@"C:\Models\FY26 Forecast.xlsx", "O'Brien Summary", "$A$1:$B$10");
+            Assert.IsTrue(localUrl.StartsWith("file:///", StringComparison.Ordinal));
+            Assert.AreEqual("C:/Models/FY26%20Forecast.xlsx#'O''Brien%20Summary'!A1:B10", localUrl.Substring("file:///".Length));
+            Assert.AreEqual("https://contoso.sharepoint.com/sites/Finance/Shared%20Documents/Model.xlsx#'O''Brien%20Summary'!A1:B10",
+                ReferenceFormatter.BuildWorkbookRangeUrl("https://contoso.sharepoint.com/sites/Finance/Shared Documents/Model.xlsx", "O'Brien Summary", "$A$1:$B$10"));
+
+            bool threw = false;
+            try
+            {
+                ReferenceFormatter.FormatSheetCellReference("Model Sheet", new[] { "$C$2", "$E$4:$F$8" }, asFormula: true);
+            }
+            catch (ArgumentException)
+            {
+                threw = true;
+            }
+            Assert.IsTrue(threw);
+        }
+
+        [Test]
+        public static void ConditionalFormatCycleAndReadableScaleFillsMatchFiveStepOrderAndContrast()
+        {
+            // Expected 5-step cycle:
+            // 0: +Green / -Red
+            // 1: +Green / -Green
+            // 2: +Red   / -Red
+            // 3: +Red   / -Green
+            // 4: Clear (Off), then wrap back to 0
+            int step1 = ConditionalFormatCycle.NextMode(-1);
+            Assert.AreEqual(ConditionalFormatCycle.ModePosGreenNegRed, step1);
+            ConditionalFormatCycle.GetPolarity(step1, out bool p0, out bool n0);
+            Assert.IsTrue(p0 && !n0);
+            Assert.AreEqual(step1, ConditionalFormatCycle.DetectMode(p0, n0));
+
+            int step2 = ConditionalFormatCycle.NextMode(step1);
+            Assert.AreEqual(ConditionalFormatCycle.ModeBothGreen, step2);
+            ConditionalFormatCycle.GetPolarity(step2, out bool p1, out bool n1);
+            Assert.IsTrue(p1 && n1);
+            Assert.AreEqual(step2, ConditionalFormatCycle.DetectMode(p1, n1));
+
+            int step3 = ConditionalFormatCycle.NextMode(step2);
+            Assert.AreEqual(ConditionalFormatCycle.ModeBothRed, step3);
+            ConditionalFormatCycle.GetPolarity(step3, out bool p2, out bool n2);
+            Assert.IsTrue(!p2 && !n2);
+            Assert.AreEqual(step3, ConditionalFormatCycle.DetectMode(p2, n2));
+
+            int step4 = ConditionalFormatCycle.NextMode(step3);
+            Assert.AreEqual(ConditionalFormatCycle.ModePosRedNegGreen, step4);
+            ConditionalFormatCycle.GetPolarity(step4, out bool p3, out bool n3);
+            Assert.IsTrue(!p3 && n3);
+            Assert.AreEqual(step4, ConditionalFormatCycle.DetectMode(p3, n3));
+
+            int step5 = ConditionalFormatCycle.NextMode(step4);
+            Assert.AreEqual(ConditionalFormatCycle.ModeClear, step5);
+            Assert.AreEqual(ConditionalFormatCycle.ModePosGreenNegRed, ConditionalFormatCycle.NextMode(-1));
+
+            Assert.Contains("AGGREGATE(5,6,$E$2:$E$5)", ConditionalFormatCycle.BuildColorScaleMinFormula("$E$2:$E$5"));
+            Assert.Contains("AGGREGATE(4,6,$E$2:$E$5)", ConditionalFormatCycle.BuildColorScaleMaxFormula("$E$2:$E$5"));
+
+            // Readable scale fills maintain >= 7.0:1 WCAG contrast against dark text while preserving green/red hues
+            var neutral = ColorPalette.CreateNeutralDefault();
+            var neutralInk = neutral.GetColor(SwatchKind.Ink);
+            var greenFill = ColorPalette.EnsureReadableScaleFill(neutral.GetColor(SwatchKind.Positive), neutralInk, 7.0);
+            var redFill = ColorPalette.EnsureReadableScaleFill(neutral.GetColor(SwatchKind.Negative), neutralInk, 7.0);
+            Assert.IsTrue(ColorPalette.ContrastRatio(greenFill, neutralInk) >= 6.95);
+            Assert.IsTrue(ColorPalette.ContrastRatio(greenFill, System.Drawing.Color.Black) >= 6.95);
+            Assert.IsTrue(ColorPalette.ContrastRatio(redFill, neutralInk) >= 6.95);
+            Assert.IsTrue(ColorPalette.ContrastRatio(redFill, System.Drawing.Color.Black) >= 6.95);
+            Assert.IsTrue(greenFill.G > greenFill.R && greenFill.G > greenFill.B);
+            Assert.IsTrue(redFill.R > redFill.G && redFill.R > redFill.B);
+        }
+
+        [Test]
+        public static void FinanceSilentDistinctFormatsAndSetupModeRoundTrip()
+        {
+            var distinct = FinanceStyleCatalog.BuildDistinctNumberFormats("$");
+            Assert.AreEqual(23, distinct.Count);
+            Assert.IsFalse(distinct.Any(f => string.Equals(f, "General", StringComparison.OrdinalIgnoreCase)));
+            Assert.AreEqual(distinct.Count, distinct.Distinct(StringComparer.Ordinal).Count());
+            Assert.IsTrue(distinct.Contains("yyyy-mm-dd"));
+            Assert.IsTrue(distinct.Any(f => f.Contains("\"m\"") && f.Contains("\"$\"")));
+
+            var gbp = FinanceStyleCatalog.BuildDistinctNumberFormats("£");
+            Assert.AreEqual(23, gbp.Count);
+            Assert.IsTrue(gbp.Any(f => f.Contains("\"£\"")));
+
+            Assert.AreEqual(FinanceFormatSetupMode.Ask, FinanceStyleCatalog.ParseSetupMode(null));
+            Assert.AreEqual(FinanceFormatSetupMode.Ask, FinanceStyleCatalog.ParseSetupMode(""));
+            Assert.AreEqual(FinanceFormatSetupMode.Ask, FinanceStyleCatalog.ParseSetupMode("unknown"));
+            Assert.AreEqual(FinanceFormatSetupMode.SilentNumberFormats, FinanceStyleCatalog.ParseSetupMode("Silent"));
+            Assert.AreEqual(FinanceFormatSetupMode.FinanceStyles, FinanceStyleCatalog.ParseSetupMode("Styles"));
+            Assert.AreEqual(FinanceFormatSetupMode.FormatSelectionOnly, FinanceStyleCatalog.ParseSetupMode("FormatOnly"));
+
+            foreach (FinanceFormatSetupMode mode in new[]
+            {
+                FinanceFormatSetupMode.Ask,
+                FinanceFormatSetupMode.SilentNumberFormats,
+                FinanceFormatSetupMode.FinanceStyles,
+                FinanceFormatSetupMode.FormatSelectionOnly
+            })
+            {
+                string token = FinanceStyleCatalog.ToPersistedModeToken(mode);
+                Assert.AreEqual(mode, FinanceStyleCatalog.ParseSetupMode(token));
+            }
+
+            string tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "okely-fin-mode-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var store = new SettingsStore(tempDir);
+                var settings = store.Load();
+                Assert.AreEqual(string.Empty, settings.ExcelFinanceFormatMode);
+                settings.ExcelFinanceFormatMode = FinanceStyleCatalog.ToPersistedModeToken(FinanceFormatSetupMode.SilentNumberFormats);
+                store.Save(settings);
+                var reloaded = store.Load();
+                Assert.AreEqual(FinanceFormatSetupMode.SilentNumberFormats, FinanceStyleCatalog.ParseSetupMode(reloaded.ExcelFinanceFormatMode));
+            }
+            finally
+            {
+                try { System.IO.Directory.Delete(tempDir, true); } catch { }
+            }
+
+            // Verify OKO_ and legacy Okely_ prefix stripping and library alias recognition
+            Assert.IsTrue(DefinedNameCatalog.IsLibraryNameOrLegacyAlias("OKO_ETR"));
+            Assert.IsTrue(DefinedNameCatalog.IsLibraryNameOrLegacyAlias("Okely_ETR"));
+            Assert.IsFalse(DefinedNameCatalog.IsLibraryNameOrLegacyAlias("Unrelated_Custom_Name"));
+            var proposals = FormulaTransformer.ProposeStripOkoPrefix(
+                new[] { "OKO_ETR", "Okely_Check" },
+                new[] { "OKO_ETR", "Okely_Check" });
+            Assert.AreEqual(2, proposals.Count);
+            Assert.AreEqual("ETR", proposals[0].ProposedName);
+            Assert.AreEqual("Check", proposals[1].ProposedName);
+            Assert.IsFalse(proposals[0].HasCollision || proposals[1].HasCollision);
+        }
+    }
+}
