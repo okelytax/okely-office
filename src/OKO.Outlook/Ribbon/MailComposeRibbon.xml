@@ -5,19 +5,19 @@
       <!-- Mirrored core compose groups on built-in Message tab -->
       <tab idMso="TabNewMailMessage">
         <group id="grpComposeHomeDraftFmt" label="OKO Draft Formatting">
-          <button id="btnComposeHomePasteFmt" label="Paste &amp;&amp; Format" size="large" imageMso="Paste" onAction="OnDraftAction" tag="PasteFormat" getEnabled="GetDraftFormatEnabled" supertip="Paste onto a blank line and format text and tables." />
-          <button id="btnComposeHomePasteFmtOverwrite" label="Paste &amp;&amp; Format (Overwrite)" imageMso="PasteSpecial" onAction="OnDraftAction" tag="PasteFormatOverwrite" getEnabled="GetDraftFormatEnabled" screentip="Paste &amp; Format (Overwrite)" supertip="Replace the current selection (or paste at the cursor) and format inserted text and tables in one undoable step." />
-          <button id="btnComposeHomeFormatSel" label="Format Selection" imageMso="FormatPainter" onAction="OnDraftAction" tag="FormatSelection" getEnabled="GetDraftFormatEnabled" supertip="Format selected draft text or the table at the cursor." />
+          <button id="btnComposeHomePasteFmt" label="Paste &amp;&amp; Format" size="large" imageMso="Paste" onAction="OnDraftAction" tag="PasteFormat" getEnabled="GetDraftFormatEnabled" screentip="Paste &amp; Format" supertip="Paste onto a blank line and format text and tables." />
+          <button id="btnComposeHomePasteFmtOverwrite" label="Paste Overwrite" imageMso="PasteSpecial" onAction="OnDraftAction" tag="PasteFormatOverwrite" getEnabled="GetDraftFormatEnabled" screentip="Paste &amp; Format (Overwrite)" supertip="Replace the current selection (or paste at the cursor) and format inserted text and tables in one undoable step." />
+          <button id="btnComposeHomeFormatSel" label="Format Selection" imageMso="FormatPainter" onAction="OnDraftAction" tag="FormatSelection" getEnabled="GetDraftFormatEnabled" screentip="Format Selection" supertip="Format selected draft text or the table at the cursor." />
         </group>
         <group id="grpComposeHomePrompts" label="OKO Prompts">
-          <button id="btnComposeHomeRespond" label="Respond" imageMso="Reply" onAction="OnExportAction" tag="Respond" />
-          <button id="btnComposeHomeReview" label="Review draft" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="ReviewDraft" />
-          <button id="btnComposeHomeChange" label="Change draft" imageMso="ReviewRejectChange" onAction="OnExportAction" tag="ChangeDraft" />
+          <button id="btnComposeHomeRespond" label="Respond" imageMso="Reply" onAction="OnExportAction" tag="Respond" screentip="Respond prompt export" supertip="Export one Unicode .msg containing the editable response task brief, untrusted-source boundary, and embedded attachments." />
+          <button id="btnComposeHomeReview" label="Review draft" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="ReviewDraft" screentip="Review draft prompt export" supertip="Export one Unicode .msg containing the editable draft-review brief and embedded attachments." />
+          <button id="btnComposeHomeChange" label="Change draft" imageMso="ReviewRejectChange" onAction="OnExportAction" tag="ChangeDraft" screentip="Change draft prompt export" supertip="Export one Unicode .msg containing the editable draft-revision brief and embedded attachments." />
           <button id="btnComposeHomeManagePrompts" label="Load Prompts" size="large" imageMso="FileOpen" onAction="OnExportAction" tag="ManagePrompts" screentip="Load custom prompts" getSupertip="GetManagePromptsSupertip" />
         </group>
         <group id="grpComposeHomeSave" label="OKO Save Email">
-          <button id="btnComposeHomeSaveEmail" label="Save Email" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" />
-          <button id="btnComposeHomeSaveSubj" label="Subject" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmailSubject" />
+          <button id="btnComposeHomeSaveEmail" label="Save Email" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" supertip="Save this draft as a Unicode .msg file with all attachments embedded." />
+          <button id="btnComposeHomeSaveSubj" label="Subject" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmailSubject" supertip="Prompt for a readable filename subject before saving as Unicode .msg (original subject unchanged)." />
           <button id="btnComposeHomeSaveFolder" label="Save Folder" imageMso="FileOpen" onAction="OnExportAction" tag="SaveFolder" getSupertip="GetSaveFolderSupertip" />
         </group>
       </tab>
@@ -27,7 +27,7 @@
         <!-- Draft Formatting -->
         <group id="grpOlDraftFmt" label="Draft Formatting">
           <button id="btnOlPasteFormat" label="Paste &amp;&amp; Format" keytip="PF" size="large" imageMso="Paste" onAction="OnDraftAction" tag="PasteFormat" getEnabled="GetDraftFormatEnabled" screentip="Paste &amp; Format" supertip="Paste onto a blank body line and format inserted text and tables with single spacing, blank separators, and clean table rules." />
-          <button id="btnOlPasteFormatOverwrite" label="Paste &amp;&amp; Format (Overwrite)" keytip="PO" size="large" imageMso="PasteSpecial" onAction="OnDraftAction" tag="PasteFormatOverwrite" getEnabled="GetDraftFormatEnabled" screentip="Paste &amp; Format (Overwrite)" supertip="Replace the current selection (or paste at the cursor) and format inserted text and tables with single spacing, blank separators, and clean table rules." />
+          <button id="btnOlPasteFormatOverwrite" label="Paste Overwrite" keytip="PO" size="large" imageMso="PasteSpecial" onAction="OnDraftAction" tag="PasteFormatOverwrite" getEnabled="GetDraftFormatEnabled" screentip="Paste &amp; Format (Overwrite)" supertip="Replace the current selection (or paste at the cursor) and format inserted text and tables with single spacing, blank separators, and clean table rules." />
           <button id="btnOlFormatSel" label="Format Selection" keytip="FS" size="large" imageMso="FormatPainter" onAction="OnDraftAction" tag="FormatSelection" getEnabled="GetDraftFormatEnabled" screentip="Format Selection" supertip="Format selected draft body text or the table containing the cursor while leaving surrounding text untouched." />
         </group>
 
@@ -70,8 +70,8 @@
           <control idMso="LineSpacingGallery" />
           <control idMso="ShadingColorPicker" />
           <control idMso="BordersSelectionGallery" />
-          <button id="btnOlSpacing0" label="Spacing 0" imageMso="LineSpacingGallery" onAction="OnEditorAction" tag="Spacing0" />
-          <button id="btnOlIndent0" label="Indent 0" imageMso="IndentDecreaseWord" onAction="OnEditorAction" tag="Indent0" />
+          <button id="btnOlSpacing0" label="Spacing 0" imageMso="LineSpacingGallery" onAction="OnEditorAction" tag="Spacing0" screentip="Spacing 0" supertip="Set selected paragraph spacing before and after to 0 pt and line spacing to single." />
+          <button id="btnOlIndent0" label="Indent 0" imageMso="IndentDecreaseWord" onAction="OnEditorAction" tag="Indent0" screentip="Indent 0 &amp; Spacing 0" supertip="Zero paragraph indents, zero spacing before/after, and set line spacing to single." />
           <dialogBoxLauncher>
             <button idMso="ParagraphDialog" />
           </dialogBoxLauncher>
@@ -79,36 +79,34 @@
 
         <!-- Margins & Table Layout -->
         <group id="grpOlMargins" label="Margins &amp;&amp; Table">
-          <button id="btnOlAll0" label="All 0" imageMso="TableCellMarginsGallery" onAction="OnMarginAction" tag="All0" />
-          <button id="btnOlAll001" label="All 0.01" imageMso="TableCellMarginsGallery" onAction="OnMarginAction" tag="All001" />
-          <button id="btnOlSetMargin" label="Set" imageMso="TableCellCustomMarginsDialog" onAction="OnMarginAction" tag="Set" />
-          <button id="btnOlTopInc" label="Top +0.01" imageMso="ObjectNudgeUp" onAction="OnMarginAction" tag="TopInc" />
-          <button id="btnOlBottomInc" label="Bottom +0.01" imageMso="ObjectNudgeDown" onAction="OnMarginAction" tag="BottomInc" />
-          <button id="btnOlLRInc" label="L/R +0.01" imageMso="ObjectNudgeRight" onAction="OnMarginAction" tag="LRInc" />
+          <button id="btnOlAll0" label="All 0" imageMso="TableCellMarginsGallery" onAction="OnMarginAction" tag="All0" screentip="All margins 0 cm" supertip="Set all four selected table-cell margins to 0 cm." />
+          <button id="btnOlAll001" label="All 0.01" imageMso="TableCellMarginsGallery" onAction="OnMarginAction" tag="All001" screentip="All margins 0.01 cm" supertip="Set all four selected table-cell margins to 0.01 cm." />
+          <button id="btnOlSetMargin" label="Set" imageMso="TableCellCustomMarginsDialog" onAction="OnMarginAction" tag="Set" screentip="Set custom margins" supertip="Prompt for a centimetre value and apply it to all four sides of selected cells." />
+          <button id="btnOlTopInc" label="Top +0.01" imageMso="ObjectNudgeUp" onAction="OnMarginAction" tag="TopInc" supertip="Increase top cell margin by 0.01 cm." />
+          <button id="btnOlBottomInc" label="Bottom +0.01" imageMso="ObjectNudgeDown" onAction="OnMarginAction" tag="BottomInc" supertip="Increase bottom cell margin by 0.01 cm." />
+          <button id="btnOlLRInc" label="L/R +0.01" imageMso="ObjectNudgeRight" onAction="OnMarginAction" tag="LRInc" supertip="Increase left and right cell margins by 0.01 cm." />
           <button id="btnOlFixedLayout" label="Fixed layout" imageMso="TableAutoFitFixedColumnWidth" onAction="OnMarginAction" tag="FixedLayout" supertip="Disable AutoFit on selected cells' containing tables without altering cell padding." />
           <button id="btnOlCellIndents0" label="Cell indents 0" imageMso="IndentDecreaseWord" onAction="OnMarginAction" tag="CellIndents0" supertip="Clear plain-text indents inside selected table cells while preserving list indents and padding." />
         </group>
 
-        <!-- Bullets & Fixed Positioning -->
+        <!-- Bullets & Fixed Positioning (plain-English labels matching Word & PowerPoint) -->
         <group id="grpOlBullets" label="Bullets &amp;&amp; Position">
-          <button id="btnOlBulletReset" label="Reset 0/0.1" imageMso="BulletsGalleryWord" onAction="OnBulletAction" tag="Reset" />
-          <button id="btnOlMbInc" label="M&gt;B +0.1" imageMso="IndentIncreaseWord" onAction="OnBulletAction" tag="MbInc" />
-          <button id="btnOlMbDec" label="M&gt;B -0.1" imageMso="IndentDecreaseWord" onAction="OnBulletAction" tag="MbDec" />
-          <button id="btnOlBtInc" label="B&gt;T +0.1" imageMso="LineSpacingGallery" onAction="OnBulletAction" tag="BtInc" />
-          <button id="btnOlBtDec" label="B&gt;T -0.1" imageMso="LineSpacingGallery" onAction="OnBulletAction" tag="BtDec" />
-          <button id="btnOlBulletProfile" label="Profile default" imageMso="BulletsGalleryWord" onAction="OnBulletAction" tag="ProfileDefault" getEnabled="GetBulletProfileEnabled" getVisible="GetBrandProfileVisible" />
-          <button id="btnOlBulletOff" label="Off" imageMso="ClearFormatting" onAction="OnBulletAction" tag="Off" />
-          <button id="btnOlTopLeft" label="Top Left" imageMso="AlignLeft" onAction="OnAlignAction" tag="TopLeft" />
-          <button id="btnOlCentre" label="Centre" imageMso="AlignCenter" onAction="OnAlignAction" tag="Centre" />
-          <button id="btnOlTopRight" label="Top Right" imageMso="AlignRight" onAction="OnAlignAction" tag="TopRight" />
+          <button id="btnOlBulletReset" label="Reset 0/0.1" imageMso="BulletsGalleryWord" onAction="OnBulletAction" tag="Reset" screentip="Reset bullet geometry" supertip="Set margin-to-bullet to 0 cm and bullet-to-text gap to 0.10 cm." />
+          <button id="btnOlMbInc" label="Bullet +0.1" imageMso="IndentIncreaseWord" onAction="OnBulletAction" tag="MbInc" screentip="Bullet position +0.1 cm" supertip="Move bullet marker right by 0.10 cm while preserving gap to text." />
+          <button id="btnOlMbDec" label="Bullet -0.1" imageMso="IndentDecreaseWord" onAction="OnBulletAction" tag="MbDec" screentip="Bullet position -0.1 cm" supertip="Move bullet marker left by 0.10 cm while preserving gap to text." />
+          <button id="btnOlBtInc" label="Gap +0.1" imageMso="LineSpacingGallery" onAction="OnBulletAction" tag="BtInc" screentip="Bullet-to-text gap +0.1 cm" supertip="Increase bullet-to-text gap by 0.10 cm while keeping hanging lines aligned." />
+          <button id="btnOlBtDec" label="Gap -0.1" imageMso="LineSpacingGallery" onAction="OnBulletAction" tag="BtDec" screentip="Bullet-to-text gap -0.1 cm" supertip="Decrease bullet-to-text gap by 0.10 cm while keeping hanging lines aligned." />
+          <button id="btnOlBulletOff" label="Off" imageMso="ClearFormatting" onAction="OnBulletAction" tag="Off" screentip="Remove bullets" supertip="Remove bullet markers while preserving current paragraph indents." />
+          <button id="btnOlBulletProfile" label="Profile default" imageMso="BulletsGalleryWord" onAction="OnBulletAction" tag="ProfileDefault" getEnabled="GetBulletProfileEnabled" getVisible="GetBrandProfileVisible" supertip="Apply bullet marker and gap geometry from the installed external profile." />
+          <button id="btnOlTopLeft" label="Top Left" imageMso="AlignLeft" onAction="OnAlignAction" tag="TopLeft" screentip="Top Left (cycles vertical)" supertip="Left-align selected text and cycle cell vertical alignment starting at Top." />
+          <button id="btnOlCentre" label="Centre" imageMso="AlignCenter" onAction="OnAlignAction" tag="Centre" screentip="Centre (cycles vertical)" supertip="Centre-align selected text and cycle cell vertical alignment starting at Top." />
+          <button id="btnOlTopRight" label="Top Right" imageMso="AlignRight" onAction="OnAlignAction" tag="TopRight" screentip="Top Right (cycles vertical)" supertip="Right-align selected text and cycle cell vertical alignment starting at Top." />
         </group>
 
-        <!-- Brand Mode & Profile Colours (hidden until valid profile installed) -->
-        <group id="grpOlBrandMode" label="Brand Mode" getVisible="GetBrandProfileVisible">
-          <checkBox id="btnOlColorText" label="Text" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" />
-          <checkBox id="btnOlColorFill" label="Fill" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" />
-        </group>
+        <!-- Profile Colours (Text/Fill inline with swatches; hidden until valid profile installed) -->
         <group id="grpOlComposeColors" getLabel="GetProfileGroupLabel" getVisible="GetBrandProfileVisible">
+          <checkBox id="btnOlColorText" label="Text" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" screentip="Brand text" supertip="Apply swatch to text. Tick Text and Fill together for swatch fill with automatic contrast text." />
+          <checkBox id="btnOlColorFill" label="Fill" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" screentip="Brand fill" supertip="Apply swatch to cell or shape fill. Tick Text and Fill together for automatic contrast text." />
           <button id="btnOlPrimary" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Primary" />
           <button id="btnOlAccent" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Accent" />
           <button id="btnOlHighlight" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Highlight" />
@@ -120,37 +118,37 @@
           <button id="btnOlInk" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Ink" />
         </group>
 
-        <!-- Table & Inspection -->
+        <!-- Table & Inspection (concise labels, full tooltips) -->
         <group id="grpOlTableTools" label="Table Tools">
-          <button id="btnOlCleanTable" label="Clean Table" imageMso="TableDeleteRowsAndColumnsMenu" onAction="OnEditorAction" tag="CleanTable" />
-          <button id="btnOlCopyTableFmt" label="Copy Table Format" imageMso="FormatPainter" onAction="OnTablePresetAction" tag="CopyTableFormat" getEnabled="GetDraftFormatEnabled" screentip="Copy Table Format" supertip="Sniff applied borders, fills, banding, padding, Total Row, and First Column from the selected table (works across Outlook, Word, and PowerPoint)." />
-          <button id="btnOlPasteTableFmt" label="Paste Table Format" imageMso="PasteSpecial" onAction="OnTablePresetAction" tag="PasteTableFormat" getEnabled="GetDraftFormatEnabled" screentip="Paste Table Format" supertip="Apply the last copied table format to the target table in one undoable step." />
+          <button id="btnOlCleanTable" label="Clean Table" imageMso="TableDeleteRowsAndColumnsMenu" onAction="OnEditorAction" tag="CleanTable" screentip="Clean Table" supertip="Trim leading pasted whitespace, zero paragraph spacing, and clear plain-text indents in target table cells while preserving list indents." />
+          <button id="btnOlCopyTableFmt" label="Copy Format" imageMso="FormatPainter" onAction="OnTablePresetAction" tag="CopyTableFormat" getEnabled="GetDraftFormatEnabled" screentip="Copy Table Format" supertip="Sniff applied borders, fills, banding, padding, Total Row, and First Column from the selected table (works across Outlook, Word, and PowerPoint)." />
+          <button id="btnOlPasteTableFmt" label="Paste Format" imageMso="PasteSpecial" onAction="OnTablePresetAction" tag="PasteTableFormat" getEnabled="GetDraftFormatEnabled" screentip="Paste Table Format" supertip="Apply the last copied table format to the target table in one undoable step." />
           <dynamicMenu id="mnuOlTablePresets" label="Table Presets" imageMso="TableStyleGallery" getContent="GetTablePresetsMenuXml" invalidateContentOnDrop="true" getEnabled="GetDraftFormatEnabled" screentip="Table Presets" supertip="Apply saved table presets, save the selected table to the toolbar, set per-program defaults, or manage presets." />
-          <button id="btnOlSetDefaultTable" label="Set Default Table" imageMso="TableProperties" onAction="OnTablePresetAction" tag="SetDefaultTable" screentip="Set Default Table" supertip="Choose the default table preset for All programs or individually for Outlook, Word, and PowerPoint." />
-          <button id="btnOlInspect" label="Inspect" imageMso="Info" onAction="OnEditorAction" tag="Inspect" />
+          <button id="btnOlSetDefaultTable" label="Set Default" imageMso="TableProperties" onAction="OnTablePresetAction" tag="SetDefaultTable" screentip="Set Default Table" supertip="Choose the default table preset for All programs or individually for Outlook, Word, and PowerPoint." />
+          <button id="btnOlInspect" label="Inspect" imageMso="Info" onAction="OnEditorAction" tag="Inspect" screentip="Inspect selection" supertip="Inspect current draft selection formatting details." />
         </group>
 
         <!-- Prompts and Save Email (Approval lives on Reading and Explorer windows) -->
         <group id="grpOlComposePrompts" label="Prompts">
-          <button id="btnOlRespond" label="Respond" imageMso="Reply" onAction="OnExportAction" tag="Respond" />
-          <button id="btnOlReviewDraft" label="Review draft" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="ReviewDraft" />
-          <button id="btnOlChangeDraft" label="Change draft" imageMso="ReviewRejectChange" onAction="OnExportAction" tag="ChangeDraft" />
+          <button id="btnOlRespond" label="Respond" imageMso="Reply" onAction="OnExportAction" tag="Respond" screentip="Respond prompt export" supertip="Export one Unicode .msg containing the editable response task brief, untrusted-source boundary, and embedded attachments." />
+          <button id="btnOlReviewDraft" label="Review draft" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="ReviewDraft" screentip="Review draft prompt export" supertip="Export one Unicode .msg containing the editable draft-review brief and embedded attachments." />
+          <button id="btnOlChangeDraft" label="Change draft" imageMso="ReviewRejectChange" onAction="OnExportAction" tag="ChangeDraft" screentip="Change draft prompt export" supertip="Export one Unicode .msg containing the editable draft-revision brief and embedded attachments." />
           <button id="btnOlManagePrompts" label="Load Prompts" size="large" imageMso="FileOpen" onAction="OnExportAction" tag="ManagePrompts" screentip="Load custom prompts" getSupertip="GetManagePromptsSupertip" />
         </group>
 
         <group id="grpOlComposeSave" label="Save Email">
-          <button id="btnOlComposeSave" label="Save Email" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" />
-          <button id="btnOlComposeSaveSubj" label="Subject" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmailSubject" />
+          <button id="btnOlComposeSave" label="Save Email" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" supertip="Save this draft as a Unicode .msg file with all attachments embedded." />
+          <button id="btnOlComposeSaveSubj" label="Subject" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmailSubject" supertip="Prompt for a readable filename subject before saving as Unicode .msg (original subject unchanged)." />
           <button id="btnOlComposeSaveFolder" label="Save Folder" imageMso="FileOpen" onAction="OnExportAction" tag="SaveFolder" getSupertip="GetSaveFolderSupertip" />
         </group>
 
         <!-- Time & About -->
         <group id="grpOlComposeTime" label="Time &amp;&amp; About">
-          <button id="btnOlComposeDate" label="Date" imageMso="DateAndTimeInsert" onAction="OnTimeAction" tag="Date" />
-          <button id="btnOlComposeTime" getLabel="GetTimeButtonLabel" imageMso="TimeInsert" onAction="OnTimeAction" tag="Time" />
-          <button id="btnOlComposeUtcFixed" label="UTC (fixed)" imageMso="TimeInsert" onAction="OnTimeAction" tag="UtcFixed" />
-          <checkBox id="tglOlComposeZulu" label="Zulu time (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" />
-          <button id="btnOlComposeBuildInfo" label="Build info" imageMso="Info" onAction="OnTimeAction" tag="BuildInfo" />
+          <button id="btnOlComposeDate" label="Date" imageMso="DateAndTimeInsert" onAction="OnTimeAction" tag="Date" screentip="Copy local date" supertip="Copy today's date (YYYY-MM-DD) in your configured time zone to the clipboard." />
+          <button id="btnOlComposeTime" getLabel="GetTimeButtonLabel" imageMso="TimeInsert" onAction="OnTimeAction" tag="Time" screentip="Copy timestamp" supertip="Copy the current ISO-8601 timestamp in your configured time zone to the clipboard." />
+          <button id="btnOlComposeUtcFixed" label="UTC" imageMso="TimeInsert" onAction="OnTimeAction" tag="UtcFixed" screentip="Copy UTC timestamp" supertip="Copy the current ISO-8601 timestamp in UTC (Z) regardless of your Zulu toggle." />
+          <checkBox id="tglOlComposeZulu" label="Zulu (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" screentip="Include UTC (Zulu)" supertip="Append GMT/UTC timestamps when copying sender or meeting details." />
+          <button id="btnOlComposeBuildInfo" label="Build info" imageMso="Info" onAction="OnTimeAction" tag="BuildInfo" screentip="OKO Build Info" supertip="Show installed OKO version, build date, and Office host compatibility details." />
         </group>
       </tab>
     </tabs>

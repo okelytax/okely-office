@@ -5,8 +5,8 @@
       <!-- Mirrored Profile Colours on PowerPoint Home tab (hidden until a valid external profile is installed) -->
       <tab idMso="TabHome">
         <group id="okoPptHomeColors" getLabel="GetProfileGroupLabel" getVisible="GetBrandProfileVisible">
-          <checkBox id="pptHomeColorText" label="Text" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" />
-          <checkBox id="pptHomeColorFill" label="Fill" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" />
+          <checkBox id="pptHomeColorText" label="Text" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" screentip="Brand text" supertip="Apply swatch to text. Tick Text and Fill together for swatch fill with automatic contrast text." />
+          <checkBox id="pptHomeColorFill" label="Fill" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" screentip="Brand fill" supertip="Apply swatch to shape or table-cell fill. Tick Text and Fill together for automatic contrast text." />
           <menu id="pptHomeSwatches" label="Swatches" imageMso="ShapeFillColorPicker">
             <button id="pptHomePrimary" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Primary" />
             <button id="pptHomeAccent" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Accent" />
@@ -33,14 +33,14 @@
           <button id="btnPptLRInc" label="L/R +0.01" imageMso="ObjectNudgeRight" onAction="OnMarginAction" tag="LRInc" supertip="Increase left and right text margins by 0.01 cm." />
         </group>
 
-        <!-- Bullets -->
+        <!-- Bullets (unified labels matching Word & Outlook) -->
         <group id="grpPptBullets" label="Bullets">
-          <button id="btnPptBulletReset" label="Reset 0/0.10" keytip="BR" imageMso="BulletsGallery" onAction="OnBulletAction" tag="Reset" screentip="Reset bullet geometry" supertip="Set bullet marker to 0 cm and gap-to-text to 0.10 cm." />
-          <button id="btnPptBulletInc" label="Bullet +0.10" imageMso="IndentIncrease" onAction="OnBulletAction" tag="BulletInc" supertip="Move bullet right by 0.10 cm while preserving gap to text." />
-          <button id="btnPptBulletDec" label="Bullet -0.10" imageMso="IndentDecrease" onAction="OnBulletAction" tag="BulletDec" supertip="Move bullet left by 0.10 cm while preserving gap to text." />
-          <button id="btnPptGapInc" label="Gap +0.10" imageMso="LineSpacingGallery" onAction="OnBulletAction" tag="GapInc" supertip="Increase bullet-to-text gap by 0.10 cm." />
-          <button id="btnPptGapDec" label="Gap -0.10" imageMso="LineSpacingGallery" onAction="OnBulletAction" tag="GapDec" supertip="Decrease bullet-to-text gap by 0.10 cm." />
-          <button id="btnPptBulletOff" label="Off" keytip="BO" imageMso="ClearFormatting" onAction="OnBulletAction" tag="Off" supertip="Turn bullets off on selected paragraphs while keeping indents." />
+          <button id="btnPptBulletReset" label="Reset 0/0.1" keytip="BR" imageMso="BulletsGallery" onAction="OnBulletAction" tag="Reset" screentip="Reset bullet geometry" supertip="Set bullet marker to 0 cm and gap-to-text to 0.10 cm." />
+          <button id="btnPptBulletInc" label="Bullet +0.1" imageMso="IndentIncrease" onAction="OnBulletAction" tag="BulletInc" screentip="Bullet position +0.1 cm" supertip="Move bullet right by 0.10 cm while preserving gap to text." />
+          <button id="btnPptBulletDec" label="Bullet -0.1" imageMso="IndentDecrease" onAction="OnBulletAction" tag="BulletDec" screentip="Bullet position -0.1 cm" supertip="Move bullet left by 0.10 cm while preserving gap to text." />
+          <button id="btnPptGapInc" label="Gap +0.1" imageMso="LineSpacingGallery" onAction="OnBulletAction" tag="GapInc" screentip="Bullet-to-text gap +0.1 cm" supertip="Increase bullet-to-text gap by 0.10 cm." />
+          <button id="btnPptGapDec" label="Gap -0.1" imageMso="LineSpacingGallery" onAction="OnBulletAction" tag="GapDec" screentip="Bullet-to-text gap -0.1 cm" supertip="Decrease bullet-to-text gap by 0.10 cm." />
+          <button id="btnPptBulletOff" label="Off" keytip="BO" imageMso="ClearFormatting" onAction="OnBulletAction" tag="Off" screentip="Remove bullets" supertip="Turn bullets off on selected paragraphs while keeping indents." />
         </group>
 
         <!-- Paragraph and alignment -->
@@ -51,12 +51,10 @@
           <button id="btnPptTopRight" label="Top Right" keytip="AR" imageMso="AlignRight" onAction="OnAlignAction" tag="TopRight" screentip="Top Right (cycles vertical)" supertip="Right-align text and cycle vertical anchor starting at Top." />
         </group>
 
-        <!-- Brand Mode & Profile Colours (hidden until a valid external profile is installed) -->
-        <group id="grpPptBrandMode" label="Brand Mode" getVisible="GetBrandProfileVisible">
+        <!-- Profile Colours (Text/Fill inline with swatches; hidden until a valid external profile is installed) -->
+        <group id="grpPptColors" getLabel="GetProfileGroupLabel" getVisible="GetBrandProfileVisible">
           <checkBox id="btnPptColorText" label="Text" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" screentip="Brand text" supertip="Apply swatch to text. Tick Text and Fill together for swatch fill with automatic contrast text." />
           <checkBox id="btnPptColorFill" label="Fill" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" screentip="Brand fill" supertip="Apply swatch to shape or table-cell fill. Tick Text and Fill together for automatic contrast text." />
-        </group>
-        <group id="grpPptColors" getLabel="GetProfileGroupLabel" getVisible="GetBrandProfileVisible">
           <button id="btnPptSwatchPrimary" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Primary" />
           <button id="btnPptSwatchAccent" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Accent" />
           <button id="btnPptSwatchHighlight" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Highlight" />
@@ -68,22 +66,22 @@
           <button id="btnPptSwatchInk" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Ink" />
         </group>
 
-        <!-- Table Formats -->
+        <!-- Table Formats (concise labels, full tooltips) -->
         <group id="grpPptTableFormats" label="Table Formats">
           <button id="btnPptCleanTable" label="Clean Table" keytip="CT" imageMso="TableDeleteRowsAndColumnsMenu" onAction="OnToolAction" tag="CleanTable" screentip="Clean Table" supertip="Clean every cell of a selected table (including the final cell) or only selected cells; leaves neighbouring tables untouched." />
-          <button id="btnPptCopyTableFmt" label="Copy Table Format" imageMso="FormatPainter" onAction="OnTablePresetAction" tag="CopyTableFormat" screentip="Copy Table Format" supertip="Sniff applied borders, fills, banding, padding, Total Row, and First Column from the selected table (works across PowerPoint, Word, and Outlook)." />
-          <button id="btnPptPasteTableFmt" label="Paste Table Format" imageMso="PasteSpecial" onAction="OnTablePresetAction" tag="PasteTableFormat" screentip="Paste Table Format" supertip="Apply the last copied table format to selected tables in one undoable step." />
+          <button id="btnPptCopyTableFmt" label="Copy Format" imageMso="FormatPainter" onAction="OnTablePresetAction" tag="CopyTableFormat" screentip="Copy Table Format" supertip="Sniff applied borders, fills, banding, padding, Total Row, and First Column from the selected table (works across PowerPoint, Word, and Outlook)." />
+          <button id="btnPptPasteTableFmt" label="Paste Format" imageMso="PasteSpecial" onAction="OnTablePresetAction" tag="PasteTableFormat" screentip="Paste Table Format" supertip="Apply the last copied table format to selected tables in one undoable step." />
           <dynamicMenu id="mnuPptTablePresets" label="Table Presets" imageMso="TableStyleGallery" getContent="GetTablePresetsMenuXml" invalidateContentOnDrop="true" screentip="Table Presets" supertip="Apply saved table presets, save the selected table to the toolbar, set per-program defaults, or manage presets." />
-          <button id="btnPptSetDefaultTable" label="Set Default Table" imageMso="TableProperties" onAction="OnTablePresetAction" tag="SetDefaultTable" screentip="Set Default Table" supertip="Choose the default table preset for All programs or individually for Outlook, Word, and PowerPoint." />
+          <button id="btnPptSetDefaultTable" label="Set Default" imageMso="TableProperties" onAction="OnTablePresetAction" tag="SetDefaultTable" screentip="Set Default Table" supertip="Choose the default table preset for All programs or individually for Outlook, Word, and PowerPoint." />
         </group>
 
         <!-- Tools -->
         <group id="grpPptTools" label="Tools">
-          <button id="btnPptDate" label="Date" imageMso="DateAndTimeInsert" onAction="OnToolAction" tag="Date" supertip="Copy today's date (YYYY-MM-DD) in your configured time zone to the clipboard." />
-          <button id="btnPptTime" label="Time" imageMso="TimeInsert" onAction="OnToolAction" tag="Time" supertip="Copy the current ISO-8601 timestamp in your configured time zone to the clipboard." />
-          <button id="btnPptPane" label="Pane" imageMso="FormatObjectTaskPane" onAction="OnToolAction" tag="Pane" supertip="Open the PowerPoint Format Shape pane." />
-          <button id="btnPptInspect" label="Inspect" imageMso="Info" onAction="OnToolAction" tag="Inspect" supertip="Inspect current selection formatting details." />
-          <button id="btnPptBuildInfo" label="Build info" imageMso="Info" onAction="OnToolAction" tag="BuildInfo" />
+          <button id="btnPptDate" label="Date" imageMso="DateAndTimeInsert" onAction="OnToolAction" tag="Date" screentip="Copy local date" supertip="Copy today's date (YYYY-MM-DD) in your configured time zone to the clipboard." />
+          <button id="btnPptTime" getLabel="GetTimeButtonLabel" imageMso="TimeInsert" onAction="OnToolAction" tag="Time" screentip="Copy timestamp" supertip="Copy the current ISO-8601 timestamp in your configured time zone to the clipboard." />
+          <button id="btnPptPane" label="Format Pane" imageMso="FormatObjectTaskPane" onAction="OnToolAction" tag="Pane" screentip="Format Shape Pane" supertip="Open the PowerPoint Format Shape task pane." />
+          <button id="btnPptInspect" label="Inspect" imageMso="Info" onAction="OnToolAction" tag="Inspect" screentip="Inspect selection" supertip="Inspect current selection formatting details." />
+          <button id="btnPptBuildInfo" label="Build info" imageMso="Info" onAction="OnToolAction" tag="BuildInfo" screentip="OKO Build Info" supertip="Show installed OKO version, build date, and Office host compatibility details." />
         </group>
       </tab>
     </tabs>

@@ -296,24 +296,27 @@ namespace OKO.IntegrationTests
             Require(expOkoTab.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "ClearTaskbarBadge" && (string)b.Attribute("label") == "Clear Taskbar Badge" && (string)b.Attribute("size") == "large"));
             Require(!expDoc.Descendants(ns + "checkBox").Any(c => (string)c.Attribute("id") == "chkExpManageMailAlert"));
             var expInlineOverwrite = expOkoTab.Descendants(ns + "button").Single(b => (string)b.Attribute("tag") == "PasteFormatOverwrite");
-            Require((string)expInlineOverwrite.Attribute("label") == "Paste && Format (Overwrite)" &&
+            Require((string)expInlineOverwrite.Attribute("label") == "Paste Overwrite" &&
+                (string)expInlineOverwrite.Attribute("screentip") == "Paste & Format (Overwrite)" &&
                 (string)expInlineOverwrite.Attribute("imageMso") == "PasteSpecial" &&
                 (string)expInlineOverwrite.Attribute("getEnabled") == "GetInlineEditorEnabled" &&
                 (string)expInlineOverwrite.Parent.Attribute("id") == "grpExpInlineFmt");
 
-            // Compose (Drafting): NO Approval or Safe Reply All button; Paste & Format (Overwrite) in BOTH Draft Formatting groups; Load Prompts on BOTH tabs
+            // Compose (Drafting): NO Approval or Safe Reply All button; Paste Overwrite in BOTH Draft Formatting groups; Load Prompts on BOTH tabs
             var cmpDoc = XDocument.Parse(olCmpXml);
             var cmpMsgTab = cmpDoc.Descendants(ns + "tab").Single(t => (string)t.Attribute("idMso") == "TabNewMailMessage");
             var cmpOkoTab = cmpDoc.Descendants(ns + "tab").Single(t => (string)t.Attribute("id") == "okoOlComposeTab");
             Require(!cmpDoc.Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "Approval" || (string)b.Attribute("tag") == "SafeReplyAll" || (string)b.Attribute("tag") == "ClearTaskbarBadge" || (string)b.Attribute("tag") == "ClearMailAlert"));
             var cmpHomeOverwrite = cmpMsgTab.Descendants(ns + "button").Single(b => (string)b.Attribute("tag") == "PasteFormatOverwrite");
-            Require((string)cmpHomeOverwrite.Attribute("label") == "Paste && Format (Overwrite)" &&
+            Require((string)cmpHomeOverwrite.Attribute("label") == "Paste Overwrite" &&
+                (string)cmpHomeOverwrite.Attribute("screentip") == "Paste & Format (Overwrite)" &&
                 (string)cmpHomeOverwrite.Attribute("imageMso") == "PasteSpecial" &&
                 (string)cmpHomeOverwrite.Attribute("getEnabled") == "GetDraftFormatEnabled" &&
                 (string)cmpHomeOverwrite.Attribute("size") != "large" &&
                 (string)cmpHomeOverwrite.Parent.Attribute("label") == "OKO Draft Formatting");
             var cmpOkoOverwrite = cmpOkoTab.Descendants(ns + "button").Single(b => (string)b.Attribute("tag") == "PasteFormatOverwrite");
-            Require((string)cmpOkoOverwrite.Attribute("label") == "Paste && Format (Overwrite)" &&
+            Require((string)cmpOkoOverwrite.Attribute("label") == "Paste Overwrite" &&
+                (string)cmpOkoOverwrite.Attribute("screentip") == "Paste & Format (Overwrite)" &&
                 (string)cmpOkoOverwrite.Attribute("imageMso") == "PasteSpecial" &&
                 (string)cmpOkoOverwrite.Attribute("getEnabled") == "GetDraftFormatEnabled" &&
                 (string)cmpOkoOverwrite.Parent.Attribute("label") == "Draft Formatting");
@@ -372,6 +375,9 @@ namespace OKO.IntegrationTests
 
             // Verify zero legacy product trademark references in all 7 Ribbon XML documents
             string olApptXml = (string)Call(olAddIn, "GetCustomUI", "Microsoft.Outlook.Appointment");
+            IntegrationContext.ValidateRibbonXml(wordXml);
+            IntegrationContext.ValidateRibbonXml(pptXml);
+            IntegrationContext.ValidateRibbonXml(olApptXml);
             string forbiddenBrand = "Okely" + " Office";
             foreach (string rx in new[] { xml, wordXml, pptXml, olExpXml, olCmpXml, olReadXml, olApptXml })
             {
@@ -381,6 +387,36 @@ namespace OKO.IntegrationTests
             Require((string)expOkoTab.Attribute("label") == "OKO");
             Require((string)cmpOkoTab.Attribute("label") == "OKO");
             Require((string)readOkoTab.Attribute("label") == "OKO");
+
+            // UX/HMI clarity & compactness checks across all 4 Office apps:
+            // - Merged Text/Fill checkboxes inside Profile Colours (no standalone Brand Mode groups)
+            // - No duplicate Unscaled button inside Excel Home -> More, and no stale "palette slots 10 & 11" finance-styles tooltip
+            Require(!doc.Descendants(ns + "group").Any(g => (string)g.Attribute("id") == "grpBrandMode"));
+            Require(full.Elements(ns + "group").Single(g => (string)g.Attribute("id") == "grpProfileColors").Elements(ns + "checkBox").Count() == 2);
+            Require(!homeFormats.Elements(ns + "menu").Single(m => (string)m.Attribute("id") == "homeMoreFormats").Descendants(ns + "button").Any(b => (string)b.Attribute("tag") == "Unscaled"));
+            Require(xml.IndexOf("palette slots 10 &amp; 11", StringComparison.OrdinalIgnoreCase) < 0);
+
+            var wordDoc = XDocument.Parse(wordXml);
+            var pptDoc = XDocument.Parse(pptXml);
+            Require(wordDoc.Descendants(ns + "group").Any(g => (string)g.Attribute("id") == "grpWordParagraphAlign"));
+            Require(!wordDoc.Descendants(ns + "group").Any(g => (string)g.Attribute("id") == "grpWordBrandMode"));
+            Require(!pptDoc.Descendants(ns + "group").Any(g => (string)g.Attribute("id") == "grpPptBrandMode"));
+            Require(!cmpDoc.Descendants(ns + "group").Any(g => (string)g.Attribute("id") == "grpOlBrandMode"));
+            Require((string)wordDoc.Descendants(ns + "button").Single(b => (string)b.Attribute("tag") == "Pane").Attribute("label") == "Format Pane");
+            Require((string)pptDoc.Descendants(ns + "button").Single(b => (string)b.Attribute("tag") == "Pane").Attribute("label") == "Format Pane");
+            Require((string)wordDoc.Descendants(ns + "button").Single(b => (string)b.Attribute("tag") == "Time").Attribute("getLabel") == "GetTimeButtonLabel");
+            Require((string)pptDoc.Descendants(ns + "button").Single(b => (string)b.Attribute("tag") == "Time").Attribute("getLabel") == "GetTimeButtonLabel");
+            foreach (var bDoc in new[] { wordDoc, pptDoc, cmpDoc })
+            {
+                var bulletLabels = bDoc.Descendants(ns + "button").Select(b => (string)b.Attribute("label")).ToList();
+                Require(bulletLabels.Contains("Reset 0/0.1") && bulletLabels.Contains("Bullet +0.1") && bulletLabels.Contains("Bullet -0.1") &&
+                    bulletLabels.Contains("Gap +0.1") && bulletLabels.Contains("Gap -0.1") && bulletLabels.Contains("Off"));
+                Require(!bulletLabels.Any(l => l != null && (l.Contains("M>B") || l.Contains("B>T"))));
+            }
+            foreach (string olRx in new[] { olExpXml, olCmpXml, olReadXml, olApptXml })
+            {
+                Require(!olRx.Contains("UTC (fixed)") && !olRx.Contains("Zulu time (UTC)"));
+            }
         }
 
         private static void OutlookCustomPromptImportAndReset()
@@ -951,7 +987,7 @@ namespace OKO.IntegrationTests
             Require(!(bool)badTz.GetType().GetProperty("Success").GetValue(badTz));
             Require(new SettingsStore(newDir).Load().TimeZoneId == "AUS Eastern Standard Time");
 
-            // Verify ExcelController and OutlookController reflect the saved time zone label
+            // Verify all four host controllers reflect the saved time zone label
             string prevData = Environment.GetEnvironmentVariable("OKO_DATA_DIR");
             Environment.SetEnvironmentVariable("OKO_DATA_DIR", newDir);
             try
@@ -959,6 +995,12 @@ namespace OKO.IntegrationTests
                 object exCtrl = Create("Excel", "ExcelController", new FakeCom());
                 Call(exCtrl, "SetZuluUtc", false);
                 Require((string)Call(exCtrl, "GetCopyTimeLabel") == "Time (Melbourne)");
+
+                object wdCtrl = Create("Word", "WordController", new FakeCom());
+                Require((string)Call(wdCtrl, "GetTimeButtonLabel") == "Time (Melbourne)");
+
+                object ppCtrl = Create("PowerPoint", "PowerPointController", new FakeCom());
+                Require((string)Call(ppCtrl, "GetTimeButtonLabel") == "Time (Melbourne)");
 
                 object olCtrl = Create("Outlook", "OutlookController", new FakeCom());
                 Require((string)Call(olCtrl, "GetTimeButtonLabel") == "Time (Melbourne)");

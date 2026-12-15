@@ -22,7 +22,7 @@
           <button id="btnMailHomeItemTime" getLabel="GetItemTimeButtonLabel" imageMso="TimeInsert" onAction="OnCopyDetailAction" tag="ItemTime" supertip="Copy exact sent/received event time (both configured local time and GMT) from the single selected item." />
           <button id="btnMailHomePersonDay" getLabel="GetPersonDayButtonLabel" imageMso="ContactPictureMenu" onAction="OnCopyDetailAction" tag="PersonDay" supertip="Copy sender/organiser with weekday and period (appends GMT when Zulu is enabled)." />
           <button id="btnMailHomePersonTime" getLabel="GetPersonTimeButtonLabel" imageMso="AppointmentColorDialog" onAction="OnCopyDetailAction" tag="PersonTime" supertip="Copy sender/organiser with exact date and time (appends GMT when Zulu is enabled)." />
-          <checkBox id="chkMailHomeZulu" label="Zulu time (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" />
+          <checkBox id="chkMailHomeZulu" label="Zulu (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" screentip="Include UTC (Zulu)" supertip="Append GMT/UTC timestamps when copying sender or meeting details." />
         </group>
       </tab>
 
@@ -32,7 +32,7 @@
           <button id="btnCalMeetingTime" label="Meeting time" imageMso="TimeInsert" onAction="OnCopyDetailAction" tag="ItemTime" supertip="Copy meeting start time (both configured local time and GMT) or labelled all-day date." />
           <button id="btnCalOrgDay" label="Organiser + day" imageMso="ContactPictureMenu" onAction="OnCopyDetailAction" tag="PersonDay" supertip="Copy organiser with meeting weekday and period." />
           <button id="btnCalOrgTime" label="Organiser + time" imageMso="AppointmentColorDialog" onAction="OnCopyDetailAction" tag="PersonTime" supertip="Copy organiser with exact meeting date and time." />
-          <checkBox id="tglCalZulu" label="Zulu time (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" />
+          <checkBox id="tglCalZulu" label="Zulu (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" screentip="Include UTC (Zulu)" supertip="Append GMT/UTC timestamps when copying meeting details." />
         </group>
       </tab>
 
@@ -40,37 +40,37 @@
       <tab id="okoOlExplorerTab" label="OKO" keytip="OK" insertAfterMso="TabMail">
         <!-- Inline Reply Formatting -->
         <group id="grpExpInlineFmt" label="Inline Reply Formatting">
-          <button id="btnExpPasteFmt" label="Paste &amp;&amp; Format" size="large" imageMso="Paste" onAction="OnDraftAction" tag="PasteFormat" getEnabled="GetInlineEditorEnabled" supertip="Paste onto a blank body line in the active inline reply and format text and tables." />
-          <button id="btnExpPasteFmtOverwrite" label="Paste &amp;&amp; Format (Overwrite)" size="large" imageMso="PasteSpecial" onAction="OnDraftAction" tag="PasteFormatOverwrite" getEnabled="GetInlineEditorEnabled" screentip="Paste &amp; Format (Overwrite)" supertip="Replace the current selection (or paste at the cursor) in the active inline reply and format inserted text and tables." />
-          <button id="btnExpFormatSel" label="Format Selection" size="large" imageMso="FormatPainter" onAction="OnDraftAction" tag="FormatSelection" getEnabled="GetInlineEditorEnabled" supertip="Format selected inline-reply text or the table at the cursor." />
-          <button id="btnExpSpacing0" label="Spacing 0" imageMso="LineSpacingGallery" onAction="OnEditorAction" tag="Spacing0" getEnabled="GetInlineEditorEnabled" />
-          <button id="btnExpIndent0" label="Indent 0" imageMso="IndentDecreaseWord" onAction="OnEditorAction" tag="Indent0" getEnabled="GetInlineEditorEnabled" />
-          <menu id="mnuExpTableMargin" label="Table &amp;&amp; Padding" imageMso="TableCellMarginsGallery" getEnabled="GetInlineEditorEnabled">
-            <button id="btnExpAll0" label="All 0" onAction="OnMarginAction" tag="All0" />
-            <button id="btnExpAll001" label="All 0.01" onAction="OnMarginAction" tag="All001" />
-            <button id="btnExpSetMargin" label="Set" onAction="OnMarginAction" tag="Set" />
-            <button id="btnExpTopInc" label="Top +0.01" onAction="OnMarginAction" tag="TopInc" />
-            <button id="btnExpBottomInc" label="Bottom +0.01" onAction="OnMarginAction" tag="BottomInc" />
-            <button id="btnExpLRInc" label="L/R +0.01" onAction="OnMarginAction" tag="LRInc" />
-            <button id="btnExpFixedLayout" label="Fixed layout" onAction="OnMarginAction" tag="FixedLayout" />
-            <button id="btnExpCellIndents0" label="Cell indents 0" onAction="OnMarginAction" tag="CellIndents0" />
+          <button id="btnExpPasteFmt" label="Paste &amp;&amp; Format" size="large" imageMso="Paste" onAction="OnDraftAction" tag="PasteFormat" getEnabled="GetInlineEditorEnabled" screentip="Paste &amp; Format" supertip="Paste onto a blank body line in the active inline reply and format text and tables." />
+          <button id="btnExpPasteFmtOverwrite" label="Paste Overwrite" size="large" imageMso="PasteSpecial" onAction="OnDraftAction" tag="PasteFormatOverwrite" getEnabled="GetInlineEditorEnabled" screentip="Paste &amp; Format (Overwrite)" supertip="Replace the current selection (or paste at the cursor) in the active inline reply and format inserted text and tables." />
+          <button id="btnExpFormatSel" label="Format Selection" size="large" imageMso="FormatPainter" onAction="OnDraftAction" tag="FormatSelection" getEnabled="GetInlineEditorEnabled" screentip="Format Selection" supertip="Format selected inline-reply text or the table at the cursor." />
+          <button id="btnExpSpacing0" label="Spacing 0" imageMso="LineSpacingGallery" onAction="OnEditorAction" tag="Spacing0" getEnabled="GetInlineEditorEnabled" screentip="Spacing 0" supertip="Set selected paragraph spacing before and after to 0 pt and line spacing to single." />
+          <button id="btnExpIndent0" label="Indent 0" imageMso="IndentDecreaseWord" onAction="OnEditorAction" tag="Indent0" getEnabled="GetInlineEditorEnabled" screentip="Indent 0 &amp; Spacing 0" supertip="Zero paragraph indents, zero spacing before/after, and set line spacing to single." />
+          <menu id="mnuExpTableMargin" label="Table &amp;&amp; Padding" imageMso="TableCellMarginsGallery" getEnabled="GetInlineEditorEnabled" screentip="Table &amp; Padding" supertip="Cell padding, fixed layout, clean table, table format copy/paste, and cell alignment for inline replies.">
+            <button id="btnExpAll0" label="All 0" onAction="OnMarginAction" tag="All0" supertip="Set all four selected table-cell margins to 0 cm." />
+            <button id="btnExpAll001" label="All 0.01" onAction="OnMarginAction" tag="All001" supertip="Set all four selected table-cell margins to 0.01 cm." />
+            <button id="btnExpSetMargin" label="Set" onAction="OnMarginAction" tag="Set" supertip="Prompt for a centimetre padding value for all four sides." />
+            <button id="btnExpTopInc" label="Top +0.01" onAction="OnMarginAction" tag="TopInc" supertip="Increase top cell margin by 0.01 cm." />
+            <button id="btnExpBottomInc" label="Bottom +0.01" onAction="OnMarginAction" tag="BottomInc" supertip="Increase bottom cell margin by 0.01 cm." />
+            <button id="btnExpLRInc" label="L/R +0.01" onAction="OnMarginAction" tag="LRInc" supertip="Increase left and right cell margins by 0.01 cm." />
+            <button id="btnExpFixedLayout" label="Fixed layout" onAction="OnMarginAction" tag="FixedLayout" supertip="Disable AutoFit on selected cells' containing tables without altering cell padding." />
+            <button id="btnExpCellIndents0" label="Cell indents 0" onAction="OnMarginAction" tag="CellIndents0" supertip="Clear plain-text indents inside selected table cells while preserving list indents." />
             <menuSeparator id="sepExpTblTools" />
-            <button id="btnExpCleanTable" label="Clean Table" onAction="OnEditorAction" tag="CleanTable" />
-            <button id="btnExpCopyTableFmt" label="Copy Table Format" onAction="OnTablePresetAction" tag="CopyTableFormat" />
-            <button id="btnExpPasteTableFmt" label="Paste Table Format" onAction="OnTablePresetAction" tag="PasteTableFormat" />
-            <button id="btnExpSetDefaultTable" label="Set Default Table..." onAction="OnTablePresetAction" tag="SetDefaultTable" />
+            <button id="btnExpCleanTable" label="Clean Table" onAction="OnEditorAction" tag="CleanTable" supertip="Trim leading pasted whitespace, zero paragraph spacing, and clear plain-text indents in target table cells." />
+            <button id="btnExpCopyTableFmt" label="Copy Format" onAction="OnTablePresetAction" tag="CopyTableFormat" screentip="Copy Table Format" supertip="Sniff applied borders, fills, banding, padding, Total Row, and First Column from the selected table." />
+            <button id="btnExpPasteTableFmt" label="Paste Format" onAction="OnTablePresetAction" tag="PasteTableFormat" screentip="Paste Table Format" supertip="Apply the last copied table format to the target table in one undoable step." />
+            <button id="btnExpSetDefaultTable" label="Set Default..." onAction="OnTablePresetAction" tag="SetDefaultTable" screentip="Set Default Table" supertip="Choose the default table preset for All programs or individually for Outlook, Word, and PowerPoint." />
             <menuSeparator id="sepExpAlign" />
-            <button id="btnExpTopLeft" label="Top Left" onAction="OnAlignAction" tag="TopLeft" />
-            <button id="btnExpCentre" label="Centre" onAction="OnAlignAction" tag="Centre" />
-            <button id="btnExpTopRight" label="Top Right" onAction="OnAlignAction" tag="TopRight" />
+            <button id="btnExpTopLeft" label="Top Left" onAction="OnAlignAction" tag="TopLeft" supertip="Left-align text and cycle cell vertical alignment starting at Top." />
+            <button id="btnExpCentre" label="Centre" onAction="OnAlignAction" tag="Centre" supertip="Centre-align text and cycle cell vertical alignment starting at Top." />
+            <button id="btnExpTopRight" label="Top Right" onAction="OnAlignAction" tag="TopRight" supertip="Right-align text and cycle cell vertical alignment starting at Top." />
           </menu>
           <dynamicMenu id="mnuExpTablePresets" label="Table Presets" imageMso="TableStyleGallery" getContent="GetTablePresetsMenuXml" invalidateContentOnDrop="true" getEnabled="GetInlineEditorEnabled" screentip="Table Presets" supertip="Apply saved table presets, save the selected inline table to the toolbar, set per-program defaults, or manage presets." />
         </group>
 
         <!-- Brand Colours for Inline Reply (hidden until valid profile installed) -->
         <group id="grpExpColors" getLabel="GetProfileGroupLabel" getVisible="GetBrandProfileVisible">
-          <checkBox id="btnExpColorText" label="Text" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" />
-          <checkBox id="btnExpColorFill" label="Fill" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" />
+          <checkBox id="btnExpColorText" label="Text" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" screentip="Brand text" supertip="Apply swatch to text. Tick Text and Fill together for swatch fill with automatic contrast text." />
+          <checkBox id="btnExpColorFill" label="Fill" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" screentip="Brand fill" supertip="Apply swatch to cell or shape fill. Tick Text and Fill together for automatic contrast text." />
           <menu id="mnuExpSwatches" label="Swatches" imageMso="ShapeFillColorPicker" getEnabled="GetInlineEditorEnabled">
             <button id="btnExpPrimary" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Primary" />
             <button id="btnExpAccent" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Accent" />
@@ -92,24 +92,24 @@
 
         <!-- Prompts -->
         <group id="grpExpPrompts" label="Prompts">
-          <button id="btnExpRespond" label="Respond" imageMso="Reply" onAction="OnExportAction" tag="Respond" />
-          <button id="btnExpReviewDraft" label="Review draft" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="ReviewDraft" />
-          <button id="btnExpChangeDraft" label="Change draft" imageMso="ReviewRejectChange" onAction="OnExportAction" tag="ChangeDraft" />
+          <button id="btnExpRespond" label="Respond" imageMso="Reply" onAction="OnExportAction" tag="Respond" screentip="Respond prompt export" supertip="Export one Unicode .msg containing the editable response task brief, untrusted-source boundary, and embedded attachments." />
+          <button id="btnExpReviewDraft" label="Review draft" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="ReviewDraft" screentip="Review draft prompt export" supertip="Export one Unicode .msg containing the editable draft-review brief and embedded attachments." />
+          <button id="btnExpChangeDraft" label="Change draft" imageMso="ReviewRejectChange" onAction="OnExportAction" tag="ChangeDraft" screentip="Change draft prompt export" supertip="Export one Unicode .msg containing the editable draft-revision brief and embedded attachments." />
           <button id="btnExpManagePrompts" label="Load Prompts" size="large" imageMso="FileOpen" onAction="OnExportAction" tag="ManagePrompts" screentip="Load custom prompts" getSupertip="GetManagePromptsSupertip" />
         </group>
 
         <!-- Save Email (compact stack of three) -->
         <group id="grpExpSave" label="Save Email">
-          <button id="btnExpSaveEmail" label="Save Email" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" />
-          <button id="btnExpSaveSubject" label="Subject" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmailSubject" />
+          <button id="btnExpSaveEmail" label="Save Email" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" supertip="Save selected emails as Unicode .msg files with all attachments embedded." />
+          <button id="btnExpSaveSubject" label="Subject" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmailSubject" supertip="Prompt for a readable filename subject before saving each email as Unicode .msg (original subject unchanged)." />
           <button id="btnExpSaveFolder" label="Save Folder" imageMso="FileOpen" onAction="OnExportAction" tag="SaveFolder" getSupertip="GetSaveFolderSupertip" />
         </group>
 
         <!-- Copy Details -->
         <group id="grpExpCopyDetails" label="Copy Details">
-          <button id="btnExpItemTime" getLabel="GetItemTimeButtonLabel" imageMso="TimeInsert" onAction="OnCopyDetailAction" tag="ItemTime" />
-          <button id="btnExpPersonDay" getLabel="GetPersonDayButtonLabel" imageMso="ContactPictureMenu" onAction="OnCopyDetailAction" tag="PersonDay" />
-          <button id="btnExpPersonTime" getLabel="GetPersonTimeButtonLabel" imageMso="AppointmentColorDialog" onAction="OnCopyDetailAction" tag="PersonTime" />
+          <button id="btnExpItemTime" getLabel="GetItemTimeButtonLabel" imageMso="TimeInsert" onAction="OnCopyDetailAction" tag="ItemTime" supertip="Copy exact sent/received event time (both configured local time and GMT) from the single selected item." />
+          <button id="btnExpPersonDay" getLabel="GetPersonDayButtonLabel" imageMso="ContactPictureMenu" onAction="OnCopyDetailAction" tag="PersonDay" supertip="Copy sender/organiser with weekday and period (appends GMT when Zulu is enabled)." />
+          <button id="btnExpPersonTime" getLabel="GetPersonTimeButtonLabel" imageMso="AppointmentColorDialog" onAction="OnCopyDetailAction" tag="PersonTime" supertip="Copy sender/organiser with exact date and time (appends GMT when Zulu is enabled)." />
         </group>
 
         <!-- On-demand Taskbar Badge Reset (zero background hooks or Outlook setting changes) -->
@@ -119,11 +119,11 @@
 
         <!-- Current Time and About -->
         <group id="grpExpTime" label="Current Time &amp;&amp; About">
-          <button id="btnExpDate" label="Date" imageMso="DateAndTimeInsert" onAction="OnTimeAction" tag="Date" />
-          <button id="btnExpTime" getLabel="GetTimeButtonLabel" imageMso="TimeInsert" onAction="OnTimeAction" tag="Time" />
-          <button id="btnExpUtcFixed" label="UTC (fixed)" imageMso="TimeInsert" onAction="OnTimeAction" tag="UtcFixed" />
-          <checkBox id="tglExpZulu" label="Zulu time (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" />
-          <button id="btnExpBuildInfo" label="Build info" imageMso="Info" onAction="OnTimeAction" tag="BuildInfo" />
+          <button id="btnExpDate" label="Date" imageMso="DateAndTimeInsert" onAction="OnTimeAction" tag="Date" screentip="Copy local date" supertip="Copy today's date (YYYY-MM-DD) in your configured time zone to the clipboard." />
+          <button id="btnExpTime" getLabel="GetTimeButtonLabel" imageMso="TimeInsert" onAction="OnTimeAction" tag="Time" screentip="Copy timestamp" supertip="Copy the current ISO-8601 timestamp in your configured time zone to the clipboard." />
+          <button id="btnExpUtcFixed" label="UTC" imageMso="TimeInsert" onAction="OnTimeAction" tag="UtcFixed" screentip="Copy UTC timestamp" supertip="Copy the current ISO-8601 timestamp in UTC (Z) regardless of your Zulu toggle." />
+          <checkBox id="tglExpZulu" label="Zulu (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" screentip="Include UTC (Zulu)" supertip="Append GMT/UTC timestamps when copying sender or meeting details." />
+          <button id="btnExpBuildInfo" label="Build info" imageMso="Info" onAction="OnTimeAction" tag="BuildInfo" screentip="OKO Build Info" supertip="Show installed OKO version, build date, and Office host compatibility details." />
         </group>
       </tab>
     </tabs>

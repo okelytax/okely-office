@@ -35,15 +35,14 @@
             <toggleButton id="homeMoreScopeTableColumn" label="Table Column" getPressed="GetMoreScopeTablePressed" onAction="OnMoreScopeToggle" tag="TableColumn" getEnabled="GetTableColumnScopeEnabled" />
             <toggleButton id="homeMoreScopePivot" label="Pivot Value Field" getPressed="GetMoreScopePivotPressed" onAction="OnMoreScopeToggle" tag="PivotValueField" getEnabled="GetPivotScopeEnabled" />
             <menuSeparator id="homeSepSpecial" title="Number-Format Tools" />
-            <button id="homeBtnBillions" getLabel="GetBillionsLabel" onAction="OnFormatAction" tag="ScaleBillions" getEnabled="GetScopeTargetEnabled" />
-            <button id="homeBtnTrillions" getLabel="GetTrillionsLabel" onAction="OnFormatAction" tag="ScaleTrillions" getEnabled="GetScopeTargetEnabled" />
-            <button id="homeBtnUnscaled" label="Unscaled" onAction="OnFormatAction" tag="Unscaled" getEnabled="GetScopeTargetEnabled" />
-            <button id="homeBtnSuffixCase" label="Suffix case (m / M)" onAction="OnFormatAction" tag="SuffixCase" getEnabled="GetScopeTargetEnabled" />
-            <button id="homeBtnSuffixSpacing" label="Suffix spacing (m / ' m')" onAction="OnFormatAction" tag="SuffixSpacing" getEnabled="GetScopeTargetEnabled" />
-            <button id="homeBtnDrCr" label="Debit / Credit labels" onAction="OnFormatAction" tag="DrCr" getEnabled="GetScopeTargetEnabled" />
-            <button id="homeBtnArrows" label="Movement arrows" onAction="OnFormatAction" tag="Arrows" getEnabled="GetScopeTargetEnabled" />
-            <button id="homeBtnBasisPoints" label="Basis points..." onAction="OnFormatAction" tag="BasisPoints" />
-            <button id="homeBtnConvertAmounts" label="Convert amounts to text..." onAction="OnFormatAction" tag="ConvertAmountsToText" />
+            <button id="homeBtnBillions" getLabel="GetBillionsLabel" onAction="OnFormatAction" tag="ScaleBillions" getEnabled="GetScopeTargetEnabled" supertip="Cycle billions display scaling (b, bn, no suffix, unscaled)." />
+            <button id="homeBtnTrillions" getLabel="GetTrillionsLabel" onAction="OnFormatAction" tag="ScaleTrillions" getEnabled="GetScopeTargetEnabled" supertip="Cycle trillions display scaling (t, no suffix, unscaled)." />
+            <button id="homeBtnSuffixCase" label="Suffix case (m / M)" onAction="OnFormatAction" tag="SuffixCase" getEnabled="GetScopeTargetEnabled" supertip="Toggle lowercase vs uppercase scale suffixes (k/m/b/t vs K/M/B/T)." />
+            <button id="homeBtnSuffixSpacing" label="Suffix spacing (m / ' m')" onAction="OnFormatAction" tag="SuffixSpacing" getEnabled="GetScopeTargetEnabled" supertip="Toggle tight vs spaced scale suffixes (e.g. 1.0m vs 1.0 m)." />
+            <button id="homeBtnDrCr" label="Debit / Credit labels" onAction="OnFormatAction" tag="DrCr" getEnabled="GetScopeTargetEnabled" supertip="Cycle DR/CR accounting number-format labels on selected numbers." />
+            <button id="homeBtnArrows" label="Movement arrows" onAction="OnFormatAction" tag="Arrows" getEnabled="GetScopeTargetEnabled" supertip="Cycle upward/downward movement arrows for positive and negative values." />
+            <button id="homeBtnBasisPoints" label="Basis points..." onAction="OnFormatAction" tag="BasisPoints" supertip="Convert rates to/from basis points (with recovery sheet) or add a 'bps' display suffix." />
+            <button id="homeBtnConvertAmounts" label="Convert amounts to text..." onAction="OnFormatAction" tag="ConvertAmountsToText" supertip="Preview and replace scaled currency amounts with compact text (backed up to OKO_Convert_Backup)." />
             <menuSeparator id="homeSepExplicit" title="Explicit Formats" />
             <button id="homeExpFinanceDefault" label="Finance Default" onAction="OnFormatAction" tag="FinanceDefault" getEnabled="GetScopeTargetEnabled" />
             <button id="homeExpGeneral" label="General" onAction="OnFormatAction" tag="General" getEnabled="GetScopeTargetEnabled" />
@@ -60,8 +59,8 @@
           </menu>
         </group>
         <group id="okoHomeColors" getLabel="GetProfileGroupLabel" getVisible="GetBrandProfileVisible" insertAfterMso="GroupStyles">
-          <toggleButton id="homeColorText" label="Text" imageMso="FontColorPicker" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" />
-          <toggleButton id="homeColorFill" label="Fill" imageMso="CellFillColorPicker" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" />
+          <toggleButton id="homeColorText" label="Text" imageMso="FontColorPicker" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" screentip="Brand text" supertip="Apply selected swatch to text. Toggle Text and Fill together for swatch fill with automatic contrasting text." />
+          <toggleButton id="homeColorFill" label="Fill" imageMso="CellFillColorPicker" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" screentip="Brand fill" supertip="Apply selected swatch to cell or shape fill. Toggle Text and Fill together for contrasting text." />
           <menu id="homeColorSwatches" label="Swatches" imageMso="ShapeFillColorPicker">
             <button id="homeSwatchPrimary" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Primary" />
             <button id="homeSwatchAccent" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Accent" />
@@ -78,11 +77,11 @@
           <button id="homeCfFlags" label="Flags" imageMso="ConditionalFormattingIconSetsGallery" onAction="OnConditionalAction" tag="Flags" screentip="Sign flags" supertip="Cycle native Excel 3-Flag icon sets (+Green/-Red, +Green/-Green, +Red/-Red, +Red/-Green, Off). Flags all &gt; 0 and &lt; 0 values while leaving 0 and blanks unflagged." />
           <button id="homeCfColorScale" label="Colour Scale" imageMso="ConditionalFormattingColorScalesGallery" onAction="OnConditionalAction" tag="ColorScale" screentip="Sign colour scale" supertip="Cycle readable 3-colour scales (+Green/-Red, +Green/-Green, +Red/-Red, +Red/-Green, Off) anchored at 0 with white zero/blank cells." />
           <button id="homeCfClearAll" label="Clear All" imageMso="ConditionalFormattingClearMenu" onAction="OnConditionalAction" tag="ClearAll" screentip="Clear conditional formats" supertip="Delete all conditional-formatting rules intersecting the selected areas." />
-          <button id="homeAddNames" label="Add Names" imageMso="NameDefine" onAction="OnLambdaAction" tag="AddNames" />
-          <button id="homeFinanceStyles" label="Finance Styles" imageMso="AccountingFormat" onAction="OnStyleAction" tag="LoadFinanceStyles" screentip="Load 26 __ finance styles" supertip="Add or update the 26 __ number-format-only workbook styles and set default workbook palette slots." />
-          <button id="homeFinanceSilent" label="Finance Silent" imageMso="NumberFormatsDialog" onAction="OnStyleAction" tag="LoadFinanceSilent" screentip="Finance Silent (Ctrl+1)" supertip="Register the finance custom number formats into Format Cells (Ctrl+1 -&gt; Custom) for this session without adding Cell Styles or changing workbook palette colours." />
+          <button id="homeAddNames" label="Add Names" imageMso="NameDefine" onAction="OnLambdaAction" tag="AddNames" screentip="Add workbook defined names" supertip="Open the 29-name LAMBDA library picker with automatic dependency checks and rollback." />
+          <button id="homeFinanceStyles" label="Finance Styles" imageMso="AccountingFormat" onAction="OnStyleAction" tag="LoadFinanceStyles" screentip="Load 26 __ finance styles" supertip="Add or update the 26 __ number-format-only workbook styles without changing workbook palette colours." />
+          <button id="homeFinanceSilent" label="Finance Silent" imageMso="NumberFormatsDialog" onAction="OnStyleAction" tag="LoadFinanceSilent" screentip="Finance Silent (Ctrl+1)" supertip="Register 43 custom finance number formats into Format Cells (Ctrl+1 -&gt; Custom) for this session without adding Cell Styles or changing workbook palette colours." />
           <button id="homePrepareSave" label="Prepare and Save" imageMso="FileSave" onAction="OnToolAction" tag="PrepareAndSave" screentip="Prepare and Save" supertip="Position every worksheet to A1 top-left across open windows and save the workbook." />
-          <button id="homeGridlines" label="Gridlines" imageMso="GridlinesExcel" onAction="OnToolAction" tag="Gridlines" />
+          <button id="homeGridlines" label="Gridlines" imageMso="GridlinesExcel" onAction="OnToolAction" tag="Gridlines" screentip="Toggle gridlines" supertip="Toggle worksheet gridlines consistently across every worksheet in the active workbook." />
           <button id="homeInspect" label="Inspect" imageMso="Info" onAction="OnToolAction" tag="Inspect" screentip="Inspect selection" supertip="Show number format, style, alignment, wrapping, font, and active profile details for the selection." />
         </group>
       </tab>
@@ -122,13 +121,13 @@
             <toggleButton id="moreScopeTableColumn" label="Table Column" getPressed="GetMoreScopeTablePressed" onAction="OnMoreScopeToggle" tag="TableColumn" getEnabled="GetTableColumnScopeEnabled" />
             <toggleButton id="moreScopePivot" label="Pivot Value Field" getPressed="GetMoreScopePivotPressed" onAction="OnMoreScopeToggle" tag="PivotValueField" getEnabled="GetPivotScopeEnabled" />
             <menuSeparator id="sepMoreSpecial" title="Number-Format Tools" />
-            <button id="btnSuffixCase" label="Suffix case (m / M)" onAction="OnFormatAction" tag="SuffixCase" getEnabled="GetScopeTargetEnabled" />
-            <button id="btnSuffixSpacing" label="Suffix spacing (m / ' m')" onAction="OnFormatAction" tag="SuffixSpacing" getEnabled="GetScopeTargetEnabled" />
-            <button id="btnDrCr" label="Debit / Credit labels" onAction="OnFormatAction" tag="DrCr" getEnabled="GetScopeTargetEnabled" />
-            <button id="btnArrows" label="Movement arrows" onAction="OnFormatAction" tag="Arrows" getEnabled="GetScopeTargetEnabled" />
-            <button id="btnBasisPoints" label="Basis points..." onAction="OnFormatAction" tag="BasisPoints" />
-            <button id="btnMoreCentreAcross" label="Centre Across" onAction="OnAlignAction" tag="CentreAcross" />
-            <button id="btnConvertAmounts" label="Convert amounts to text..." onAction="OnFormatAction" tag="ConvertAmountsToText" />
+            <button id="btnSuffixCase" label="Suffix case (m / M)" onAction="OnFormatAction" tag="SuffixCase" getEnabled="GetScopeTargetEnabled" supertip="Toggle lowercase vs uppercase scale suffixes (k/m/b/t vs K/M/B/T)." />
+            <button id="btnSuffixSpacing" label="Suffix spacing (m / ' m')" onAction="OnFormatAction" tag="SuffixSpacing" getEnabled="GetScopeTargetEnabled" supertip="Toggle tight vs spaced scale suffixes (e.g. 1.0m vs 1.0 m)." />
+            <button id="btnDrCr" label="Debit / Credit labels" onAction="OnFormatAction" tag="DrCr" getEnabled="GetScopeTargetEnabled" supertip="Cycle DR/CR accounting number-format labels on selected numbers." />
+            <button id="btnArrows" label="Movement arrows" onAction="OnFormatAction" tag="Arrows" getEnabled="GetScopeTargetEnabled" supertip="Cycle upward/downward movement arrows for positive and negative values." />
+            <button id="btnBasisPoints" label="Basis points..." onAction="OnFormatAction" tag="BasisPoints" supertip="Convert rates to/from basis points (with recovery sheet) or add a 'bps' display suffix." />
+            <button id="btnMoreCentreAcross" label="Centre Across" onAction="OnAlignAction" tag="CentreAcross" supertip="Toggle Centre Across Selection without merging cells." />
+            <button id="btnConvertAmounts" label="Convert amounts to text..." onAction="OnFormatAction" tag="ConvertAmountsToText" supertip="Preview and replace scaled currency amounts with compact text (backed up to OKO_Convert_Backup)." />
             <menuSeparator id="sepMoreExplicit" title="Explicit Formats" />
             <button id="btnExpFinanceDefault" label="Finance Default" onAction="OnFormatAction" tag="FinanceDefault" getEnabled="GetScopeTargetEnabled" />
             <button id="btnExpGeneral" label="General" onAction="OnFormatAction" tag="General" getEnabled="GetScopeTargetEnabled" />
@@ -148,7 +147,7 @@
         <group id="grpModelStyles" label="Model Styles">
           <gallery idMso="CellStylesGallery" size="large" />
           <menu id="mnuFinanceFormats" label="Finance Formats" imageMso="AccountingFormat" screentip="Finance number formats &amp; styles" supertip="Register finance custom number formats silently in Format Cells (Ctrl+1) or load the 26 __ finance Cell Styles.">
-            <button id="btnFinanceSilent" label="Finance Silent (Ctrl+1)" imageMso="NumberFormatsDialog" onAction="OnStyleAction" tag="LoadFinanceSilent" screentip="Finance Silent (Ctrl+1)" supertip="Register the finance custom number formats into Format Cells (Ctrl+1 -&gt; Custom) for this session without adding Cell Styles or changing workbook palette colours." />
+            <button id="btnFinanceSilent" label="Finance Silent (Ctrl+1)" imageMso="NumberFormatsDialog" onAction="OnStyleAction" tag="LoadFinanceSilent" screentip="Finance Silent (Ctrl+1)" supertip="Register 43 custom finance number formats into Format Cells (Ctrl+1 -&gt; Custom) for this session without adding Cell Styles or changing workbook palette colours." />
             <button id="btnFinanceStyles" label="Finance Styles (__*)" imageMso="AccountingFormat" onAction="OnStyleAction" tag="LoadFinanceStyles" screentip="Load 26 __ finance styles" supertip="Add or update the 26 __ number-format-only workbook styles without changing workbook palette colours." />
             <menuSeparator id="sepFinancePref" title="First-Click Default" />
             <button id="btnResetFinancePrompt" getLabel="GetFinancePromptPrefLabel" getEnabled="GetFinancePromptResetEnabled" onAction="OnStyleAction" tag="ResetFinanceFormatPrompt" screentip="Reset OKO Formats prompt" supertip="Clear any remembered OKO Formats preference so new workbooks ask again between Number Formats Only, Finance Styles, and Format Selection Only." />
@@ -159,7 +158,7 @@
             <button id="btnExcelDefaultAppearance" label="Reset Cells to Blank Excel Default" onAction="OnStyleAction" tag="ExcelDefaultAppearance" screentip="Reset to Blank Excel Default" supertip="Clear font, fill, and border formatting on selected cells back to a fresh blank Excel workbook's default font while preserving number formats and alignment." />
             <menuSeparator id="sepStyleBrand" title="Built-in Excel Cell Styles" />
             <button id="btnApplyProfileQuickStyles" label="Apply Brand to Built-in Styles" getEnabled="GetProfileQuickStylesEnabled" getVisible="GetBrandProfileVisible" onAction="OnStyleAction" tag="ApplyProfileQuickStyles" screentip="Apply brand colours to built-in styles" supertip="Recolour Excel's 19 built-in Cell Styles (Heading 1-4, Input, Output, Good, Bad, Neutral, etc.) using your brand profile with WCAG-accessible contrast. Saves a backup so you can restore defaults anytime." />
-            <button id="btnResetProfileQuickStyles" label="Restore Built-in Excel Styles" onAction="OnStyleAction" tag="ResetProfileQuickStyles" screentip="Restore built-in Excel styles" supertip="Restore Excel's 19 built-in Cell Styles back to fresh default Excel colours and borders." />
+            <button id="btnResetProfileQuickStyles" label="Restore Built-in Excel Styles" onAction="OnStyleAction" tag="ResetProfileQuickStyles" screentip="Restore built-in styles &amp; theme" supertip="Restore Excel's 19 built-in Cell Styles (and any overwritten Page Layout -&gt; Colors theme) from the saved workbook backup, or reset to fresh Excel defaults." />
           </menu>
         </group>
 
@@ -209,20 +208,18 @@
 
         <!-- Alignment (2 x 3 grid) -->
         <group id="grpAlignment" label="Alignment">
-          <button id="btnCentreAcross" label="Centre Across" imageMso="AlignCenter" onAction="OnAlignAction" tag="CentreAcross" />
-          <button id="btnTopLeft" label="Top Left" imageMso="AlignLeft" onAction="OnAlignAction" tag="TopLeft" />
-          <button id="btnCentre" label="Centre" imageMso="AlignCenter" onAction="OnAlignAction" tag="Centre" />
-          <button id="btnTopRight" label="Top Right" imageMso="AlignRight" onAction="OnAlignAction" tag="TopRight" />
-          <button id="btnFirstLRestR" label="1st L / Rest R" imageMso="AlignJustify" onAction="OnAlignAction" tag="FirstLRestR" />
-          <button id="btnFirstLRestRLastL" label="1st L / Rest R / Last L" imageMso="AlignJustify" onAction="OnAlignAction" tag="FirstLRestRLastL" />
+          <button id="btnCentreAcross" label="Centre Across" imageMso="AlignCenter" onAction="OnAlignAction" tag="CentreAcross" screentip="Centre Across Selection" supertip="Toggle Centre Across Selection across the selected cells without merging cells." />
+          <button id="btnTopLeft" label="Top Left" imageMso="AlignLeft" onAction="OnAlignAction" tag="TopLeft" screentip="Left (cycles vertical)" supertip="Left-align cells and cycle vertical alignment (Top, Middle, Bottom)." />
+          <button id="btnCentre" label="Centre" imageMso="AlignCenter" onAction="OnAlignAction" tag="Centre" screentip="Centre (cycles vertical)" supertip="Centre-align cells and cycle vertical alignment (Top, Middle, Bottom)." />
+          <button id="btnTopRight" label="Top Right" imageMso="AlignRight" onAction="OnAlignAction" tag="TopRight" screentip="Right (cycles vertical)" supertip="Right-align cells and cycle vertical alignment (Top, Middle, Bottom)." />
+          <button id="btnFirstLRestR" label="1st L / Rest R" imageMso="AlignJustify" onAction="OnAlignAction" tag="FirstLRestR" screentip="First column Left, rest Right" supertip="Left-align the first column of the selection and right-align all remaining columns (top-aligned)." />
+          <button id="btnFirstLRestRLastL" label="1st L / Rest R / Last L" imageMso="AlignJustify" onAction="OnAlignAction" tag="FirstLRestRLastL" screentip="First &amp; last columns Left, middle Right" supertip="Left-align the first and last columns (e.g. labels + notes) and right-align all middle columns." />
         </group>
 
-        <!-- Brand Mode & Profile Colours (hidden until a valid external profile is installed) -->
-        <group id="grpBrandMode" label="Brand Mode" getVisible="GetBrandProfileVisible">
+        <!-- Profile Colours (Text/Fill mode inline with swatches; hidden until a valid external profile is installed) -->
+        <group id="grpProfileColors" getLabel="GetProfileGroupLabel" getVisible="GetBrandProfileVisible">
           <checkBox id="btnColorText" label="Text" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" screentip="Brand text" supertip="Apply selected swatch to text. Tick Text and Fill together to apply swatch fill with automatic contrasting text." />
           <checkBox id="btnColorFill" label="Fill" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" screentip="Brand fill" supertip="Apply selected swatch to cell or shape fill. Tick Text and Fill together for contrasting text." />
-        </group>
-        <group id="grpProfileColors" getLabel="GetProfileGroupLabel" getVisible="GetBrandProfileVisible">
           <button id="btnSwatchPrimary" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Primary" />
           <button id="btnSwatchAccent" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Accent" />
           <button id="btnSwatchHighlight" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Highlight" />
@@ -266,7 +263,7 @@
             <button id="btnCopyRefAndLink" label="Copy sheet and cell reference &amp;&amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" supertip="Copy the sheet and cell reference to clipboard history, then trigger OneDrive/SharePoint Link to this Range or copy a clickable file:// range URL." />
             <button id="btnCopyFormulaRef" label="Copy formula reference" imageMso="FormulaMoreFunctionsMenu" onAction="OnToolAction" tag="CopyFormulaRef" supertip="Copy an = formula reference (e.g. ='Sheet1'!B2:C5) to the clipboard." />
           </menu>
-          <button id="btnBuildInfo" label="Build info" imageMso="Info" onAction="OnToolAction" tag="BuildInfo" />
+          <button id="btnBuildInfo" label="Build info" imageMso="Info" onAction="OnToolAction" tag="BuildInfo" screentip="OKO Build Info" supertip="Show installed OKO version, build date, and Office host compatibility details." />
         </group>
       </tab>
     </tabs>

@@ -54,12 +54,13 @@ namespace OKO.ComInterop.Dialogs
             TableFormatPreset working = initialPreset.Clone();
             if (working.Options == null) working.Options = new TableApplyOptions();
 
-            using (var boldFont = new Font("Segoe UI", 9f, FontStyle.Bold))
+            using (var baseFont = SystemFonts.MessageBoxFont)
+            using (var boldFont = new Font(baseFont, FontStyle.Bold))
             using (var monoFont = new Font("Consolas", 8.5f))
             using (var form = new Form())
             {
+                UiPrompts.BeginDialogLayout(form, baseFont);
                 form.Text = isEditExisting ? "OKO - Edit Table Preset" : "OKO - Save Table Format to Toolbar";
-                form.Size = new Size(640, 585);
                 form.FormBorderStyle = FormBorderStyle.FixedDialog;
                 form.MaximizeBox = false;
                 form.MinimizeBox = false;
@@ -269,6 +270,7 @@ namespace OKO.ComInterop.Dialogs
                 });
                 form.AcceptButton = btnSave;
                 form.CancelButton = btnCancel;
+                UiPrompts.EndDialogLayout(form, new Size(628, 550));
                 if (owner != null) form.ShowDialog(owner);
                 else form.ShowDialog();
                 return result;
@@ -298,12 +300,13 @@ namespace OKO.ComInterop.Dialogs
                 };
             }
 
-            using (var boldFont = new Font("Segoe UI", 9f, FontStyle.Bold))
+            using (var baseFont = SystemFonts.MessageBoxFont)
+            using (var boldFont = new Font(baseFont, FontStyle.Bold))
             using (var monoFont = new Font("Consolas", 8.5f))
             using (var form = new Form())
             {
+                UiPrompts.BeginDialogLayout(form, baseFont);
                 form.Text = "OKO - Set Default Table";
-                form.Size = new Size(560, 445);
                 form.FormBorderStyle = FormBorderStyle.FixedDialog;
                 form.MaximizeBox = false;
                 form.MinimizeBox = false;
@@ -434,6 +437,7 @@ namespace OKO.ComInterop.Dialogs
                 form.Controls.AddRange(new Control[] { lblPick, cmbPreset, txtPreview, grpScope, btnApply, btnCancel });
                 form.AcceptButton = btnApply;
                 form.CancelButton = btnCancel;
+                UiPrompts.EndDialogLayout(form, new Size(548, 412));
                 if (owner != null) form.ShowDialog(owner);
                 else form.ShowDialog();
                 return result;
@@ -444,11 +448,12 @@ namespace OKO.ComInterop.Dialogs
         {
             if (store == null || UiPrompts.IsHeadlessAutomation || UiPrompts.AutomationHook != null) return;
 
+            using (var baseFont = SystemFonts.MessageBoxFont)
             using (var monoFont = new Font("Consolas", 8.5f))
             using (var form = new Form())
             {
+                UiPrompts.BeginDialogLayout(form, baseFont);
                 form.Text = "OKO - Manage Saved Table Presets";
-                form.Size = new Size(660, 440);
                 form.FormBorderStyle = FormBorderStyle.FixedDialog;
                 form.MaximizeBox = false;
                 form.MinimizeBox = false;
@@ -591,6 +596,7 @@ namespace OKO.ComInterop.Dialogs
                 form.Controls.AddRange(new Control[] { list, txtDetails, lblDefaults, btnEdit, btnDefault, btnDelete, btnImport, btnExport, btnClose });
                 form.AcceptButton = btnClose;
                 form.CancelButton = btnClose;
+                UiPrompts.EndDialogLayout(form, new Size(648, 402));
                 form.ShowDialog();
             }
         }

@@ -20,19 +20,22 @@ namespace OKO.Setup
         private readonly TextBox _txtTimeZoneLabel;
         private readonly Label _lblAutoZoneHint;
         private readonly TextBox _txtLog;
+        private readonly Font _uiFont;
         private readonly Font _titleFont;
         private readonly Font _logFont;
 
         public SetupForm()
         {
+            SuspendLayout();
+            _uiFont = SystemFonts.MessageBoxFont;
+            Font = _uiFont;
             Text = "OKO Setup";
-            Size = new Size(650, 620);
             StartPosition = FormStartPosition.CenterScreen;
             MinimizeBox = true;
             MaximizeBox = false;
             FormBorderStyle = FormBorderStyle.FixedDialog;
 
-            _titleFont = new Font("Segoe UI", 12f, FontStyle.Bold);
+            _titleFont = new Font(_uiFont.FontFamily, 12f, FontStyle.Bold);
             _logFont = new Font("Consolas", 9f);
 
             var lblTitle = new Label
@@ -188,6 +191,12 @@ namespace OKO.Setup
                 btnValidate, btnInstall, btnUninstall, btnStatus,
                 btnImportProfile, btnResetProfile, _txtLog
             });
+            AcceptButton = btnInstall;
+            ClientSize = new Size(634, 580);
+            AutoScaleDimensions = new SizeF(7f, 15f);
+            AutoScaleMode = AutoScaleMode.Font;
+            ResumeLayout(false);
+            PerformLayout();
         }
 
         private string GetSelectedTimeZoneId()
@@ -232,6 +241,7 @@ namespace OKO.Setup
             base.Dispose(disposing);
             if (disposing)
             {
+                _uiFont?.Dispose();
                 _titleFont?.Dispose();
                 _logFont?.Dispose();
             }

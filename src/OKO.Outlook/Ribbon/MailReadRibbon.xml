@@ -5,51 +5,51 @@
       <!-- Built-in Reading Window Message tab: NO editing controls on sent/received mail -->
       <tab idMso="TabReadMessage">
         <group id="grpReadHomeApproval" label="OKO Approval">
-          <button id="btnReadHomeApproval" label="Approval" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="Approval" supertip="Prepare a separate unsent approval draft forwarding this email with proposed To/Cc in the body." />
+          <button id="btnReadHomeApproval" label="Approval" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="Approval" screentip="Approval draft" supertip="Prepare a separate unsent approval draft forwarding this email with proposed To/Cc in the body. Nothing is sent automatically." />
           <button id="btnReadHomeSafeReplyAll" label="Safe Reply All" imageMso="ReplyAll" onAction="OnExportAction" tag="SafeReplyAll" screentip="Safe Reply All" supertip="Create a Reply All draft keeping all original recipients and adding a non-send Bcc safety guard (donotsend). Nothing is sent automatically." />
         </group>
         <group id="grpReadHomePrompts" label="OKO Prompts">
-          <button id="btnReadHomeRespond" label="Respond" size="large" imageMso="Reply" onAction="OnExportAction" tag="Respond" supertip="Export one Unicode .msg containing the editable response task brief and embedded attachments." />
+          <button id="btnReadHomeRespond" label="Respond" size="large" imageMso="Reply" onAction="OnExportAction" tag="Respond" screentip="Respond prompt export" supertip="Export one Unicode .msg containing the editable response task brief and embedded attachments." />
         </group>
         <group id="grpReadHomeSave" label="OKO Save Email">
-          <button id="btnReadHomeSaveEmail" label="Save Email" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" />
-          <button id="btnReadHomeSaveSubject" label="Subject" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmailSubject" />
+          <button id="btnReadHomeSaveEmail" label="Save Email" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" supertip="Save this email as a Unicode .msg file with all attachments embedded." />
+          <button id="btnReadHomeSaveSubject" label="Subject" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmailSubject" supertip="Prompt for a readable filename subject before saving as Unicode .msg (original subject unchanged)." />
           <button id="btnReadHomeSaveFolder" label="Save Folder" imageMso="FileOpen" onAction="OnExportAction" tag="SaveFolder" getSupertip="GetSaveFolderSupertip" />
         </group>
         <group id="grpReadHomeCopy" label="OKO Copy Details">
-          <button id="btnReadHomeEmailTime" label="Email time" imageMso="TimeInsert" onAction="OnCopyDetailAction" tag="ItemTime" />
-          <button id="btnReadHomeSenderDay" label="Sender + day" imageMso="ContactPictureMenu" onAction="OnCopyDetailAction" tag="PersonDay" />
-          <button id="btnReadHomeSenderTime" label="Sender + time" imageMso="AppointmentColorDialog" onAction="OnCopyDetailAction" tag="PersonTime" />
-          <checkBox id="chkReadHomeZulu" label="Zulu time (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" />
+          <button id="btnReadHomeEmailTime" label="Email time" imageMso="TimeInsert" onAction="OnCopyDetailAction" tag="ItemTime" supertip="Copy exact sent/received time (both configured local time and GMT)." />
+          <button id="btnReadHomeSenderDay" label="Sender + day" imageMso="ContactPictureMenu" onAction="OnCopyDetailAction" tag="PersonDay" supertip="Copy sender with weekday and period (appends GMT when Zulu is enabled)." />
+          <button id="btnReadHomeSenderTime" label="Sender + time" imageMso="AppointmentColorDialog" onAction="OnCopyDetailAction" tag="PersonTime" supertip="Copy sender with exact date and time (appends GMT when Zulu is enabled)." />
+          <checkBox id="chkReadHomeZulu" label="Zulu (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" screentip="Include UTC (Zulu)" supertip="Append GMT/UTC timestamps when copying sender or email details." />
         </group>
       </tab>
 
       <!-- Dedicated OKO tab in Reading Window -->
       <tab id="okoOlReadTab" label="OKO" keytip="OK">
         <group id="grpReadApproval" label="Approval">
-          <button id="btnReadApproval" label="Approval" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="Approval" />
+          <button id="btnReadApproval" label="Approval" imageMso="ReviewAcceptChange" onAction="OnExportAction" tag="Approval" screentip="Approval draft" supertip="Prepare a separate unsent approval draft forwarding this email with proposed To/Cc in the body. Nothing is sent automatically." />
           <button id="btnReadSafeReplyAll" label="Safe Reply All" imageMso="ReplyAll" onAction="OnExportAction" tag="SafeReplyAll" screentip="Safe Reply All" supertip="Create a Reply All draft keeping all original recipients and adding a non-send Bcc safety guard (donotsend). Nothing is sent automatically." />
         </group>
         <group id="grpReadPrompts" label="Prompts">
-          <button id="btnReadRespond" label="Respond" size="large" imageMso="Reply" onAction="OnExportAction" tag="Respond" />
+          <button id="btnReadRespond" label="Respond" size="large" imageMso="Reply" onAction="OnExportAction" tag="Respond" screentip="Respond prompt export" supertip="Export one Unicode .msg containing the editable response task brief and embedded attachments." />
           <button id="btnReadManagePrompts" label="Load Prompts" size="large" imageMso="FileOpen" onAction="OnExportAction" tag="ManagePrompts" screentip="Load custom prompts" getSupertip="GetManagePromptsSupertip" />
         </group>
         <group id="grpReadSave" label="Save Email">
-          <button id="btnReadSaveEmail" label="Save Email" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" />
-          <button id="btnReadSaveSubject" label="Subject" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmailSubject" />
+          <button id="btnReadSaveEmail" label="Save Email" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmail" supertip="Save this email as a Unicode .msg file with all attachments embedded." />
+          <button id="btnReadSaveSubject" label="Subject" imageMso="FileSaveAs" onAction="OnExportAction" tag="SaveEmailSubject" supertip="Prompt for a readable filename subject before saving as Unicode .msg (original subject unchanged)." />
           <button id="btnReadSaveFolder" label="Save Folder" imageMso="FileOpen" onAction="OnExportAction" tag="SaveFolder" getSupertip="GetSaveFolderSupertip" />
         </group>
         <group id="grpReadCopyDetails" label="Copy Details">
-          <button id="btnReadEmailTime" label="Email time" imageMso="TimeInsert" onAction="OnCopyDetailAction" tag="ItemTime" />
-          <button id="btnReadSenderDay" label="Sender + day" imageMso="ContactPictureMenu" onAction="OnCopyDetailAction" tag="PersonDay" />
-          <button id="btnReadSenderTime" label="Sender + time" imageMso="AppointmentColorDialog" onAction="OnCopyDetailAction" tag="PersonTime" />
+          <button id="btnReadEmailTime" label="Email time" imageMso="TimeInsert" onAction="OnCopyDetailAction" tag="ItemTime" supertip="Copy exact sent/received time (both configured local time and GMT)." />
+          <button id="btnReadSenderDay" label="Sender + day" imageMso="ContactPictureMenu" onAction="OnCopyDetailAction" tag="PersonDay" supertip="Copy sender with weekday and period (appends GMT when Zulu is enabled)." />
+          <button id="btnReadSenderTime" label="Sender + time" imageMso="AppointmentColorDialog" onAction="OnCopyDetailAction" tag="PersonTime" supertip="Copy sender with exact date and time (appends GMT when Zulu is enabled)." />
         </group>
         <group id="grpReadTime" label="Current Time &amp;&amp; About">
-          <button id="btnReadDate" label="Date" imageMso="DateAndTimeInsert" onAction="OnTimeAction" tag="Date" />
-          <button id="btnReadTime" getLabel="GetTimeButtonLabel" imageMso="TimeInsert" onAction="OnTimeAction" tag="Time" />
-          <button id="btnReadUtcFixed" label="UTC (fixed)" imageMso="TimeInsert" onAction="OnTimeAction" tag="UtcFixed" />
-          <checkBox id="tglReadZulu" label="Zulu time (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" />
-          <button id="btnReadBuildInfo" label="Build info" imageMso="Info" onAction="OnTimeAction" tag="BuildInfo" />
+          <button id="btnReadDate" label="Date" imageMso="DateAndTimeInsert" onAction="OnTimeAction" tag="Date" screentip="Copy local date" supertip="Copy today's date (YYYY-MM-DD) in your configured time zone to the clipboard." />
+          <button id="btnReadTime" getLabel="GetTimeButtonLabel" imageMso="TimeInsert" onAction="OnTimeAction" tag="Time" screentip="Copy timestamp" supertip="Copy the current ISO-8601 timestamp in your configured time zone to the clipboard." />
+          <button id="btnReadUtcFixed" label="UTC" imageMso="TimeInsert" onAction="OnTimeAction" tag="UtcFixed" screentip="Copy UTC timestamp" supertip="Copy the current ISO-8601 timestamp in UTC (Z) regardless of your Zulu toggle." />
+          <checkBox id="tglReadZulu" label="Zulu (UTC)" getPressed="GetZuluPressed" onAction="OnZuluToggle" screentip="Include UTC (Zulu)" supertip="Append GMT/UTC timestamps when copying sender or email details." />
+          <button id="btnReadBuildInfo" label="Build info" imageMso="Info" onAction="OnTimeAction" tag="BuildInfo" screentip="OKO Build Info" supertip="Show installed OKO version, build date, and Office host compatibility details." />
         </group>
       </tab>
     </tabs>

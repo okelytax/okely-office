@@ -121,6 +121,21 @@ namespace OKO.ComInterop.Dialogs
 
         public static void ClearLastNotification() => LastNotification = null;
 
+        internal static void BeginDialogLayout(Form form, Font baseFont)
+        {
+            form.SuspendLayout();
+            form.Font = baseFont;
+        }
+
+        internal static void EndDialogLayout(Form form, Size clientSize)
+        {
+            form.ClientSize = clientSize;
+            form.AutoScaleDimensions = new SizeF(7f, 15f);
+            form.AutoScaleMode = AutoScaleMode.Font;
+            form.ResumeLayout(false);
+            form.PerformLayout();
+        }
+
         public static void ShowInfo(string title, string message)
         {
             LastNotification = $"[INFO] {title}: {message}";
@@ -148,12 +163,14 @@ namespace OKO.ComInterop.Dialogs
         public static void ShowExportResult(string title, string report, string folder, string singleFile)
         {
             if (AutomationHook != null || IsHeadlessAutomation) { ShowInfo(title, report); return; }
-            using (var form = new Form { Text = title, Width = 720, Height = 390, StartPosition = FormStartPosition.CenterScreen })
+            using (var baseFont = SystemFonts.MessageBoxFont)
+            using (var form = new Form { Text = title, StartPosition = FormStartPosition.CenterScreen, MinimizeBox = false, MinimumSize = new Size(460, 240) })
             using (var text = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, Dock = DockStyle.Fill, Text = report })
-            using (var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, FlowDirection = FlowDirection.RightToLeft })
-            using (var close = new Button { Text = "Close", DialogResult = DialogResult.OK, AutoSize = true })
-            using (var explore = new Button { Text = "Show in Explorer", AutoSize = true })
+            using (var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(8, 6, 8, 6) })
+            using (var close = new Button { Text = "Close", DialogResult = DialogResult.OK, Width = 88, Height = 28 })
+            using (var explore = new Button { Text = "Show in Explorer", Width = 128, Height = 28 })
             {
+                BeginDialogLayout(form, baseFont);
                 explore.Click += (sender, args) =>
                 {
                     try
@@ -166,6 +183,7 @@ namespace OKO.ComInterop.Dialogs
                 };
                 buttons.Controls.Add(close); buttons.Controls.Add(explore);
                 form.Controls.Add(text); form.Controls.Add(buttons); form.AcceptButton = close; form.CancelButton = close;
+                EndDialogLayout(form, new Size(704, 360));
                 form.ShowDialog();
             }
         }
@@ -210,13 +228,15 @@ namespace OKO.ComInterop.Dialogs
             }
             if (IsHeadlessAutomation) return;
 
+            using (var baseFont = SystemFonts.MessageBoxFont)
             using (var monoFont = new Font("Consolas", 9.5f))
             using (var form = new Form())
             {
+                BeginDialogLayout(form, baseFont);
                 form.Text = title;
-                form.Size = new Size(560, 420);
                 form.StartPosition = FormStartPosition.CenterScreen;
                 form.MinimizeBox = false;
+                form.MinimumSize = new Size(420, 260);
 
                 var box = new TextBox
                 {
@@ -233,11 +253,11 @@ namespace OKO.ComInterop.Dialogs
                 {
                     Dock = DockStyle.Bottom,
                     FlowDirection = FlowDirection.RightToLeft,
-                    Height = 42,
+                    Height = 44,
                     Padding = new Padding(8, 6, 8, 6)
                 };
-                var okBtn = new Button { Text = "Close", DialogResult = DialogResult.OK, Width = 88 };
-                var copyBtn = new Button { Text = "Copy", Width = 88 };
+                var okBtn = new Button { Text = "Close", DialogResult = DialogResult.OK, Width = 88, Height = 28 };
+                var copyBtn = new Button { Text = "Copy", Width = 88, Height = 28 };
                 copyBtn.Click += (s, e) => ClipboardHelper.TrySetUnicodeText(reportText, out _);
 
                 btnPanel.Controls.Add(okBtn);
@@ -246,6 +266,7 @@ namespace OKO.ComInterop.Dialogs
                 form.Controls.Add(btnPanel);
                 form.AcceptButton = okBtn;
                 form.CancelButton = okBtn;
+                EndDialogLayout(form, new Size(560, 400));
                 form.ShowDialog();
             }
         }
@@ -258,23 +279,25 @@ namespace OKO.ComInterop.Dialogs
             }
             if (IsHeadlessAutomation) return null;
 
+            using (var baseFont = SystemFonts.MessageBoxFont)
             using (var form = new Form())
             {
+                BeginDialogLayout(form, baseFont);
                 form.Text = title;
-                form.ClientSize = new Size(420, 140);
                 form.FormBorderStyle = FormBorderStyle.FixedDialog;
                 form.StartPosition = FormStartPosition.CenterScreen;
                 form.MaximizeBox = false;
                 form.MinimizeBox = false;
 
-                var lbl = new Label { Text = prompt, Left = 14, Top = 14, Width = 392, Height = 36 };
+                var lbl = new Label { Text = prompt, Left = 14, Top = 14, Width = 392, Height = 38 };
                 var txt = new TextBox { Text = defaultValue ?? string.Empty, Left = 14, Top = 56, Width = 392 };
-                var ok = new Button { Text = "OK", Left = 240, Top = 96, Width = 78, DialogResult = DialogResult.OK };
-                var cancel = new Button { Text = "Cancel", Left = 328, Top = 96, Width = 78, DialogResult = DialogResult.Cancel };
+                var ok = new Button { Text = "OK", Left = 240, Top = 96, Width = 78, Height = 28, DialogResult = DialogResult.OK };
+                var cancel = new Button { Text = "Cancel", Left = 328, Top = 96, Width = 78, Height = 28, DialogResult = DialogResult.Cancel };
 
                 form.Controls.AddRange(new Control[] { lbl, txt, ok, cancel });
                 form.AcceptButton = ok;
                 form.CancelButton = cancel;
+                EndDialogLayout(form, new Size(420, 140));
 
                 return form.ShowDialog() == DialogResult.OK ? txt.Text : null;
             }
@@ -290,13 +313,15 @@ namespace OKO.ComInterop.Dialogs
             }
             if (IsHeadlessAutomation) return true;
 
+            using (var baseFont = SystemFonts.MessageBoxFont)
             using (var monoFont = new Font("Consolas", 9.0f))
             using (var form = new Form())
             {
+                BeginDialogLayout(form, baseFont);
                 form.Text = title;
-                form.Size = new Size(600, 440);
                 form.StartPosition = FormStartPosition.CenterScreen;
                 form.MinimizeBox = false;
+                form.MinimumSize = new Size(460, 280);
 
                 var lbl = new Label
                 {
@@ -319,11 +344,11 @@ namespace OKO.ComInterop.Dialogs
                 {
                     Dock = DockStyle.Bottom,
                     FlowDirection = FlowDirection.RightToLeft,
-                    Height = 42,
+                    Height = 44,
                     Padding = new Padding(8, 6, 8, 6)
                 };
-                var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Width = 92 };
-                var apply = new Button { Text = "Apply", DialogResult = DialogResult.OK, Width = 92 };
+                var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Width = 92, Height = 28 };
+                var apply = new Button { Text = "Apply", DialogResult = DialogResult.OK, Width = 92, Height = 28 };
 
                 btnPanel.Controls.Add(cancel);
                 btnPanel.Controls.Add(apply);
@@ -332,6 +357,7 @@ namespace OKO.ComInterop.Dialogs
                 form.Controls.Add(btnPanel);
                 form.AcceptButton = apply;
                 form.CancelButton = cancel;
+                EndDialogLayout(form, new Size(600, 420));
 
                 return form.ShowDialog() == DialogResult.OK;
             }
@@ -345,10 +371,11 @@ namespace OKO.ComInterop.Dialogs
             }
             if (IsHeadlessAutomation) return new ConvertAmountsOptions { Confirmed = false };
 
+            using (var baseFont = SystemFonts.MessageBoxFont)
             using (var form = new Form())
             {
+                BeginDialogLayout(form, baseFont);
                 form.Text = "OKO - Convert Amounts";
-                form.ClientSize = new Size(400, showPlainGeneralOptIn ? 215 : 180);
                 form.FormBorderStyle = FormBorderStyle.FixedDialog;
                 form.StartPosition = FormStartPosition.CenterScreen;
                 form.MaximizeBox = false;
@@ -377,12 +404,13 @@ namespace OKO.ComInterop.Dialogs
                 }
 
                 int btnTop = showPlainGeneralOptIn ? 158 : 124;
-                var ok = new Button { Text = "Preview...", Left = 210, Top = btnTop, Width = 82, DialogResult = DialogResult.OK };
-                var cancel = new Button { Text = "Cancel", Left = 300, Top = btnTop, Width = 82, DialogResult = DialogResult.Cancel };
+                var ok = new Button { Text = "Preview...", Left = 210, Top = btnTop, Width = 82, Height = 28, DialogResult = DialogResult.OK };
+                var cancel = new Button { Text = "Cancel", Left = 300, Top = btnTop, Width = 82, Height = 28, DialogResult = DialogResult.Cancel };
 
                 form.Controls.AddRange(new Control[] { lblScale, cmbScale, lblDec, numDec, ok, cancel });
                 form.AcceptButton = ok;
                 form.CancelButton = cancel;
+                EndDialogLayout(form, new Size(400, showPlainGeneralOptIn ? 204 : 170));
 
                 if (form.ShowDialog() != DialogResult.OK)
                 {
@@ -407,10 +435,11 @@ namespace OKO.ComInterop.Dialogs
             }
             if (IsHeadlessAutomation) return BasisPointsChoice.Cancel;
 
+            using (var baseFont = SystemFonts.MessageBoxFont)
             using (var form = new Form())
             {
+                BeginDialogLayout(form, baseFont);
                 form.Text = "OKO - Basis Points";
-                form.ClientSize = new Size(520, 195);
                 form.FormBorderStyle = FormBorderStyle.FixedDialog;
                 form.StartPosition = FormStartPosition.CenterScreen;
                 form.MaximizeBox = false;
@@ -429,10 +458,10 @@ namespace OKO.ComInterop.Dialogs
                 };
 
                 BasisPointsChoice choice = BasisPointsChoice.Cancel;
-                var btnToBps = new Button { Text = "Rate -> bps", Left = 14, Top = 146, Width = 108 };
-                var btnToRate = new Button { Text = "bps -> Rate", Left = 130, Top = 146, Width = 108 };
-                var btnDisplay = new Button { Text = "Display suffix only", Left = 246, Top = 146, Width = 144 };
-                var btnCancel = new Button { Text = "Cancel", Left = 422, Top = 146, Width = 84, DialogResult = DialogResult.Cancel };
+                var btnToBps = new Button { Text = "Rate -> bps", Left = 14, Top = 146, Width = 108, Height = 30 };
+                var btnToRate = new Button { Text = "bps -> Rate", Left = 130, Top = 146, Width = 108, Height = 30 };
+                var btnDisplay = new Button { Text = "Display suffix only", Left = 246, Top = 146, Width = 144, Height = 30 };
+                var btnCancel = new Button { Text = "Cancel", Left = 422, Top = 146, Width = 84, Height = 30, DialogResult = DialogResult.Cancel };
 
                 btnToBps.Click += (s, e) => { choice = BasisPointsChoice.ConvertRate; form.DialogResult = DialogResult.OK; form.Close(); };
                 btnToRate.Click += (s, e) => { choice = BasisPointsChoice.ConvertBpsToRate; form.DialogResult = DialogResult.OK; form.Close(); };
@@ -440,6 +469,7 @@ namespace OKO.ComInterop.Dialogs
 
                 form.Controls.AddRange(new Control[] { lbl, btnToBps, btnToRate, btnDisplay, btnCancel });
                 form.CancelButton = btnCancel;
+                EndDialogLayout(form, new Size(520, 194));
                 form.ShowDialog();
                 return choice;
             }
@@ -463,12 +493,13 @@ namespace OKO.ComInterop.Dialogs
                 : "OKO Neutral Default";
             bool hasWbTheme = workbookTheme != null;
 
-            using (var boldFont = new Font("Segoe UI", 9f, FontStyle.Bold))
-            using (var smallFont = new Font("Segoe UI", 8.25f))
+            using (var baseFont = SystemFonts.MessageBoxFont)
+            using (var boldFont = new Font(baseFont, FontStyle.Bold))
+            using (var smallFont = new Font(baseFont.FontFamily, Math.Max(7.5f, baseFont.SizeInPoints - 0.75f)))
             using (var form = new Form())
             {
+                BeginDialogLayout(form, baseFont);
                 form.Text = "OKO - Model Styles Colour Source";
-                form.ClientSize = new Size(610, 412);
                 form.FormBorderStyle = FormBorderStyle.FixedDialog;
                 form.StartPosition = FormStartPosition.CenterScreen;
                 form.MaximizeBox = false;
@@ -617,6 +648,7 @@ namespace OKO.ComInterop.Dialogs
                 });
                 form.AcceptButton = btnInstall;
                 form.CancelButton = btnCancel;
+                EndDialogLayout(form, new Size(610, 412));
 
                 if (form.ShowDialog() != DialogResult.OK)
                 {
@@ -670,78 +702,140 @@ namespace OKO.ComInterop.Dialogs
                 };
             }
 
+            using (var baseFont = SystemFonts.MessageBoxFont)
+            using (var boldFont = new Font(baseFont, FontStyle.Bold))
+            using (var smallFont = new Font(baseFont.FontFamily, Math.Max(7.5f, baseFont.SizeInPoints - 0.75f)))
             using (var form = new Form())
             {
+                BeginDialogLayout(form, baseFont);
                 form.Text = "OKO - Finance Formats Setup";
-                form.ClientSize = new Size(575, 252);
                 form.FormBorderStyle = FormBorderStyle.FixedDialog;
                 form.StartPosition = FormStartPosition.CenterScreen;
                 form.MaximizeBox = false;
                 form.MinimizeBox = false;
 
-                var lbl = new Label
+                var lblIntro = new Label
                 {
-                    Text = "Choose how OKO Formats should prepare this workbook:\n\n" +
-                           "- Number Formats Only (Ctrl+1): Registers the finance custom number formats into Format Cells (Ctrl+1 -> Custom) for this session without adding Cell Styles or changing workbook palette colours.\n" +
-                           "- Finance Styles (__*): Adds all 26 __ number-format-only styles to the Cell Styles gallery and updates workbook palette slots 10 & 11.\n" +
-                           "- Format Selection Only: Formats only the current selection without pre-loading formats or styles.",
+                    Text = "Choose how OKO Formats should prepare this workbook:",
+                    Font = boldFont,
                     Left = 16,
                     Top = 14,
-                    Width = 543,
-                    Height = 142
+                    Width = 554,
+                    Height = 22
+                };
+
+                var radSilent = new RadioButton
+                {
+                    Text = "Number Formats Only (Ctrl+1) — Recommended",
+                    Font = boldFont,
+                    Left = 18,
+                    Top = 44,
+                    Width = 550,
+                    Height = 22,
+                    Checked = true
+                };
+                var lblSilentDesc = new Label
+                {
+                    Text = "Registers 43 custom finance number formats into Format Cells (Ctrl+1 -> Custom) for this session without adding Cell Styles or changing workbook palette colours.",
+                    ForeColor = Color.DimGray,
+                    Font = smallFont,
+                    Left = 36,
+                    Top = 66,
+                    Width = 532,
+                    Height = 30
+                };
+
+                var radStyles = new RadioButton
+                {
+                    Text = "Finance Styles (__*)",
+                    Font = boldFont,
+                    Left = 18,
+                    Top = 104,
+                    Width = 550,
+                    Height = 22
+                };
+                var lblStylesDesc = new Label
+                {
+                    Text = "Adds all 26 __ number-format-only styles to the Cell Styles gallery without changing workbook palette colours.",
+                    ForeColor = Color.DimGray,
+                    Font = smallFont,
+                    Left = 36,
+                    Top = 126,
+                    Width = 532,
+                    Height = 28
+                };
+
+                var radSkip = new RadioButton
+                {
+                    Text = "Format Selection Only",
+                    Font = boldFont,
+                    Left = 18,
+                    Top = 162,
+                    Width = 550,
+                    Height = 22
+                };
+                var lblSkipDesc = new Label
+                {
+                    Text = "Formats only the current selection without pre-loading custom formats or styles.",
+                    ForeColor = Color.DimGray,
+                    Font = smallFont,
+                    Left = 36,
+                    Top = 184,
+                    Width = 532,
+                    Height = 22
+                };
+
+                var sep = new Label
+                {
+                    BorderStyle = BorderStyle.Fixed3D,
+                    Left = 16,
+                    Top = 216,
+                    Width = 554,
+                    Height = 2
                 };
 
                 var chkRemember = new CheckBox
                 {
                     Text = "Remember my choice for future workbooks",
                     Left = 16,
-                    Top = 164,
+                    Top = 228,
                     Width = 360,
+                    Height = 22,
                     Checked = false
                 };
 
-                var result = new FinanceFormatPromptResult { Action = FinanceFormatPromptAction.Cancel };
-                var btnSilent = new Button { Text = "Number Formats Only (Ctrl+1)", Left = 16, Top = 202, Width = 182, Height = 30 };
-                var btnStyles = new Button { Text = "Finance Styles (__*)", Left = 206, Top = 202, Width = 132, Height = 30 };
-                var btnSkip = new Button { Text = "Format Selection Only", Left = 346, Top = 202, Width = 138, Height = 30 };
-                var btnCancel = new Button { Text = "Cancel", Left = 492, Top = 202, Width = 67, Height = 30, DialogResult = DialogResult.Cancel };
+                var btnApply = new Button { Text = "Apply", Left = 388, Top = 264, Width = 92, Height = 30, DialogResult = DialogResult.OK };
+                var btnCancel = new Button { Text = "Cancel", Left = 486, Top = 264, Width = 84, Height = 30, DialogResult = DialogResult.Cancel };
 
-                btnSilent.Click += (s, e) =>
+                form.Controls.AddRange(new Control[]
                 {
-                    result = new FinanceFormatPromptResult
-                    {
-                        Action = FinanceFormatPromptAction.NumberFormatsOnly,
-                        RememberForFutureWorkbooks = chkRemember.Checked
-                    };
-                    form.DialogResult = DialogResult.OK;
-                    form.Close();
-                };
-                btnStyles.Click += (s, e) =>
-                {
-                    result = new FinanceFormatPromptResult
-                    {
-                        Action = FinanceFormatPromptAction.FinanceStyles,
-                        RememberForFutureWorkbooks = chkRemember.Checked
-                    };
-                    form.DialogResult = DialogResult.OK;
-                    form.Close();
-                };
-                btnSkip.Click += (s, e) =>
-                {
-                    result = new FinanceFormatPromptResult
-                    {
-                        Action = FinanceFormatPromptAction.FormatSelectionOnly,
-                        RememberForFutureWorkbooks = chkRemember.Checked
-                    };
-                    form.DialogResult = DialogResult.OK;
-                    form.Close();
-                };
-
-                form.Controls.AddRange(new Control[] { lbl, chkRemember, btnSilent, btnStyles, btnSkip, btnCancel });
-                form.AcceptButton = btnSilent;
+                    lblIntro,
+                    radSilent, lblSilentDesc,
+                    radStyles, lblStylesDesc,
+                    radSkip, lblSkipDesc,
+                    sep, chkRemember,
+                    btnApply, btnCancel
+                });
+                form.AcceptButton = btnApply;
                 form.CancelButton = btnCancel;
-                form.ShowDialog();
-                return result;
+                EndDialogLayout(form, new Size(586, 310));
+
+                if (form.ShowDialog() != DialogResult.OK)
+                {
+                    return new FinanceFormatPromptResult { Action = FinanceFormatPromptAction.Cancel };
+                }
+
+                FinanceFormatPromptAction chosenAction = radStyles.Checked
+                    ? FinanceFormatPromptAction.FinanceStyles
+                    : radSkip.Checked
+                        ? FinanceFormatPromptAction.FormatSelectionOnly
+                        : FinanceFormatPromptAction.NumberFormatsOnly;
+
+                return new FinanceFormatPromptResult
+                {
+                    Action = chosenAction,
+                    RememberForFutureWorkbooks = chkRemember.Checked
+                };
             }
         }
 
@@ -768,13 +862,14 @@ namespace OKO.ComInterop.Dialogs
                 }
             }
 
-            using (var listFont = new Font("Segoe UI", 9.5f))
+            using (var baseFont = SystemFonts.MessageBoxFont)
             using (var form = new Form())
             {
+                BeginDialogLayout(form, baseFont);
                 form.Text = "OKO - Add Workbook Defined Names (29)";
-                form.Size = new Size(640, 520);
                 form.StartPosition = FormStartPosition.CenterScreen;
                 form.MinimizeBox = false;
+                form.MinimumSize = new Size(480, 320);
 
                 var statusLabel = new Label
                 {
@@ -782,15 +877,14 @@ namespace OKO.ComInterop.Dialogs
                         ? $"Select names to install at workbook scope. Required by existing workbook names: {string.Join(", ", lockedByInstalled)}."
                         : "Select names to install at workbook scope. Required dependencies are kept checked automatically.",
                     Dock = DockStyle.Top,
-                    Height = 36,
+                    Height = 38,
                     Padding = new Padding(10, 8, 10, 4)
                 };
 
                 var list = new CheckedListBox
                 {
                     Dock = DockStyle.Fill,
-                    CheckOnClick = true,
-                    Font = listFont
+                    CheckOnClick = true
                 };
                 for (int i = 0; i < names.Count; i++)
                 {
@@ -853,10 +947,10 @@ namespace OKO.ComInterop.Dialogs
                     Padding = new Padding(8, 6, 8, 6)
                 };
 
-                var btnAll = new Button { Text = "Select All", Width = 90 };
-                var btnNone = new Button { Text = "Select None", Width = 96 };
-                var btnApply = new Button { Text = "Apply", Width = 88, DialogResult = DialogResult.OK };
-                var btnCancel = new Button { Text = "Cancel", Width = 88, DialogResult = DialogResult.Cancel };
+                var btnAll = new Button { Text = "Select All", Width = 90, Height = 28 };
+                var btnNone = new Button { Text = "Select None", Width = 96, Height = 28 };
+                var btnApply = new Button { Text = "Apply", Width = 88, Height = 28, DialogResult = DialogResult.OK };
+                var btnCancel = new Button { Text = "Cancel", Width = 88, Height = 28, DialogResult = DialogResult.Cancel };
 
                 btnAll.Click += (s, e) =>
                 {
@@ -884,6 +978,7 @@ namespace OKO.ComInterop.Dialogs
                 form.Controls.Add(bottomPanel);
                 form.AcceptButton = btnApply;
                 form.CancelButton = btnCancel;
+                EndDialogLayout(form, new Size(640, 488));
 
                 if (form.ShowDialog() != DialogResult.OK)
                 {
@@ -908,12 +1003,14 @@ namespace OKO.ComInterop.Dialogs
             }
             if (IsHeadlessAutomation) return null;
 
+            using (var baseFont = SystemFonts.MessageBoxFont)
             using (var form = new Form())
             {
+                BeginDialogLayout(form, baseFont);
                 form.Text = title;
-                form.Size = new Size(540, 440);
                 form.StartPosition = FormStartPosition.CenterScreen;
                 form.MinimizeBox = false;
+                form.MinimumSize = new Size(420, 280);
 
                 var lbl = new Label { Text = description, Dock = DockStyle.Top, Height = 40, Padding = new Padding(10, 8, 10, 4) };
                 var list = new CheckedListBox { Dock = DockStyle.Fill, CheckOnClick = true };
@@ -923,10 +1020,10 @@ namespace OKO.ComInterop.Dialogs
                 }
 
                 var panel = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, Padding = new Padding(8, 6, 8, 6) };
-                var btnAll = new Button { Text = "Select All", Width = 88 };
-                var btnNone = new Button { Text = "Select None", Width = 92 };
-                var btnOk = new Button { Text = "Apply", Width = 88, DialogResult = DialogResult.OK };
-                var btnCancel = new Button { Text = "Cancel", Width = 88, DialogResult = DialogResult.Cancel };
+                var btnAll = new Button { Text = "Select All", Width = 88, Height = 28 };
+                var btnNone = new Button { Text = "Select None", Width = 92, Height = 28 };
+                var btnOk = new Button { Text = "Apply", Width = 88, Height = 28, DialogResult = DialogResult.OK };
+                var btnCancel = new Button { Text = "Cancel", Width = 88, Height = 28, DialogResult = DialogResult.Cancel };
 
                 btnAll.Click += (s, e) => { for (int i = 0; i < list.Items.Count; i++) list.SetItemChecked(i, true); };
                 btnNone.Click += (s, e) => { for (int i = 0; i < list.Items.Count; i++) list.SetItemChecked(i, false); };
@@ -937,6 +1034,7 @@ namespace OKO.ComInterop.Dialogs
                 form.Controls.Add(panel);
                 form.AcceptButton = btnOk;
                 form.CancelButton = btnCancel;
+                EndDialogLayout(form, new Size(540, 408));
 
                 if (form.ShowDialog() != DialogResult.OK) return null;
 
@@ -957,10 +1055,11 @@ namespace OKO.ComInterop.Dialogs
             }
             if (IsHeadlessAutomation) return new SaveFolderChoice { Cancelled = true };
 
+            using (var baseFont = SystemFonts.MessageBoxFont)
             using (var form = new Form())
             {
+                BeginDialogLayout(form, baseFont);
                 form.Text = "OKO - Session Export Folder";
-                form.ClientSize = new Size(480, 165);
                 form.FormBorderStyle = FormBorderStyle.FixedDialog;
                 form.StartPosition = FormStartPosition.CenterScreen;
                 form.MaximizeBox = false;
@@ -977,9 +1076,9 @@ namespace OKO.ComInterop.Dialogs
                 };
 
                 var choice = new SaveFolderChoice { Cancelled = true };
-                var btnBrowse = new Button { Text = "Choose Folder...", Left = 14, Top = 118, Width = 130 };
-                var btnReset = new Button { Text = "Reset to Downloads", Left = 154, Top = 118, Width = 148 };
-                var btnCancel = new Button { Text = "Cancel", Left = 380, Top = 118, Width = 86, DialogResult = DialogResult.Cancel };
+                var btnBrowse = new Button { Text = "Choose Folder...", Left = 14, Top = 118, Width = 130, Height = 30 };
+                var btnReset = new Button { Text = "Reset to Downloads", Left = 154, Top = 118, Width = 148, Height = 30 };
+                var btnCancel = new Button { Text = "Cancel", Left = 380, Top = 118, Width = 86, Height = 30, DialogResult = DialogResult.Cancel };
 
                 btnBrowse.Click += (s, e) =>
                 {
@@ -1004,7 +1103,9 @@ namespace OKO.ComInterop.Dialogs
                 };
 
                 form.Controls.AddRange(new Control[] { lbl, btnBrowse, btnReset, btnCancel });
+                form.AcceptButton = btnBrowse;
                 form.CancelButton = btnCancel;
+                EndDialogLayout(form, new Size(480, 166));
                 form.ShowDialog();
                 return choice;
             }
@@ -1025,13 +1126,12 @@ namespace OKO.ComInterop.Dialogs
             using (var boldFont = new Font(baseFont, FontStyle.Bold))
             using (var form = new Form())
             {
+                BeginDialogLayout(form, baseFont);
                 form.Text = "OKO - Load Outlook Prompts";
-                form.ClientSize = new Size(610, 310);
                 form.FormBorderStyle = FormBorderStyle.FixedDialog;
                 form.StartPosition = FormStartPosition.CenterScreen;
                 form.MaximizeBox = false;
                 form.MinimizeBox = false;
-                form.Font = baseFont;
 
                 var intro = new Label
                 {
@@ -1198,6 +1298,7 @@ namespace OKO.ComInterop.Dialogs
                 form.Controls.AddRange(new Control[] { sep, btnOpenFolder, btnClose });
                 form.AcceptButton = btnClose;
                 form.CancelButton = btnClose;
+                EndDialogLayout(form, new Size(610, 310));
                 form.ShowDialog();
             }
         }

@@ -3,10 +3,13 @@
   <ribbon>
     <tabs>
       <tab id="okoWordTab" label="OKO" keytip="OK">
-        <!-- Paragraph -->
-        <group id="grpWordParagraph" label="Paragraph">
+        <!-- Paragraph & Alignment (unified with PowerPoint; removes 2-button orphan group) -->
+        <group id="grpWordParagraphAlign" label="Paragraph &amp;&amp; Alignment">
           <button id="btnWordSpacing0" label="Spacing 0" keytip="PS" imageMso="LineSpacingGallery" onAction="OnParagraphAction" tag="Spacing0" screentip="Spacing 0" supertip="Set selected paragraph spacing before and after to 0 pt and line spacing to single." />
           <button id="btnWordIndent0" label="Indent 0" keytip="PI" imageMso="IndentDecreaseWord" onAction="OnParagraphAction" tag="Indent0" screentip="Indent 0 &amp; Spacing 0" supertip="Zero paragraph indents, zero spacing before/after, and set line spacing to single." />
+          <button id="btnWordTopLeft" label="Top Left" keytip="AL" imageMso="AlignLeft" onAction="OnAlignAction" tag="TopLeft" screentip="Top Left (cycles vertical)" supertip="Left-align selected text and cycle cell/text-box vertical alignment starting at Top." />
+          <button id="btnWordCentre" label="Centre" keytip="AC" imageMso="AlignCenter" onAction="OnAlignAction" tag="Centre" screentip="Centre (cycles vertical)" supertip="Centre-align selected text and cycle cell/text-box vertical alignment starting at Top." />
+          <button id="btnWordTopRight" label="Top Right" keytip="AR" imageMso="AlignRight" onAction="OnAlignAction" tag="TopRight" screentip="Top Right (cycles vertical)" supertip="Right-align selected text and cycle cell/text-box vertical alignment starting at Top." />
         </group>
 
         <!-- Margins (cell padding / text-box inset) -->
@@ -19,30 +22,21 @@
           <button id="btnWordLRInc" label="L/R +0.01" imageMso="ObjectNudgeRight" onAction="OnMarginAction" tag="LRInc" supertip="Increase left and right cell/text-box margins by 0.01 cm." />
         </group>
 
-        <!-- Bullets -->
+        <!-- Bullets (plain-English labels matching PowerPoint & Outlook) -->
         <group id="grpWordBullets" label="Bullets">
           <button id="btnWordBulletReset" label="Reset 0/0.1" keytip="BR" imageMso="BulletsGalleryWord" onAction="OnBulletAction" tag="Reset" screentip="Reset bullet geometry" supertip="Set margin-to-bullet to 0 cm and bullet-to-text gap to 0.10 cm." />
-          <button id="btnWordMbInc" label="M&gt;B +0.1" imageMso="IndentIncreaseWord" onAction="OnBulletAction" tag="MbInc" supertip="Move bullet marker right by 0.10 cm while preserving gap to text." />
-          <button id="btnWordMbDec" label="M&gt;B -0.1" imageMso="IndentDecreaseWord" onAction="OnBulletAction" tag="MbDec" supertip="Move bullet marker left by 0.10 cm while preserving gap to text." />
-          <button id="btnWordBtInc" label="B&gt;T +0.1" imageMso="LineSpacingGallery" onAction="OnBulletAction" tag="BtInc" supertip="Increase bullet-to-text gap by 0.10 cm while keeping hanging lines aligned." />
-          <button id="btnWordBtDec" label="B&gt;T -0.1" imageMso="LineSpacingGallery" onAction="OnBulletAction" tag="BtDec" supertip="Decrease bullet-to-text gap by 0.10 cm while keeping hanging lines aligned." />
+          <button id="btnWordMbInc" label="Bullet +0.1" imageMso="IndentIncreaseWord" onAction="OnBulletAction" tag="MbInc" screentip="Bullet position +0.1 cm" supertip="Move bullet marker right by 0.10 cm while preserving gap to text." />
+          <button id="btnWordMbDec" label="Bullet -0.1" imageMso="IndentDecreaseWord" onAction="OnBulletAction" tag="MbDec" screentip="Bullet position -0.1 cm" supertip="Move bullet marker left by 0.10 cm while preserving gap to text." />
+          <button id="btnWordBtInc" label="Gap +0.1" imageMso="LineSpacingGallery" onAction="OnBulletAction" tag="BtInc" screentip="Bullet-to-text gap +0.1 cm" supertip="Increase bullet-to-text gap by 0.10 cm while keeping hanging lines aligned." />
+          <button id="btnWordBtDec" label="Gap -0.1" imageMso="LineSpacingGallery" onAction="OnBulletAction" tag="BtDec" screentip="Bullet-to-text gap -0.1 cm" supertip="Decrease bullet-to-text gap by 0.10 cm while keeping hanging lines aligned." />
+          <button id="btnWordBulletOff" label="Off" keytip="BO" imageMso="ClearFormatting" onAction="OnBulletAction" tag="Off" screentip="Remove bullets" supertip="Remove bullet markers while preserving current paragraph indents." />
           <button id="btnWordBulletProfile" label="Profile default" imageMso="BulletsGalleryWord" onAction="OnBulletAction" tag="ProfileDefault" getEnabled="GetBulletProfileEnabled" getVisible="GetBrandProfileVisible" supertip="Apply bullet marker and gap geometry from the installed external profile." />
-          <button id="btnWordBulletOff" label="Off" keytip="BO" imageMso="ClearFormatting" onAction="OnBulletAction" tag="Off" supertip="Remove bullet markers while preserving current paragraph indents." />
         </group>
 
-        <!-- Alignment -->
-        <group id="grpWordAlignment" label="Alignment">
-          <button id="btnWordTopLeft" label="Top Left" keytip="AL" imageMso="AlignLeft" onAction="OnAlignAction" tag="TopLeft" screentip="Top Left (cycles vertical)" supertip="Left-align selected text and cycle cell/text-box vertical alignment starting at Top." />
-          <button id="btnWordCentre" label="Centre" keytip="AC" imageMso="AlignCenter" onAction="OnAlignAction" tag="Centre" screentip="Centre (cycles vertical)" supertip="Centre-align selected text and cycle cell/text-box vertical alignment starting at Top." />
-          <button id="btnWordTopRight" label="Top Right" keytip="AR" imageMso="AlignRight" onAction="OnAlignAction" tag="TopRight" screentip="Top Right (cycles vertical)" supertip="Right-align selected text and cycle cell/text-box vertical alignment starting at Top." />
-        </group>
-
-        <!-- Brand Mode & Profile Colours (hidden until a valid external profile is installed) -->
-        <group id="grpWordBrandMode" label="Brand Mode" getVisible="GetBrandProfileVisible">
+        <!-- Profile Colours (Text/Fill inline with swatches; hidden until a valid external profile is installed) -->
+        <group id="grpWordColors" getLabel="GetProfileGroupLabel" getVisible="GetBrandProfileVisible">
           <checkBox id="btnWordColorText" label="Text" getPressed="GetColorTextPressed" onAction="OnColorTextToggle" screentip="Brand text" supertip="Apply swatch to text. Tick Text and Fill together for swatch fill with automatic contrast text." />
           <checkBox id="btnWordColorFill" label="Fill" getPressed="GetColorFillPressed" onAction="OnColorFillToggle" screentip="Brand fill" supertip="Apply swatch to cell or shape fill. Tick Text and Fill together for automatic contrast text." />
-        </group>
-        <group id="grpWordColors" getLabel="GetProfileGroupLabel" getVisible="GetBrandProfileVisible">
           <button id="btnWordSwatchPrimary" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Primary" />
           <button id="btnWordSwatchAccent" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Accent" />
           <button id="btnWordSwatchHighlight" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Highlight" />
@@ -54,23 +48,23 @@
           <button id="btnWordSwatchInk" getLabel="GetSwatchLabel" imageMso="ShapeFillColorPicker" onAction="OnSwatchAction" tag="Ink" />
         </group>
 
-        <!-- Table Formats -->
+        <!-- Table Formats (concise labels, full tooltips) -->
         <group id="grpWordTableFormats" label="Table Formats">
           <button id="btnWordCleanTable" label="Clean Table" keytip="CT" imageMso="TableDeleteRowsAndColumnsMenu" onAction="OnToolAction" tag="CleanTable" screentip="Clean Table" supertip="Trim leading pasted whitespace, zero paragraph spacing, and clear plain-text indents in target table cells while preserving list indents." />
-          <button id="btnWordCopyTableFmt" label="Copy Table Format" imageMso="FormatPainter" onAction="OnTablePresetAction" tag="CopyTableFormat" screentip="Copy Table Format" supertip="Sniff applied borders, fills, banding, padding, Total Row, and First Column from the selected table (works across Word, Outlook, and PowerPoint)." />
-          <button id="btnWordPasteTableFmt" label="Paste Table Format" imageMso="PasteSpecial" onAction="OnTablePresetAction" tag="PasteTableFormat" screentip="Paste Table Format" supertip="Apply the last copied table format to the target table in one undoable step (zero .dotm templates required)." />
+          <button id="btnWordCopyTableFmt" label="Copy Format" imageMso="FormatPainter" onAction="OnTablePresetAction" tag="CopyTableFormat" screentip="Copy Table Format" supertip="Sniff applied borders, fills, banding, padding, Total Row, and First Column from the selected table (works across Word, Outlook, and PowerPoint)." />
+          <button id="btnWordPasteTableFmt" label="Paste Format" imageMso="PasteSpecial" onAction="OnTablePresetAction" tag="PasteTableFormat" screentip="Paste Table Format" supertip="Apply the last copied table format to the target table in one undoable step (zero .dotm templates required)." />
           <dynamicMenu id="mnuWordTablePresets" label="Table Presets" imageMso="TableStyleGallery" getContent="GetTablePresetsMenuXml" invalidateContentOnDrop="true" screentip="Table Presets" supertip="Apply saved table presets, save the selected table to the toolbar, set per-program defaults, or manage presets." />
-          <button id="btnWordSetDefaultTable" label="Set Default Table" imageMso="TableProperties" onAction="OnTablePresetAction" tag="SetDefaultTable" screentip="Set Default Table" supertip="Choose the default table preset for All programs or individually for Outlook, Word, and PowerPoint." />
+          <button id="btnWordSetDefaultTable" label="Set Default" imageMso="TableProperties" onAction="OnTablePresetAction" tag="SetDefaultTable" screentip="Set Default Table" supertip="Choose the default table preset for All programs or individually for Outlook, Word, and PowerPoint." />
         </group>
 
         <!-- Tools -->
         <group id="grpWordTools" label="Tools">
           <button id="btnWordConvert" label="Convert" keytip="CV" imageMso="AccountingFormat" onAction="OnToolAction" tag="Convert" screentip="Convert amounts to text" supertip="Preview and convert currency-labelled amounts in selected ordinary text (Word fields are protected)." />
-          <button id="btnWordDate" label="Date" imageMso="DateAndTimeInsert" onAction="OnToolAction" tag="Date" supertip="Copy today's date (YYYY-MM-DD) in your configured time zone to the clipboard." />
-          <button id="btnWordTime" label="Time" imageMso="TimeInsert" onAction="OnToolAction" tag="Time" supertip="Copy the current ISO-8601 timestamp in your configured time zone to the clipboard." />
-          <button id="btnWordPane" label="Pane" imageMso="StylesPane" onAction="OnToolAction" tag="Pane" supertip="Open the Word Formatting / Reveal Formatting pane." />
-          <button id="btnWordInspect" label="Inspect" imageMso="Info" onAction="OnToolAction" tag="Inspect" supertip="Inspect current selection formatting details." />
-          <button id="btnWordBuildInfo" label="Build info" imageMso="Info" onAction="OnToolAction" tag="BuildInfo" />
+          <button id="btnWordDate" label="Date" imageMso="DateAndTimeInsert" onAction="OnToolAction" tag="Date" screentip="Copy local date" supertip="Copy today's date (YYYY-MM-DD) in your configured time zone to the clipboard." />
+          <button id="btnWordTime" getLabel="GetTimeButtonLabel" imageMso="TimeInsert" onAction="OnToolAction" tag="Time" screentip="Copy timestamp" supertip="Copy the current ISO-8601 timestamp in your configured time zone to the clipboard." />
+          <button id="btnWordPane" label="Format Pane" imageMso="StylesPane" onAction="OnToolAction" tag="Pane" screentip="Reveal Formatting Pane" supertip="Open the Word Formatting / Reveal Formatting task pane." />
+          <button id="btnWordInspect" label="Inspect" imageMso="Info" onAction="OnToolAction" tag="Inspect" screentip="Inspect selection" supertip="Inspect current selection formatting details." />
+          <button id="btnWordBuildInfo" label="Build info" imageMso="Info" onAction="OnToolAction" tag="BuildInfo" screentip="OKO Build Info" supertip="Show installed OKO version, build date, and Office host compatibility details." />
         </group>
       </tab>
     </tabs>

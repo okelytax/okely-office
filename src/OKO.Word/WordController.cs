@@ -42,6 +42,8 @@ namespace OKO.Word
         public ProfileConfig Profile => _profile;
         public TablePresetStore TablePresets => _tablePresets;
         public TimeZoneInfo ActiveTimeZone => TimeService.ResolveTimeZone(_settings.TimeZoneId);
+        public string ActiveTimeZoneLabel => TimeService.ResolveDisplayLabel(ActiveTimeZone, _settings.TimeZoneLabel);
+        public string GetTimeButtonLabel() => $"Time ({ActiveTimeZoneLabel})";
         public bool HasValidBulletPreset => _profile.HasValidBulletPreset;
         public bool HasBrandProfile => _profile.HasBrandProfile;
 
