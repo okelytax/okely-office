@@ -12,6 +12,7 @@ namespace OKO.Core
         public bool ExcelWrapText { get; set; } = true;
         public bool ExcelReplaceMatchingFormats { get; set; } = false;
         public bool ExcelReplaceAllSheets { get; set; } = false;
+        public bool ExcelQuoteSheetNameInReference { get; set; } = true;
         public string ExcelFinanceFormatMode { get; set; } = string.Empty;
         public string TimeZoneId { get; set; } = string.Empty;
         public string TimeZoneLabel { get; set; } = string.Empty;

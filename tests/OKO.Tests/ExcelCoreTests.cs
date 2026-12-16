@@ -408,6 +408,45 @@ namespace OKO.Tests
         }
 
         [Test]
+        public static void ReferenceFormatterSupportsOptionalQuotesAndMultiAreaMultiSheet()
+        {
+            // Single quotes ON (default) vs OFF for plain text references
+            Assert.AreEqual("'O''Brien Summary'!A1:B10", ReferenceFormatter.FormatSingleAreaReference("O'Brien Summary", "$A$1:$B$10", asFormula: false, quoteSheetName: true));
+            Assert.AreEqual("O'Brien Summary!A1:B10", ReferenceFormatter.FormatSingleAreaReference("O'Brien Summary", "$A$1:$B$10", asFormula: false, quoteSheetName: false));
+            Assert.AreEqual("Sheet1!B2:C5", ReferenceFormatter.FormatSingleAreaReference("Sheet1", "$B$2:$C$5", asFormula: false, quoteSheetName: false));
+
+            // Formula references always keep Excel-valid single quoting even when quoteSheetName is false
+            Assert.AreEqual("='Model Sheet'!C2", ReferenceFormatter.FormatSingleAreaReference("Model Sheet", "$C$2", asFormula: true, quoteSheetName: false));
+
+            // Multi-area on one sheet repeats the sheet name on every area
+            Assert.AreEqual("'Sheet1'!A1:B3, 'Sheet1'!D5", ReferenceFormatter.FormatMultiAreaReference("Sheet1", new[] { "$A$1:$B$3", "$D$5" }, quoteSheetName: true));
+            Assert.AreEqual("Sheet1!A1:B3, Sheet1!D5", ReferenceFormatter.FormatMultiAreaReference("Sheet1", new[] { "$A$1:$B$3", "$D$5" }, quoteSheetName: false));
+            Assert.AreEqual("Sheet1!A1:B3, Sheet1!D5", ReferenceFormatter.FormatMultiAreaReference("Sheet1", new[] { "$A$1:$B$3,$D$5" }, quoteSheetName: false));
+
+            // Grouped multi-sheet + multi-area repeats each sheet name per area in order
+            Assert.AreEqual("'Jan'!A1:B3, 'Jan'!D5, 'Feb'!A1:B3, 'Feb'!D5",
+                ReferenceFormatter.FormatMultiAreaReference(new[] { "Jan", "Feb" }, new[] { "$A$1:$B$3", "$D$5" }, quoteSheetName: true));
+            Assert.AreEqual("Jan!A1:B3, Jan!D5, Feb!A1:B3, Feb!D5",
+                ReferenceFormatter.FormatMultiAreaReference(new[] { "Jan", "Feb" }, new[] { "$A$1:$B$3", "$D$5" }, quoteSheetName: false));
+
+            // SettingsStore defaults ExcelQuoteSheetNameInReference to true and persists false cleanly
+            string tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "okely-quote-ref-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var store = new SettingsStore(tempDir);
+                var settings = store.Load();
+                Assert.IsTrue(settings.ExcelQuoteSheetNameInReference);
+                settings.ExcelQuoteSheetNameInReference = false;
+                store.Save(settings);
+                Assert.IsFalse(store.Load().ExcelQuoteSheetNameInReference);
+            }
+            finally
+            {
+                try { System.IO.Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        [Test]
         public static void ConditionalFormatCycleAndReadableScaleFillsMatchFiveStepOrderAndContrast()
         {
             // Expected 5-step cycle:
@@ -567,6 +606,56 @@ namespace OKO.Tests
             Assert.AreEqual("ETR", proposals[0].ProposedName);
             Assert.AreEqual("Check", proposals[1].ProposedName);
             Assert.IsFalse(proposals[0].HasCollision || proposals[1].HasCollision);
+        }
+
+        [Test]
+        public static void PercentCyclePreservesColoursNegativesAndStripsCurrencyScale()
+        {
+            Assert.IsFalse(NumberFormatEngine.IsPercentFormat("General"));
+            Assert.IsFalse(NumberFormatEngine.IsPercentFormat("#,##0.00_);(#,##0.00);\"-\"_);@_)"));
+            Assert.IsFalse(NumberFormatEngine.IsPercentFormat("yyyy-mm-dd"));
+            Assert.IsFalse(NumberFormatEngine.IsPercentFormat("@"));
+            Assert.IsTrue(NumberFormatEngine.IsPercentFormat("0%"));
+            Assert.IsTrue(NumberFormatEngine.IsPercentFormat("#,##0.00%_);(#,##0.00%);\"-\"_);@_)"));
+
+            // Next target & label cycle: non-percent/General -> 2dp -> 0dp -> 1dp -> 2dp
+            Assert.AreEqual(2, NumberFormatEngine.GetNextPercentDecimalTarget(new[] { "General" }));
+            Assert.AreEqual("Percent (.00%)", NumberFormatEngine.GetNextPercentLabel(new[] { "General" }));
+            Assert.AreEqual(2, NumberFormatEngine.GetNextPercentDecimalTarget(new[] { "#,##0.00" }));
+            Assert.AreEqual(0, NumberFormatEngine.GetNextPercentDecimalTarget(new[] { "#,##0.00%_);(#,##0.00%);\"-\"_);@_)" }));
+            Assert.AreEqual("Percent (0%)", NumberFormatEngine.GetNextPercentLabel(new[] { "#,##0.00%_);(#,##0.00%);\"-\"_);@_)" }));
+            Assert.AreEqual(1, NumberFormatEngine.GetNextPercentDecimalTarget(new[] { "#,##0%_);(#,##0%);\"-\"_);@_)" }));
+            Assert.AreEqual("Percent (.0%)", NumberFormatEngine.GetNextPercentLabel(new[] { "#,##0%_);(#,##0%);\"-\"_);@_)" }));
+            Assert.AreEqual(2, NumberFormatEngine.GetNextPercentDecimalTarget(new[] { "#,##0.0%_);(#,##0.0%);\"-\"_);@_)" }));
+            Assert.AreEqual("Percent (.00%)", NumberFormatEngine.GetNextPercentLabel(new[] { "#,##0.0%_);(#,##0.0%);\"-\"_);@_)" }));
+            Assert.AreEqual(2, NumberFormatEngine.GetNextPercentDecimalTarget(new[] { "#,##0.00%", "General" }));
+
+            // General -> 4-section accounting percent
+            var fromGen = NumberFormatEngine.ApplyPercentStyle("General", 2);
+            Assert.IsFalse(fromGen.Skipped);
+            Assert.AreEqual("#,##0.00%_);(#,##0.00%);\"-\"_);@_)", fromGen.OutputFormat);
+            Assert.AreEqual("#,##0%_);(#,##0%);\"-\"_);@_)", NumberFormatEngine.ApplyPercentStyle(fromGen.OutputFormat, 0).OutputFormat);
+            Assert.AreEqual("#,##0.0%_);(#,##0.0%);\"-\"_);@_)", NumberFormatEngine.ApplyPercentStyle("#,##0%_);(#,##0%);\"-\"_);@_)", 1).OutputFormat);
+
+            // Coloured 4-section format preserves colours and zero/text sections
+            var fromColoured = NumberFormatEngine.ApplyPercentStyle("[Black]#,##0.00_);[Red](#,##0.00);[Black]\"-\"_);[Magenta]@_)", 2);
+            Assert.AreEqual("[Black]#,##0.00%_);[Red](#,##0.00%);[Black]\"-\"_);[Magenta]@_)", fromColoured.OutputFormat);
+
+            // Scaled currency strips $ and scaling commas/suffix cleanly
+            var fromCurrScaled = NumberFormatEngine.ApplyPercentStyle("\"$\"#,##0.00,,\"m\"_);(\"$\"#,##0.00,,\"m\");\"-\"_);@_)", 2);
+            Assert.AreEqual("#,##0.00%_);(#,##0.00%);\"-\"_);@_)", fromCurrScaled.OutputFormat);
+
+            // Preserves adjacent-minus negative style and nil zero display
+            var fromMinusNil = NumberFormatEngine.ApplyPercentStyle("#,##0.00_);-#,##0.00;\"nil\"_);@_)", 0);
+            Assert.AreEqual("#,##0%_);-#,##0%;\"nil\"_);@_)", fromMinusNil.OutputFormat);
+
+            // Single-section percent upgrades cleanly to 4-section accounting percent
+            var fromBuiltInPct = NumberFormatEngine.ApplyPercentStyle("0.00%", 0);
+            Assert.AreEqual("#,##0%_);(#,##0%);\"-\"_);@_)", fromBuiltInPct.OutputFormat);
+
+            // Non-numeric formats are safely skipped
+            Assert.IsTrue(NumberFormatEngine.ApplyPercentStyle("yyyy-mm-dd", 2).Skipped);
+            Assert.IsTrue(NumberFormatEngine.ApplyPercentStyle("@", 2).Skipped);
         }
     }
 }

@@ -10,7 +10,7 @@
           <button id="homeUnscaled" label="Unscaled" imageMso="ClearFormats" onAction="OnFormatAction" tag="Unscaled" screentip="Unscaled" supertip="Remove display scaling and unit suffix while preserving decimals, currency, and negative convention." />
           <button id="homeDecimals" getLabel="GetDecimalsLabel" keytip="OD" imageMso="DecimalsIncrease" onAction="OnFormatAction" tag="Decimals" screentip="Decimals" getSupertip="GetFormatSupertip" />
           <button id="homeNegatives" getLabel="GetNegativesLabel" keytip="ON" imageMso="AccountingFormat" onAction="OnFormatAction" tag="Negatives" screentip="Negative style" getSupertip="GetFormatSupertip" />
-          <button id="homeCurrency" getLabel="GetCurrencyLabel" keytip="OS" imageMso="CurrencyFormat" onAction="OnFormatAction" tag="Currency" screentip="Currency symbol" getSupertip="GetFormatSupertip" />
+          <button id="homePercent" getLabel="GetPercentLabel" keytip="OP" imageMso="PercentStyle" onAction="OnFormatAction" tag="Percent" screentip="Percentage" getSupertip="GetFormatSupertip" />
           <menu id="homeZerosMenu" getLabel="GetZerosMenuLabel" keytip="OZ" imageMso="NumberFormatZero" screentip="Zero display" supertip="Choose how zero values display (0, Dash, Nil, or Blank) without altering other sections.">
             <button id="homeZero0" label="0" onAction="OnZeroAction" tag="Zero" />
             <button id="homeZeroDash" label="Dash" onAction="OnZeroAction" tag="Dash" />
@@ -37,6 +37,7 @@
             <menuSeparator id="homeSepSpecial" title="Number-Format Tools" />
             <button id="homeBtnBillions" getLabel="GetBillionsLabel" onAction="OnFormatAction" tag="ScaleBillions" supertip="Cycle billions display scaling (b, bn, no suffix, unscaled)." />
             <button id="homeBtnTrillions" getLabel="GetTrillionsLabel" onAction="OnFormatAction" tag="ScaleTrillions" supertip="Cycle trillions display scaling (t, no suffix, unscaled)." />
+            <button id="homeBtnCurrency" getLabel="GetCurrencyLabel" onAction="OnFormatAction" tag="Currency" getSupertip="GetFormatSupertip" />
             <button id="homeBtnSuffixCase" label="Suffix case (m / M)" onAction="OnFormatAction" tag="SuffixCase" supertip="Toggle lowercase vs uppercase scale suffixes (k/m/b/t vs K/M/B/T)." />
             <button id="homeBtnSuffixSpacing" label="Suffix spacing (m / ' m')" onAction="OnFormatAction" tag="SuffixSpacing" supertip="Toggle tight vs spaced scale suffixes (e.g. 1.0m vs 1.0 m)." />
             <button id="homeBtnDrCr" label="Debit / Credit labels" onAction="OnFormatAction" tag="DrCr" supertip="Cycle DR/CR accounting number-format labels on selected numbers." />
@@ -106,6 +107,7 @@
           <button id="btnDateFormat" label="Date" keytip="I" imageMso="DateAndTimeInsert" onAction="OnFormatAction" tag="DateFormat" screentip="ISO Date" supertip="Apply yyyy-mm-dd date formatting." />
           <button id="btnNegatives" getLabel="GetNegativesLabel" keytip="N" imageMso="AccountingFormat" onAction="OnFormatAction" tag="Negatives" screentip="Negative style" getSupertip="GetFormatSupertip" />
           <button id="btnCurrency" getLabel="GetCurrencyLabel" imageMso="CurrencyFormat" onAction="OnFormatAction" tag="Currency" screentip="Currency symbol" getSupertip="GetFormatSupertip" />
+          <button id="btnPercent" getLabel="GetPercentLabel" keytip="P" imageMso="PercentStyle" onAction="OnFormatAction" tag="Percent" screentip="Percentage" getSupertip="GetFormatSupertip" />
           <menu id="mnuZeros" getLabel="GetZerosMenuLabel" keytip="Z" imageMso="NumberFormatZero" screentip="Zero display" supertip="Set how zero values render (0, Dash, Nil, Blank).">
             <button id="btnZero0" label="0" onAction="OnZeroAction" tag="Zero" />
             <button id="btnZeroDash" label="Dash" onAction="OnZeroAction" tag="Dash" />
@@ -259,9 +261,11 @@
           <menu id="mnuAdvanced" label="Advanced" keytip="AV" imageMso="ControlsGallery">
             <button id="btnWorkbookPalette" label="Workbook palette" imageMso="ThemeColorsGallery" onAction="OnToolAction" tag="WorkbookPalette" supertip="Set workbook colour slots 10 and 11 to the Positive and Negative finance colours." />
             <menuSeparator id="sepAdvCopyRef" />
-            <button id="btnCopySheetRef" label="Copy sheet and cell reference" imageMso="Copy" onAction="OnToolAction" tag="CopySheetRef" supertip="Copy the quoted sheet and relative cell range text (e.g. 'Sheet1'!B2:C5) to the clipboard." />
-            <button id="btnCopyRefAndLink" label="Copy sheet and cell reference &amp;&amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" supertip="Copy the sheet and cell reference to clipboard history, then trigger OneDrive/SharePoint Link to this Range or copy a clickable file:// range URL." />
+            <button id="btnCopySheetRef" label="Copy sheet and cell reference" imageMso="Copy" onAction="OnToolAction" tag="CopySheetRef" supertip="Copy relative sheet and cell reference text for single, Ctrl+selected multi-area, or grouped-sheet selections (e.g. 'Sheet1'!A1:B3, 'Sheet1'!D5). Respects the Single quotes toggle below." />
+            <button id="btnCopyRefAndLink" label="Copy sheet and cell reference &amp;&amp; link" imageMso="HyperlinkInsert" onAction="OnToolAction" tag="CopyRefAndLink" supertip="Copy the single-range sheet and cell reference to clipboard history, then trigger OneDrive/SharePoint Link to this Range or copy a clickable file:// range URL." />
             <button id="btnCopyFormulaRef" label="Copy formula reference" imageMso="FormulaMoreFunctionsMenu" onAction="OnToolAction" tag="CopyFormulaRef" supertip="Copy an = formula reference (e.g. ='Sheet1'!B2:C5) to the clipboard." />
+            <menuSeparator id="sepAdvRefOpts" title="Reference Options" />
+            <toggleButton id="tglQuoteSheetRef" label="Single quotes around sheet name" getPressed="GetQuoteSheetRefPressed" onAction="OnQuoteSheetRefToggle" supertip="Include single quotes around sheet names when copying sheet and cell references (e.g. 'Sheet1'!B2:C5 vs Sheet1!B2:C5). Formula references and clickable range URLs always retain Excel's required quoting." />
           </menu>
           <button id="btnBuildInfo" label="Build info" imageMso="Info" onAction="OnToolAction" tag="BuildInfo" screentip="OKO Build Info" supertip="Show installed OKO version, build date, and Office host compatibility details." />
         </group>

@@ -162,6 +162,7 @@ namespace OKO.Excel
         public string GetDecimalsLabel(IRibbonControl control) => Controller.GetDecimalsButtonLabel();
         public string GetNegativesLabel(IRibbonControl control) => Controller.GetNegativesButtonLabel();
         public string GetCurrencyLabel(IRibbonControl control) => Controller.GetCurrencyButtonLabel();
+        public string GetPercentLabel(IRibbonControl control) => Controller.GetPercentButtonLabel();
         public string GetFormatSupertip(IRibbonControl control) => Controller.GetFormatSupertip(control.Tag);
         public string GetZerosMenuLabel(IRibbonControl control) => Controller.GetZerosMenuLabel();
         public string GetZeroMixedLabel(IRibbonControl control) => Controller.GetZeroMixedLabel();
@@ -173,6 +174,8 @@ namespace OKO.Excel
         public void OnReplaceMatchingToggle(IRibbonControl control, bool pressed) => Controller.SetReplaceMatchingFormats(pressed);
         public bool GetReplaceAllSheetsPressed(IRibbonControl control) => Controller.ReplaceAllSheets;
         public void OnReplaceAllSheetsToggle(IRibbonControl control, bool pressed) => Controller.SetReplaceAllSheets(pressed);
+        public bool GetQuoteSheetRefPressed(IRibbonControl control) => Controller.QuoteSheetNameInReference;
+        public void OnQuoteSheetRefToggle(IRibbonControl control, bool pressed) => Controller.SetQuoteSheetNameInReference(pressed);
 
         public void OnStyleAction(IRibbonControl control) => Controller.ExecuteStyleAction(control.Tag);
         public string GetFinancePromptPrefLabel(IRibbonControl control) => Controller.GetFinancePromptPrefLabel();

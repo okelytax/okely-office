@@ -6,9 +6,9 @@ using System.Text;
 namespace OKO.Core.Excel
 {
     /// <summary>
-    /// Formats Excel sheet-and-cell relative A1 references and formula references.
-    /// Always quotes sheet name, escapes embedded apostrophes, omits workbook prefix,
-    /// and rejects multi-area ranges when single-contiguous-range mode is enforced.
+    /// Formats Excel sheet-and-cell relative A1 references (single or multi-area / multi-sheet) and formula references.
+    /// Supports optional single-quoting of sheet names for copied text references while always keeping
+    /// Excel-valid single quoting for formula references and workbook range URLs.
     /// </summary>
     public static class ReferenceFormatter
     {
@@ -22,6 +22,15 @@ namespace OKO.Core.Excel
             return $"'{escaped}'";
         }
 
+        public static string FormatSheetName(string sheetName, bool quoteSheetName = true)
+        {
+            if (string.IsNullOrEmpty(sheetName))
+            {
+                throw new ArgumentException("Sheet name cannot be empty.", nameof(sheetName));
+            }
+            return quoteSheetName ? QuoteSheetName(sheetName) : sheetName;
+        }
+
         public static string ToRelativeAddress(string address)
         {
             if (string.IsNullOrWhiteSpace(address))
@@ -31,7 +40,7 @@ namespace OKO.Core.Excel
             return address.Replace("$", string.Empty).Trim();
         }
 
-        public static string FormatSingleAreaReference(string sheetName, string areaAddress, bool asFormula = false)
+        public static string FormatSingleAreaReference(string sheetName, string areaAddress, bool asFormula = false, bool quoteSheetName = true)
         {
             if (string.IsNullOrWhiteSpace(areaAddress))
             {
@@ -39,11 +48,63 @@ namespace OKO.Core.Excel
             }
             if (areaAddress.Contains(","))
             {
-                throw new ArgumentException("Multi-area selections are not supported for reference copying.", nameof(areaAddress));
+                throw new ArgumentException("Multi-area selections are not supported for single-area reference copying.", nameof(areaAddress));
             }
-            string quotedSheet = QuoteSheetName(sheetName);
-            string refStr = $"{quotedSheet}!{ToRelativeAddress(areaAddress)}";
+            // Excel formulas must always quote sheet names so spaces/apostrophes remain valid syntax.
+            string formattedSheet = FormatSheetName(sheetName, quoteSheetName: asFormula || quoteSheetName);
+            string refStr = $"{formattedSheet}!{ToRelativeAddress(areaAddress)}";
             return asFormula ? "=" + refStr : refStr;
+        }
+
+        public static string FormatMultiAreaReference(string sheetName, IEnumerable<string> areaAddresses, bool quoteSheetName = true)
+        {
+            return FormatMultiAreaReference(new[] { sheetName }, areaAddresses, quoteSheetName);
+        }
+
+        /// <summary>
+        /// Formats one or more worksheets and one or more (potentially non-contiguous) areas,
+        /// repeating the sheet name on every area (e.g. <c>'Sheet1'!A1:B3, 'Sheet1'!D5</c> or <c>Sheet1!A1:B3, Sheet1!D5</c>).
+        /// </summary>
+        public static string FormatMultiAreaReference(IEnumerable<string> sheetNames, IEnumerable<string> areaAddresses, bool quoteSheetName = true)
+        {
+            if (sheetNames == null) throw new ArgumentNullException(nameof(sheetNames));
+            if (areaAddresses == null) throw new ArgumentNullException(nameof(areaAddresses));
+
+            var sheets = sheetNames
+                .Where(s => !string.IsNullOrEmpty(s))
+                .ToList();
+            if (sheets.Count == 0)
+            {
+                throw new ArgumentException("At least one sheet name is required.", nameof(sheetNames));
+            }
+
+            var areas = new List<string>();
+            foreach (string raw in areaAddresses)
+            {
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                foreach (string part in raw.Split(','))
+                {
+                    if (!string.IsNullOrWhiteSpace(part))
+                    {
+                        areas.Add(ToRelativeAddress(part));
+                    }
+                }
+            }
+            if (areas.Count == 0)
+            {
+                throw new ArgumentException("At least one area address is required.", nameof(areaAddresses));
+            }
+
+            var entries = new List<string>(sheets.Count * areas.Count);
+            foreach (string sheet in sheets)
+            {
+                string formattedSheet = FormatSheetName(sheet, quoteSheetName);
+                foreach (string area in areas)
+                {
+                    entries.Add($"{formattedSheet}!{area}");
+                }
+            }
+            return string.Join(", ", entries);
         }
 
         public static string FormatSheetCellReference(string sheetName, IEnumerable<string> areaAddresses, bool asFormula = false)

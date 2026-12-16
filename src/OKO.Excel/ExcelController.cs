@@ -69,6 +69,7 @@ namespace OKO.Excel
         public bool ColorFillMode => _colorFill;
         public bool ReplaceMatchingFormats => _settings.ExcelReplaceMatchingFormats;
         public bool ReplaceAllSheets => _settings.ExcelReplaceAllSheets;
+        public bool QuoteSheetNameInReference => _settings.ExcelQuoteSheetNameInReference;
         public FinanceFormatSetupMode FinanceFormatPreference => FinanceStyleCatalog.ParseSetupMode(_settings.ExcelFinanceFormatMode);
         public bool HasRememberedFinanceFormatPreference => FinanceFormatPreference != FinanceFormatSetupMode.Ask;
         public bool HasValidProfileQuickStyles => _profile.HasValidExcelQuickStyles;
@@ -105,8 +106,9 @@ namespace OKO.Excel
 
         private static readonly string[] SelectionDynamicControlIds =
         {
-            "homeThousands", "homeMillions", "homeUnscaled", "homeDecimals", "homeNegatives", "homeCurrency", "homeZerosMenu",
-            "btnThousands", "btnMillions", "btnBillions", "btnTrillions", "btnUnscaled", "btnDecimals", "btnDateFormat", "btnNegatives", "btnCurrency", "mnuZeros",
+            "homeThousands", "homeMillions", "homeUnscaled", "homeDecimals", "homeNegatives", "homePercent", "homeZerosMenu", "homeZeroMixed",
+            "homeBtnBillions", "homeBtnTrillions", "homeBtnCurrency",
+            "btnThousands", "btnMillions", "btnBillions", "btnTrillions", "btnUnscaled", "btnDecimals", "btnDateFormat", "btnNegatives", "btnCurrency", "btnPercent", "mnuZeros", "btnZeroMixed",
             "homeMoreScopeTableColumn", "homeMoreScopePivot", "moreScopeTableColumn", "moreScopePivot"
         };
 
@@ -162,6 +164,11 @@ namespace OKO.Excel
             _capturedRightClickTarget = null;
             _capturedRightClickHwnd = 0;
             _capturedRightClickSelectionKey = null;
+            _formatCommands.ResetSelectionToggleState();
+            _alignmentCycle.Reset();
+            _lastCfKey = null;
+            _cfFlagStep = 0;
+            _cfScaleStep = 0;
             InvalidateSelectionDynamicControls();
         }
 
@@ -295,6 +302,7 @@ namespace OKO.Excel
         public string GetDecimalsButtonLabel() => _formatCommands.GetDecimalsButtonLabel();
         public string GetNegativesButtonLabel() => _formatCommands.GetNegativesButtonLabel();
         public string GetCurrencyButtonLabel() => _formatCommands.GetCurrencyButtonLabel();
+        public string GetPercentButtonLabel() => _formatCommands.GetPercentButtonLabel();
         public string GetFormatSupertip(string tag) => _formatCommands.GetFormatSupertip(tag);
         public string GetZerosMenuLabel() => _formatCommands.GetZerosMenuLabel();
         public string GetZeroMixedLabel() => _formatCommands.GetZeroMixedLabel();
@@ -346,6 +354,13 @@ namespace OKO.Excel
         public void SetReplaceAllSheets(bool pressed)
         {
             _settings.ExcelReplaceAllSheets = pressed && _settings.ExcelReplaceMatchingFormats;
+            _settingsStore.Save(_settings);
+            InvalidateRibbon();
+        }
+
+        public void SetQuoteSheetNameInReference(bool pressed)
+        {
+            _settings.ExcelQuoteSheetNameInReference = pressed;
             _settingsStore.Save(_settings);
             InvalidateRibbon();
         }
@@ -1340,9 +1355,52 @@ namespace OKO.Excel
             }
         }
 
-        private bool TryResolveContiguousReferenceTarget(out dynamic rng)
+        private static string ReadRelativeAreaAddress(dynamic area)
+        {
+            try { return Convert.ToString(area.Address[false, false]); }
+            catch
+            {
+                return Convert.ToString(area.Address);
+            }
+        }
+
+        private static List<string> ReadSelectedWorksheetNames(dynamic win, out int selectedSheetCount)
+        {
+            var names = new List<string>();
+            selectedSheetCount = 0;
+            try
+            {
+                dynamic selected = win.SelectedSheets;
+                if (selected == null) return names;
+                selectedSheetCount = Convert.ToInt32(selected.Count);
+                foreach (dynamic sh in selected)
+                {
+                    try
+                    {
+                        string name = Convert.ToString(sh.Name);
+                        if (!string.IsNullOrEmpty(name))
+                        {
+                            names.Add(name);
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+            return names;
+        }
+
+        private bool TryResolveReferenceTarget(
+            bool allowMultiArea,
+            bool allowGroupedSheets,
+            out dynamic rng,
+            out List<string> sheetNames,
+            out List<string> areaAddresses)
         {
             rng = null;
+            sheetNames = new List<string>();
+            areaAddresses = new List<string>();
+
             try
             {
                 dynamic win = _app.ActiveWindow;
@@ -1351,31 +1409,85 @@ namespace OKO.Excel
                     UiPrompts.ShowWarning("OKO - Copy Reference", "No active worksheet window.");
                     return false;
                 }
-                if (Convert.ToInt32(win.SelectedSheets.Count) != 1)
+
+                List<string> selectedSheets = ReadSelectedWorksheetNames(win, out int selectedCount);
+                if (!allowGroupedSheets && selectedCount != 1)
                 {
-                    UiPrompts.ShowWarning("OKO - Copy Reference", "Ungroup worksheets before copying a sheet and cell reference.");
+                    UiPrompts.ShowWarning("OKO - Copy Reference", "Ungroup worksheets before copying a formula reference or range link.");
                     return false;
                 }
 
-                if (_capturedRightClickTarget != null &&
+                if (selectedCount == 1 &&
+                    _capturedRightClickTarget != null &&
                     Convert.ToInt32(win.Hwnd) == _capturedRightClickHwnd &&
                     string.Equals(GetSelectionKey(), _capturedRightClickSelectionKey, StringComparison.Ordinal))
                 {
                     rng = _capturedRightClickTarget;
+                }
+
+                if (allowGroupedSheets && selectedSheets.Count > 0)
+                {
+                    sheetNames.AddRange(selectedSheets);
                 }
             }
             catch { }
 
             if (rng == null && !TryGetSelectedRange(out rng))
             {
-                UiPrompts.ShowWarning("OKO", "Select a single contiguous cell range first.");
+                UiPrompts.ShowWarning("OKO", allowMultiArea ? "Select at least one cell range first." : "Select a single contiguous cell range first.");
                 return false;
             }
-            if (Convert.ToInt32(rng.Areas.Count) != 1)
+
+            int areaCount = Convert.ToInt32(rng.Areas.Count);
+            if (!allowMultiArea && areaCount != 1)
             {
-                UiPrompts.ShowWarning("OKO - Copy Reference", "Select a single contiguous range (multi-area selections are not supported).");
+                UiPrompts.ShowWarning("OKO - Copy Reference", "Select a single contiguous range (multi-area selections are not supported for formula references or range links).");
                 return false;
             }
+
+            for (int i = 1; i <= areaCount; i++)
+            {
+                string addr = ReadRelativeAreaAddress(rng.Areas[i]);
+                if (!string.IsNullOrWhiteSpace(addr))
+                {
+                    areaAddresses.Add(addr);
+                }
+            }
+            if (areaAddresses.Count == 0)
+            {
+                UiPrompts.ShowWarning("OKO - Copy Reference", "Could not read the selected cell address.");
+                return false;
+            }
+
+            if (sheetNames.Count == 0)
+            {
+                string activeSheetName = Convert.ToString(rng.Worksheet.Name);
+                if (!string.IsNullOrEmpty(activeSheetName))
+                {
+                    sheetNames.Add(activeSheetName);
+                }
+            }
+
+            return sheetNames.Count > 0;
+        }
+
+        internal bool TryBuildReferenceForSelection(bool asFormula, out string formatted)
+        {
+            formatted = null;
+            bool allowMulti = !asFormula;
+            if (!TryResolveReferenceTarget(
+                allowMultiArea: allowMulti,
+                allowGroupedSheets: allowMulti,
+                out _,
+                out List<string> sheetNames,
+                out List<string> areaAddresses))
+            {
+                return false;
+            }
+
+            formatted = asFormula
+                ? ReferenceFormatter.FormatSingleAreaReference(sheetNames[0], areaAddresses[0], asFormula: true, quoteSheetName: true)
+                : ReferenceFormatter.FormatMultiAreaReference(sheetNames, areaAddresses, quoteSheetName: _settings.ExcelQuoteSheetNameInReference);
             return true;
         }
 
@@ -1383,10 +1495,7 @@ namespace OKO.Excel
         {
             try
             {
-                if (!TryResolveContiguousReferenceTarget(out dynamic rng)) return;
-                string sheetName = Convert.ToString(rng.Worksheet.Name);
-                string areaAddr = Convert.ToString(rng.Areas[1].Address[false, false]);
-                string formatted = ReferenceFormatter.FormatSingleAreaReference(sheetName, areaAddr, asFormula);
+                if (!TryBuildReferenceForSelection(asFormula, out string formatted)) return;
                 CopyTextWithFeedback(formatted, asFormula ? "formula reference" : "sheet and cell reference");
             }
             catch (Exception ex)
@@ -1409,10 +1518,22 @@ namespace OKO.Excel
         {
             try
             {
-                if (!TryResolveContiguousReferenceTarget(out dynamic rng)) return;
-                string sheetName = Convert.ToString(rng.Worksheet.Name);
-                string areaAddr = Convert.ToString(rng.Areas[1].Address[false, false]);
-                string sheetRef = ReferenceFormatter.FormatSingleAreaReference(sheetName, areaAddr, asFormula: false);
+                if (!TryResolveReferenceTarget(
+                    allowMultiArea: false,
+                    allowGroupedSheets: false,
+                    out dynamic rng,
+                    out List<string> sheetNames,
+                    out List<string> areaAddresses))
+                {
+                    return;
+                }
+                string sheetName = sheetNames[0];
+                string areaAddr = areaAddresses[0];
+                string sheetRef = ReferenceFormatter.FormatSingleAreaReference(
+                    sheetName,
+                    areaAddr,
+                    asFormula: false,
+                    quoteSheetName: _settings.ExcelQuoteSheetNameInReference);
 
                 if (!ClipboardHelper.TrySetUnicodeText(sheetRef, out string clipErr))
                 {

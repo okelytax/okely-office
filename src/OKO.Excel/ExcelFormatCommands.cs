@@ -36,6 +36,21 @@ namespace OKO.Excel
             _cachedSampleKey = null;
         }
 
+        /// <summary>
+        /// Resets all stateful click-toggle cycles and cached format samples whenever the user moves to another cell/sheet/workbook.
+        /// </summary>
+        public void ResetSelectionToggleState()
+        {
+            _cachedSampleFormats = null;
+            _cachedSampleKey = null;
+            _lastNegSelectionKey = null;
+            _negCycleIndex = 0;
+            _lastDrCrSelectionKey = null;
+            _lastDrCrStyle = DebitCreditStyle.Off;
+            _lastArrowSelectionKey = null;
+            _lastArrowStyle = MovementArrowStyle.Off;
+        }
+
         // ---- Scope resolution ----
 
         public bool TryResolveTableColumnDataBody(out dynamic dataBodyRange, out string reason)
@@ -233,6 +248,13 @@ namespace OKO.Excel
             }
         }
 
+        public string GetPercentButtonLabel()
+        {
+            var formats = SampleActiveFormats();
+            if (formats.Count == 0) return "Percent (.00%)";
+            return NumberFormatEngine.GetNextPercentLabel(formats);
+        }
+
         public string GetFormatSupertip(string tag)
         {
             string scopeDesc = _ctrl.GetScopeMenuLabel();
@@ -246,6 +268,7 @@ namespace OKO.Excel
                 case "Decimals": return $"Cycle 0, 1, and 2 decimal places while preserving currency, scaling, and colours. {scopeDesc}.";
                 case "Negatives": return $"Cycle parentheses, adjacent minus, and left-aligned minus. {scopeDesc}.";
                 case "Currency": return $"Cycle adjacent '{sym}', left-aligned '{sym} *', and no currency symbol. {scopeDesc}.";
+                case "Percent": return $"Apply accounting percentage formatting and cycle 2, 0, and 1 decimal places while preserving colours and negative style. {scopeDesc}.";
                 default: return scopeDesc;
             }
         }
@@ -332,6 +355,10 @@ namespace OKO.Excel
                 case "Currency":
                     CurrencyStyle nextCurr = NumberFormatEngine.GetNextCurrencyStyle(sampleFormats);
                     ApplyTransformToScope(f => NumberFormatEngine.ApplyCurrencyStyle(f, nextCurr, currSymbol));
+                    break;
+                case "Percent":
+                    int nextPctDp = NumberFormatEngine.GetNextPercentDecimalTarget(sampleFormats);
+                    ApplyTransformToScope(f => NumberFormatEngine.ApplyPercentStyle(f, nextPctDp));
                     break;
                 case "DrCr":
                     RunDrCrCycle(sampleFormats);

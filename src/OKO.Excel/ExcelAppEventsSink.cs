@@ -7,10 +7,11 @@ namespace OKO.Excel
     /// Zero-PIA COM dispinterface matching Excel's documented AppEvents IID {00024413-0000-0000-C000-000000000046}.
     /// Declares only the DispIds required for live Ribbon invalidation and right-click target capture.
     /// </summary>
+    [ComVisible(true)]
     [ComImport]
     [Guid("00024413-0000-0000-C000-000000000046")]
     [InterfaceType(ComInterfaceType.InterfaceIsIDispatch)]
-    internal interface IExcelAppEvents
+    public interface IExcelAppEvents
     {
         [DispId(1558)]
         void SheetSelectionChange([MarshalAs(UnmanagedType.IDispatch)] object sh, [MarshalAs(UnmanagedType.IDispatch)] object target);
@@ -33,13 +34,13 @@ namespace OKO.Excel
 
     [ComVisible(true)]
     [ClassInterface(ClassInterfaceType.None)]
-    internal sealed class ExcelAppEventsSink : IExcelAppEvents
+    public sealed class ExcelAppEventsSink : IExcelAppEvents
     {
         public static readonly Guid AppEventsGuid = new Guid("00024413-0000-0000-C000-000000000046");
 
         private readonly ExcelController _controller;
 
-        public ExcelAppEventsSink(ExcelController controller)
+        internal ExcelAppEventsSink(ExcelController controller)
         {
             _controller = controller;
         }

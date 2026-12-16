@@ -6,6 +6,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Xml.Linq;
 using OKO.ComInterop;
 using OKO.ComInterop.Dialogs;
@@ -64,6 +65,8 @@ namespace OKO.IntegrationTests
                 Check(ctx, "Excel", "Finance Silent registers Ctrl+1 formats with zero styles/palette changes and prompts on first OKO Formats click", ExcelFinanceSilentAndFirstClickPrompt);
                 Check(ctx, "Excel", "Remembered OKO Formats setup preference persists across sessions and resets cleanly", ExcelFinancePromptRememberAndReset);
                 Check(ctx, "Excel", "Insert model styles overwrites 15 built-ins (with restore backup), installs 27 _* styles without fresh-workbook prompts, and migrates/deletes legacy A_* styles", ExcelModelStylesOverwriteBuiltInsAndMigrateLegacyStyles);
+                Check(ctx, "Excel", "Selection changes reset OKO Formats click toggles, refresh Home/OKO labels, and COM event sinks expose IDispatch", ExcelSelectionChangeResetsTogglesAndComSinksExposeIDispatch);
+                Check(ctx, "Excel", "Copy sheet and cell reference supports single-quotes toggle, multi-area selections, and grouped sheets while keeping formula/link single-area", ExcelCopyReferenceQuoteToggleAndMultiAreaMultiSheet);
                 Check(ctx, "Word", "Template-free Copy/Paste Table Format works across Word, Outlook, and PowerPoint with custom Total Row, First Column, toolbar presets, and per-program defaults", CrossHostTableFormatCopyPastePresetsAndPerHostDefaults);
                 Check(ctx, "Word", "D8 Clean Table stays in the selected story", CleanWordStory);
                 Check(ctx, "Word", "D8 Convert stays in a header and protects fields", ConvertWordStory);
@@ -150,11 +153,16 @@ namespace OKO.IntegrationTests
             Require((string)homeFormats.Attribute("insertAfterMso") == "GroupNumber");
             Require((string)homeColors.Attribute("insertAfterMso") == "GroupStyles");
             Require(homeTools.Attribute("insertAfterMso") == null && homeGroups.IndexOf(homeTools) > homeGroups.IndexOf(homeColors));
-            // Date removed from Home direct face (kept in Home -> More and full OKO tab)
+            // Date and Currency moved off Home direct face (kept in Home -> More and full OKO tab); Percent sits on both Home and OKO tab faces
             Require(!homeFormats.Elements(ns + "button").Any(e => (string)e.Attribute("tag") == "DateFormat"));
             Require(homeFormats.Descendants(ns + "button").Any(e => (string)e.Attribute("tag") == "DateFormat"));
+            Require(!homeFormats.Elements(ns + "button").Any(e => (string)e.Attribute("tag") == "Currency"));
+            Require(homeFormats.Descendants(ns + "button").Any(e => (string)e.Attribute("tag") == "Currency"));
+            Require(homeFormats.Elements(ns + "button").Any(e => (string)e.Attribute("id") == "homePercent" && (string)e.Attribute("tag") == "Percent" && (string)e.Attribute("getLabel") == "GetPercentLabel"));
+            Require(full.Elements(ns + "group").Single(g => (string)g.Attribute("id") == "grpFormats").Elements(ns + "button").Any(e => (string)e.Attribute("id") == "btnPercent" && (string)e.Attribute("tag") == "Percent" && (string)e.Attribute("getLabel") == "GetPercentLabel"));
+            Require(full.Elements(ns + "group").Single(g => (string)g.Attribute("id") == "grpFormats").Elements(ns + "button").Any(e => (string)e.Attribute("id") == "btnCurrency" && (string)e.Attribute("tag") == "Currency"));
 
-            foreach (string tag in new[] { "ScaleThousands", "ScaleMillions", "Unscaled", "Decimals", "Negatives", "Currency", "Flags", "ColorScale", "ClearAll", "AddNames", "LoadFinanceStyles", "LoadFinanceSilent", "PrepareAndSave", "Gridlines", "Inspect" })
+            foreach (string tag in new[] { "ScaleThousands", "ScaleMillions", "Unscaled", "Decimals", "Negatives", "Percent", "Flags", "ColorScale", "ClearAll", "AddNames", "LoadFinanceStyles", "LoadFinanceSilent", "PrepareAndSave", "Gridlines", "Inspect" })
             {
                 // Require a small direct button, rather than a duplicate hidden inside More.
                 var compact = home.Elements(ns + "group").Elements(ns + "button").Single(e => (string)e.Attribute("tag") == tag);
@@ -229,6 +237,10 @@ namespace OKO.IntegrationTests
             Require(advMenu.Elements(ns + "button").Any(b => (string)b.Attribute("tag") == "CopyRefAndLink"));
             Require(advMenu.Elements(ns + "button").Any(b => (string)b.Attribute("tag") == "CopySheetRef"));
             Require(advMenu.Elements(ns + "button").Any(b => (string)b.Attribute("tag") == "CopyFormulaRef"));
+            Require(advMenu.Elements(ns + "toggleButton").Any(t =>
+                (string)t.Attribute("id") == "tglQuoteSheetRef" &&
+                (string)t.Attribute("getPressed") == "GetQuoteSheetRefPressed" &&
+                (string)t.Attribute("onAction") == "OnQuoteSheetRefToggle"));
 
             var ids = doc.Descendants().Attributes("id").Select(a => a.Value).ToList();
             Require(ids.Count == ids.Distinct(StringComparer.Ordinal).Count());
@@ -1597,6 +1609,202 @@ namespace OKO.IntegrationTests
             finally
             {
                 UiPrompts.AutomationHook = null;
+                Environment.SetEnvironmentVariable("OKO_DATA_DIR", prevData);
+                try { Directory.Delete(isolatedData, true); } catch { }
+            }
+        }
+
+        private sealed class RibbonSpy : IRibbonUI
+        {
+            public int FullInvalidations { get; private set; }
+            public HashSet<string> InvalidatedControls { get; } = new HashSet<string>(StringComparer.Ordinal);
+            public void Invalidate() { FullInvalidations++; }
+            public void InvalidateControl(string controlId) { if (!string.IsNullOrEmpty(controlId)) InvalidatedControls.Add(controlId); }
+            public void InvalidateControlMso(string controlId) { }
+            public void ActivateTab(string controlId) { }
+            public void ActivateTabMso(string controlId) { }
+            public void ActivateTabQ(string controlId, string ns) { }
+        }
+
+        private static void RequireComSinkExposesEventAndDispatch(object sink, Guid eventIid)
+        {
+            Guid dispatchIid = new Guid("00020400-0000-0000-C000-000000000046");
+            IntPtr unk = Marshal.GetIUnknownForObject(sink);
+            try
+            {
+                int hrEvent = Marshal.QueryInterface(unk, ref eventIid, out IntPtr pEvent);
+                if (pEvent != IntPtr.Zero) Marshal.Release(pEvent);
+                int hrDisp = Marshal.QueryInterface(unk, ref dispatchIid, out IntPtr pDisp);
+                if (pDisp != IntPtr.Zero) Marshal.Release(pDisp);
+                Require(hrEvent == 0 && hrDisp == 0);
+            }
+            finally
+            {
+                Marshal.Release(unk);
+            }
+        }
+
+        private static void ExcelSelectionChangeResetsTogglesAndComSinksExposeIDispatch()
+        {
+            string prevData = Environment.GetEnvironmentVariable("OKO_DATA_DIR");
+            string isolatedData = Path.Combine(Path.GetDirectoryName(_payload), "sel_reset_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(isolatedData);
+            Environment.SetEnvironmentVariable("OKO_DATA_DIR", isolatedData);
+            try
+            {
+                var h = new FakeExcelFinanceHarness(@"C:\Temp\ToggleReset.xlsx", "ToggleReset.xlsx");
+                // Pre-mark FinanceStyles so OKO Formats clicks run directly without setup prompts
+                h.Styles["__0.0m"] = new FakeCom().Value("Name", "__0.0m");
+                object ws = h.Cell.Values["Worksheet"];
+                var cellA1 = h.Cell;
+                var cellB1 = new FakeCom()
+                    .Value("NumberFormat", "General")
+                    .Value("Address", "$B$1")
+                    .Value("Worksheet", ws)
+                    .Value("CountLarge", 1L);
+                cellB1.Value("Areas", new FakeList(cellB1));
+
+                object ctrl = Create("Excel", "ExcelController", h.App);
+                var spy = new RibbonSpy();
+                Call(ctrl, "OnRibbonLoad", spy);
+
+                // 1. Verify Excel & Outlook COM event sinks expose both their event IID and IDispatch (prevents E_NOINTERFACE / silent Unadvised sinks)
+                object excelSink = Activator.CreateInstance(
+                    TypeFor("Excel", "ExcelAppEventsSink"),
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance,
+                    null, new[] { ctrl }, null);
+                RequireComSinkExposesEventAndDispatch(excelSink, new Guid("00024413-0000-0000-C000-000000000046"));
+
+                object olExplorersSink = Activator.CreateInstance(
+                    TypeFor("Outlook", "OutlookExplorersSink"),
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance,
+                    null, new object[] { null }, null);
+                RequireComSinkExposesEventAndDispatch(olExplorersSink, new Guid("00063078-0000-0000-C000-000000000046"));
+
+                object olExplorerSink = Activator.CreateInstance(
+                    TypeFor("Outlook", "OutlookExplorerSink"),
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance,
+                    null, new object[] { null, null, IntPtr.Zero, null }, null);
+                RequireComSinkExposesEventAndDispatch(olExplorerSink, new Guid("0006300F-0000-0000-C000-000000000046"));
+
+                // 2. Click Negatives on A1 -> advances to Negatives (-); click to B1 (fires SheetSelectionChange) -> resets to Negatives ( ) and invalidates Home + OKO controls
+                Require((string)Call(ctrl, "GetNegativesButtonLabel") == "Negatives ( )");
+                Call(ctrl, "ExecuteFormatAction", "Negatives");
+                Require((string)Call(ctrl, "GetNegativesButtonLabel") == "Negatives (-)");
+
+                spy.InvalidatedControls.Clear();
+                h.App.Value("Selection", cellB1);
+                Call(excelSink, "SheetSelectionChange", ws, cellB1);
+                Require(spy.InvalidatedControls.Contains("homeNegatives") && spy.InvalidatedControls.Contains("homePercent") &&
+                    spy.InvalidatedControls.Contains("homeMillions") && spy.InvalidatedControls.Contains("homeDecimals") &&
+                    spy.InvalidatedControls.Contains("btnPercent") && spy.InvalidatedControls.Contains("btnCurrency"));
+                Require((string)Call(ctrl, "GetNegativesButtonLabel") == "Negatives ( )");
+
+                // Clicking back to A1 stays reset at Negatives ( )
+                h.App.Value("Selection", cellA1);
+                Call(excelSink, "SheetSelectionChange", ws, cellA1);
+                Require((string)Call(ctrl, "GetNegativesButtonLabel") == "Negatives ( )");
+
+                // 3. Percent toggle on A1 cycles .00% -> 0% -> .0% and resets cleanly on moving to B1 (General)
+                cellA1.Value("NumberFormat", "General");
+                Call(excelSink, "SheetSelectionChange", ws, cellA1);
+                Require((string)Call(ctrl, "GetPercentButtonLabel") == "Percent (.00%)");
+                Call(ctrl, "ExecuteFormatAction", "Percent");
+                Require(Convert.ToString(cellA1.Values["NumberFormat"]) == "#,##0.00%_);(#,##0.00%);\"-\"_);@_)");
+                Require((string)Call(ctrl, "GetPercentButtonLabel") == "Percent (0%)");
+                Call(ctrl, "ExecuteFormatAction", "Percent");
+                Require(Convert.ToString(cellA1.Values["NumberFormat"]) == "#,##0%_);(#,##0%);\"-\"_);@_)");
+                Require((string)Call(ctrl, "GetPercentButtonLabel") == "Percent (.0%)");
+
+                h.App.Value("Selection", cellB1);
+                Call(excelSink, "SheetSelectionChange", ws, cellB1);
+                Require((string)Call(ctrl, "GetPercentButtonLabel") == "Percent (.00%)");
+                Call(ctrl, "ExecuteFormatAction", "Percent");
+                Require(Convert.ToString(cellB1.Values["NumberFormat"]) == "#,##0.00%_);(#,##0.00%);\"-\"_);@_)");
+
+                // 4. Millions toggle on A1 resets to Millions (m) when clicking to another unscaled cell B1
+                cellA1.Value("NumberFormat", "General");
+                cellB1.Value("NumberFormat", "General");
+                h.App.Value("Selection", cellA1);
+                Call(excelSink, "SheetSelectionChange", ws, cellA1);
+                Call(ctrl, "ExecuteFormatAction", "ScaleMillions");
+                Require((string)Call(ctrl, "GetScaleButtonLabel", 2) == "Millions (no suffix)");
+
+                h.App.Value("Selection", cellB1);
+                Call(excelSink, "SheetSelectionChange", ws, cellB1);
+                Require((string)Call(ctrl, "GetScaleButtonLabel", 2) == "Millions (m)");
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("OKO_DATA_DIR", prevData);
+                try { Directory.Delete(isolatedData, true); } catch { }
+            }
+        }
+
+        private static void ExcelCopyReferenceQuoteToggleAndMultiAreaMultiSheet()
+        {
+            string prevData = Environment.GetEnvironmentVariable("OKO_DATA_DIR");
+            string isolatedData = Path.Combine(Path.GetDirectoryName(_payload), "copy_ref_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(isolatedData);
+            Environment.SetEnvironmentVariable("OKO_DATA_DIR", isolatedData);
+            try
+            {
+                bool InvokeBuildRef(object controller, bool asFormula, out string formatted)
+                {
+                    object[] args = new object[] { asFormula, null };
+                    MethodInfo mi = controller.GetType().GetMethod("TryBuildReferenceForSelection", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance);
+                    bool ok = (bool)mi.Invoke(controller, args);
+                    formatted = (string)args[1];
+                    return ok;
+                }
+
+                var wb = new FakeCom().Value("Name", "Model.xlsx");
+                var wsMain = new FakeCom().Value("Name", "O'Brien Summary").Value("Parent", wb);
+                var wsJan = new FakeCom().Value("Name", "Jan").Value("Parent", wb);
+                var wsFeb = new FakeCom().Value("Name", "Feb").Value("Parent", wb);
+
+                var area1 = new FakeCom().Value("Address", "$A$1:$B$3").Value("Worksheet", wsMain).Value("CountLarge", 6L);
+                area1.Value("Areas", new FakeList(area1));
+                var area2 = new FakeCom().Value("Address", "$D$5").Value("Worksheet", wsMain).Value("CountLarge", 1L);
+                area2.Value("Areas", new FakeList(area2));
+                var multiRng = new FakeCom().Value("Address", "$A$1:$B$3,$D$5").Value("Worksheet", wsMain).Value("CountLarge", 7L)
+                    .Value("Areas", new FakeList(area1, area2));
+
+                var win = new FakeCom().Value("Hwnd", 77).Value("SelectedSheets", new FakeList(wsMain));
+                var app = new FakeCom().Value("ActiveWorkbook", wb).Value("ActiveWindow", win).Value("Selection", area1);
+
+                object ctrl = Create("Excel", "ExcelController", app);
+
+                // 1. Default single quotes ON
+                Require((bool)ctrl.GetType().GetProperty("QuoteSheetNameInReference").GetValue(ctrl));
+                Require(InvokeBuildRef(ctrl, asFormula: false, out string singleQuoted) && singleQuoted == "'O''Brien Summary'!A1:B3");
+
+                // 2. Toggle single quotes OFF and verify persistence across controller reload
+                Call(ctrl, "SetQuoteSheetNameInReference", false);
+                object ctrlReloaded = Create("Excel", "ExcelController", app);
+                Require(!(bool)ctrlReloaded.GetType().GetProperty("QuoteSheetNameInReference").GetValue(ctrlReloaded));
+                Require(InvokeBuildRef(ctrlReloaded, asFormula: false, out string singleUnquoted) && singleUnquoted == "O'Brien Summary!A1:B3");
+                // Formula reference must still keep Excel-valid single quoting
+                Require(InvokeBuildRef(ctrlReloaded, asFormula: true, out string formulaQuoted) && formulaQuoted == "='O''Brien Summary'!A1:B3");
+
+                // 3. Multi-area selection on one sheet: repeats sheet name on every area (both quotes OFF and ON); formula stays single-area
+                app.Value("Selection", multiRng);
+                Require(InvokeBuildRef(ctrlReloaded, asFormula: false, out string multiUnquoted) && multiUnquoted == "O'Brien Summary!A1:B3, O'Brien Summary!D5");
+                Require(!InvokeBuildRef(ctrlReloaded, asFormula: true, out _));
+
+                Call(ctrlReloaded, "SetQuoteSheetNameInReference", true);
+                Require(InvokeBuildRef(ctrlReloaded, asFormula: false, out string multiQuoted) && multiQuoted == "'O''Brien Summary'!A1:B3, 'O''Brien Summary'!D5");
+
+                // 4. Grouped worksheets + multi-area: repeats each sheet name per area in tab order; formula rejects grouped sheets
+                win.Value("SelectedSheets", new FakeList(wsJan, wsFeb));
+                Require(InvokeBuildRef(ctrlReloaded, asFormula: false, out string groupedQuoted) && groupedQuoted == "'Jan'!A1:B3, 'Jan'!D5, 'Feb'!A1:B3, 'Feb'!D5");
+                Call(ctrlReloaded, "SetQuoteSheetNameInReference", false);
+                Require(InvokeBuildRef(ctrlReloaded, asFormula: false, out string groupedUnquoted) && groupedUnquoted == "Jan!A1:B3, Jan!D5, Feb!A1:B3, Feb!D5");
+                app.Value("Selection", area1);
+                Require(!InvokeBuildRef(ctrlReloaded, asFormula: true, out _));
+            }
+            finally
+            {
                 Environment.SetEnvironmentVariable("OKO_DATA_DIR", prevData);
                 try { Directory.Delete(isolatedData, true); } catch { }
             }

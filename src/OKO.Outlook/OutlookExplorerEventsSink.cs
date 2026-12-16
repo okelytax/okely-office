@@ -5,10 +5,11 @@ using OKO.ComInterop;
 
 namespace OKO.Outlook
 {
+    [ComVisible(true)]
     [ComImport]
     [Guid("00063078-0000-0000-C000-000000000046")]
     [InterfaceType(ComInterfaceType.InterfaceIsIDispatch)]
-    internal interface IOutlookExplorersEvents
+    public interface IOutlookExplorersEvents
     {
         [DispId(61441)]
         void NewExplorer([MarshalAs(UnmanagedType.IDispatch)] object explorer);
@@ -19,10 +20,11 @@ namespace OKO.Outlook
     /// FolderSwitch=61442 (0xF002), SelectionChange=61447 (0xF007), Close=61448 (0xF008),
     /// InlineResponse=64658 (0xFC92), InlineResponseClose=64662 (0xFC96).
     /// </summary>
+    [ComVisible(true)]
     [ComImport]
     [Guid("0006300F-0000-0000-C000-000000000046")]
     [InterfaceType(ComInterfaceType.InterfaceIsIDispatch)]
-    internal interface IOutlookExplorerEvents10
+    public interface IOutlookExplorerEvents10
     {
         [DispId(61442)]
         void FolderSwitch();
@@ -42,12 +44,12 @@ namespace OKO.Outlook
 
     [ComVisible(true)]
     [ClassInterface(ClassInterfaceType.None)]
-    internal sealed class OutlookExplorersSink : IOutlookExplorersEvents
+    public sealed class OutlookExplorersSink : IOutlookExplorersEvents
     {
         public static readonly Guid ExplorersEventsGuid = new Guid("00063078-0000-0000-C000-000000000046");
         private readonly OutlookExplorerEventManager _manager;
 
-        public OutlookExplorersSink(OutlookExplorerEventManager manager)
+        internal OutlookExplorersSink(OutlookExplorerEventManager manager)
         {
             _manager = manager;
         }
@@ -60,7 +62,7 @@ namespace OKO.Outlook
 
     [ComVisible(true)]
     [ClassInterface(ClassInterfaceType.None)]
-    internal sealed class OutlookExplorerSink : IOutlookExplorerEvents10
+    public sealed class OutlookExplorerSink : IOutlookExplorerEvents10
     {
         public static readonly Guid ExplorerEvents10Guid = new Guid("0006300F-0000-0000-C000-000000000046");
         private readonly OutlookExplorerEventManager _manager;
@@ -69,7 +71,7 @@ namespace OKO.Outlook
         private readonly IntPtr _comIdentityToken;
         private readonly WeakReference _managedTargetRef;
 
-        public OutlookExplorerSink(OutlookExplorerEventManager manager, OutlookController controller, IntPtr comIdentityToken, object managedTarget)
+        internal OutlookExplorerSink(OutlookExplorerEventManager manager, OutlookController controller, IntPtr comIdentityToken, object managedTarget)
         {
             _manager = manager;
             _controller = controller;
@@ -77,7 +79,7 @@ namespace OKO.Outlook
             _managedTargetRef = managedTarget != null ? new WeakReference(managedTarget) : null;
         }
 
-        public bool MatchesExplorer(IntPtr comIdentityToken, object explorer)
+        internal bool MatchesExplorer(IntPtr comIdentityToken, object explorer)
         {
             if (comIdentityToken != IntPtr.Zero)
             {
@@ -86,7 +88,7 @@ namespace OKO.Outlook
             return _managedTargetRef != null && ReferenceEquals(_managedTargetRef.Target, explorer);
         }
 
-        public void Attach(ComEventSubscription subscription) => _subscription = subscription;
+        internal void Attach(ComEventSubscription subscription) => _subscription = subscription;
 
         public void FolderSwitch()
         {

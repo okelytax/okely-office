@@ -997,6 +997,135 @@ namespace OKO.Core.Excel
         }
 
         // -------------------------
+        // PERCENTAGE (0.00% -> 0% -> 0.0% -> 0.00%; non-percent/General/mixed -> 0.00%)
+        // -------------------------
+
+        public static bool IsPercentFormat(string format)
+        {
+            if (string.IsNullOrWhiteSpace(format) || string.Equals(format.Trim(), "General", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            if (!IsSafeNumericFormat(format, out _))
+            {
+                return false;
+            }
+            var sections = SplitSections(format);
+            return StripLiteralsAndBrackets(sections[0]).Contains("%");
+        }
+
+        public static int GetNextPercentDecimalTarget(IEnumerable<string> currentFormats)
+        {
+            var distinct = new HashSet<int?>();
+            bool any = false;
+            foreach (string fmt in currentFormats)
+            {
+                any = true;
+                if (!IsPercentFormat(fmt))
+                {
+                    return 2;
+                }
+                distinct.Add(DetectDecimalPlaces(fmt));
+            }
+            if (any && distinct.Count == 1)
+            {
+                int? only = distinct.First();
+                if (only == 2) return 0;
+                if (only == 0) return 1;
+                if (only == 1) return 2;
+            }
+            return 2;
+        }
+
+        public static string GetNextPercentLabel(IEnumerable<string> currentFormats)
+        {
+            int next = GetNextPercentDecimalTarget(currentFormats);
+            return next == 0 ? "Percent (0%)" : $"Percent (.{new string('0', next)}%)";
+        }
+
+        public static FormatTransformResult ApplyPercentStyle(string format, int decimals)
+        {
+            if (!IsSafeNumericFormat(format, out string skipReason))
+            {
+                return new FormatTransformResult { Skipped = true, OutputFormat = format, Reason = skipReason };
+            }
+
+            string core = decimals == 0 ? "#,##0%" : "#,##0." + new string('0', decimals) + "%";
+            if (string.IsNullOrWhiteSpace(format) || string.Equals(format.Trim(), "General", StringComparison.OrdinalIgnoreCase))
+            {
+                return new FormatTransformResult
+                {
+                    Changed = true,
+                    OutputFormat = $"{core}_);({core});\"-\"_);@_)"
+                };
+            }
+
+            var initialSections = SplitSections(format);
+            if (IsPercentFormat(format))
+            {
+                if (initialSections.Count >= 2)
+                {
+                    return SetDecimalPlaces(format, decimals);
+                }
+                Match colorMatch = LeadingColorToken.Match(initialSections[0]);
+                string colorPrefix = colorMatch.Success ? colorMatch.Value : string.Empty;
+                string upgraded = $"{colorPrefix}{core}_);({core});\"-\"_);@_)";
+                return new FormatTransformResult
+                {
+                    Changed = !string.Equals(upgraded, format, StringComparison.Ordinal),
+                    OutputFormat = upgraded
+                };
+            }
+
+            // Convert a non-percentage numeric format into percentage while preserving colours, negatives, zeros, and text sections.
+            string working = format;
+            var noCurr = ApplyCurrencyStyle(working, CurrencyStyle.None);
+            if (!noCurr.Skipped) working = noCurr.OutputFormat;
+            var unscaled = ApplyScale(working, ScaleUnit.None, false);
+            if (!unscaled.Skipped) working = unscaled.OutputFormat;
+            var withDp = SetDecimalPlaces(working, decimals);
+            if (!withDp.Skipped) working = withDp.OutputFormat;
+
+            var sections = SplitSections(working);
+            if (sections.Count == 1)
+            {
+                Match colorMatch = LeadingColorToken.Match(sections[0]);
+                string colorPrefix = colorMatch.Success ? colorMatch.Value : string.Empty;
+                string singleResult = $"{colorPrefix}{core}_);({core});\"-\"_);@_)";
+                return new FormatTransformResult
+                {
+                    Changed = !string.Equals(singleResult, format, StringComparison.Ordinal),
+                    OutputFormat = singleResult
+                };
+            }
+
+            for (int i = 0; i < Math.Min(2, sections.Count); i++)
+            {
+                sections[i] = AppendPercentToSection(sections[i]);
+            }
+            if (sections.Count >= 3 && DetectSectionZeroMode(sections[2]) == ZeroDisplayMode.Zero)
+            {
+                sections[2] = AppendPercentToSection(sections[2]);
+            }
+
+            string result = JoinSections(sections);
+            return new FormatTransformResult
+            {
+                Changed = !string.Equals(result, format, StringComparison.Ordinal),
+                OutputFormat = result
+            };
+        }
+
+        private static string AppendPercentToSection(string section)
+        {
+            if (string.IsNullOrWhiteSpace(section)) return section;
+            if (StripLiteralsAndBrackets(section).Contains("%")) return section;
+            FindNumericCoreBounds(section, out int lastDigitIdx, out _);
+            if (lastDigitIdx < 0) return section;
+            return section.Insert(lastDigitIdx + 1, "%");
+        }
+
+        // -------------------------
         // ZEROS (0 / Dash / Nil / Blank / Mixed)
         // -------------------------
 
