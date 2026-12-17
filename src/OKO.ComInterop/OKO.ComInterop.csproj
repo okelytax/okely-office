@@ -28,6 +28,7 @@
     <Compile Include="OfficeComInterfaces.cs" />
     <Compile Include="ComHelper.cs" />
     <Compile Include="ComEventSink.cs" />
+    <Compile Include="WordSelectionEventsSink.cs" />
     <Compile Include="ClipboardHelper.cs" />
     <Compile Include="KnownFolderHelper.cs" />
     <Compile Include="WordTableFormatBridge.cs" />

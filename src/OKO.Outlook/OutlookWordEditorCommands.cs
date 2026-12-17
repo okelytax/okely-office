@@ -18,10 +18,209 @@ namespace OKO.Outlook
     {
         private readonly OutlookController _ctrl;
         private readonly AlignmentCycleEngine _fixedAlignment = new AlignmentCycleEngine(OfficeHostKind.Outlook);
+        private readonly CellColorPainterState _cellPainter = new CellColorPainterState();
+        private ComEventSubscription _wordEditorSelectionSub;
+        private EditableDraftContext _armedCellPaintContext;
+        private bool _isPaintingCellColors;
 
         public OutlookWordEditorCommands(OutlookController ctrl)
         {
             _ctrl = ctrl;
+        }
+
+        // ---- Cell Colour Painter (one-shot Fill / Fill + Text with strict draft & window isolation) ----
+
+        public bool IsCellColorPaintArmed => _cellPainter.IsArmed;
+        public CellColorPaintMode? ActiveCellColorPaintMode => _cellPainter.ActiveMode;
+
+        public bool GetCellColorPaintPressed(string tag, object context)
+        {
+            CellColorPaintMode mode = ParseCellPaintMode(tag);
+            if (!_cellPainter.IsPressed(mode)) return false;
+            if (_armedCellPaintContext == null || context == null) return true;
+            return ComHelper.SameComIdentity(_armedCellPaintContext.InvokingContext, context);
+        }
+
+        public string GetCellColorPaintSupertip(string tag, object context)
+        {
+            CellColorPaintMode mode = ParseCellPaintMode(tag);
+            if (_cellPainter.IsPressed(mode) &&
+                _armedCellPaintContext != null &&
+                context != null &&
+                !ComHelper.SameComIdentity(_armedCellPaintContext.InvokingContext, context))
+            {
+                // Different compose/Explorer window than the armed one -> show neutral idle tooltip
+                return new CellColorPainterState().GetSupertip(mode, tableOnlyHost: true);
+            }
+            return _cellPainter.GetSupertip(mode, tableOnlyHost: true);
+        }
+
+        public void ToggleCellColorPainter(string tag, bool pressed, object context)
+        {
+            CellColorPaintMode mode = ParseCellPaintMode(tag);
+            if (!pressed)
+            {
+                // Graceful two-click fallback when COM WindowSelectionChange could not be advised on WordEditor
+                if (_cellPainter.IsArmed && !_cellPainter.IsAutoPasteHooked && _cellPainter.ActiveMode == mode && _armedCellPaintContext != null)
+                {
+                    if (_ctrl.TryResolveEditableDraft(context, out EditableDraftContext fallbackCtx, out _))
+                    {
+                        dynamic fallbackSel = null;
+                        if (ComHelper.SameComIdentity((object)fallbackCtx.WordDocument, (object)_armedCellPaintContext.WordDocument) &&
+                            TryGetDocumentSelection(fallbackCtx.WordDocument, out fallbackSel))
+                        {
+                            bool inTable = WordTableFormatBridge.TryGetActiveTableCellKey(fallbackSel, out string key);
+                            CellColorSelectionDecision dec = _cellPainter.EvaluateSelectionChange(inTable, key, out SniffedCellColors colorsToApply);
+                            if (dec == CellColorSelectionDecision.ApplyAndDisarm && colorsToApply != null)
+                            {
+                                DisposeWordEditorSelectionSub();
+                                _armedCellPaintContext = null;
+                                if (_ctrl.TryRevalidateEditableDraftForMutation(fallbackCtx, out _))
+                                {
+                                    ApplyOutlookCellColorsSafely(fallbackCtx.WordDocument, fallbackSel, colorsToApply);
+                                }
+                                _ctrl.InvalidateCellPaintControls();
+                                return;
+                            }
+                        }
+                    }
+                }
+                DisarmCellColorPainter();
+                return;
+            }
+
+            DisposeWordEditorSelectionSub();
+            _armedCellPaintContext = null;
+            _cellPainter.Disarm();
+
+            if (!_ctrl.TryResolveEditableDraft(context, out EditableDraftContext ctx, out string reason))
+            {
+                _ctrl.InvalidateCellPaintControls();
+                UiPrompts.ShowWarning("OKO - Cell Colour Painter", reason);
+                return;
+            }
+
+            dynamic doc = ctx.WordDocument;
+            if (!TryGetDocumentSelection(doc, out dynamic sel))
+            {
+                _ctrl.InvalidateCellPaintControls();
+                UiPrompts.ShowWarning("OKO - Cell Colour Painter", "Could not resolve the active selection in this message window.");
+                return;
+            }
+
+            if (!WordTableFormatBridge.TrySniffActiveCellColors(sel, mode, out SniffedCellColors sniffed, out string err))
+            {
+                _ctrl.InvalidateCellPaintControls();
+                UiPrompts.ShowWarning("OKO - Cell Colour Painter", err ?? "Place the cursor inside a table cell first.");
+                return;
+            }
+
+            object wordApp = null;
+            try { wordApp = (object)doc.Application; } catch { }
+            _wordEditorSelectionSub = ComEventSubscription.TryAdvise(
+                wordApp,
+                WordSelectionEventsSink.ApplicationEvents4Guid,
+                new WordSelectionEventsSink(OnWordEditorSelectionChange));
+            _armedCellPaintContext = ctx;
+            _cellPainter.Arm(sniffed, autoPasteHooked: _wordEditorSelectionSub != null);
+            _ctrl.InvalidateCellPaintControls();
+        }
+
+        internal void OnWordEditorSelectionChange(object selObj)
+        {
+            if (_isPaintingCellColors || !_cellPainter.IsArmed) return;
+
+            EditableDraftContext armedCtx = _armedCellPaintContext;
+            if (armedCtx == null)
+            {
+                DisarmCellColorPainter();
+                return;
+            }
+
+            dynamic sel = selObj;
+            if (sel == null)
+            {
+                TryGetDocumentSelection(armedCtx.WordDocument, out sel);
+            }
+
+            // Strict cross-window isolation: if selection moved into a DIFFERENT Outlook WordEditor document,
+            // disarm cleanly without touching the other message window!
+            if (sel != null)
+            {
+                try
+                {
+                    object selDoc = (object)sel.Document;
+                    if (selDoc != null && !ComHelper.SameComIdentity(selDoc, (object)armedCtx.WordDocument))
+                    {
+                        DisarmCellColorPainter();
+                        return;
+                    }
+                }
+                catch { }
+            }
+
+            bool inTable = WordTableFormatBridge.TryGetActiveTableCellKey(sel, out string targetKey);
+            CellColorSelectionDecision decision = _cellPainter.EvaluateSelectionChange(inTable, targetKey, out SniffedCellColors colorsToApply);
+            if (decision == CellColorSelectionDecision.Inactive || decision == CellColorSelectionDecision.IgnoreSameCell)
+            {
+                return;
+            }
+
+            // Unadvise and clear armed state immediately BEFORE revalidating/mutating.
+            DisposeWordEditorSelectionSub();
+            _armedCellPaintContext = null;
+
+            if (decision == CellColorSelectionDecision.ApplyAndDisarm && colorsToApply != null)
+            {
+                // Re-verify Outbox / sent / editable state right before mutating!
+                if (_ctrl.TryRevalidateEditableDraftForMutation(armedCtx, out _))
+                {
+                    ApplyOutlookCellColorsSafely(armedCtx.WordDocument, sel, colorsToApply);
+                }
+            }
+
+            _ctrl.InvalidateCellPaintControls();
+        }
+
+        public void DisarmCellColorPainter()
+        {
+            DisposeWordEditorSelectionSub();
+            _armedCellPaintContext = null;
+            _cellPainter.Disarm();
+            _ctrl.InvalidateCellPaintControls();
+        }
+
+        private void ApplyOutlookCellColorsSafely(dynamic doc, dynamic sel, SniffedCellColors colors)
+        {
+            _isPaintingCellColors = true;
+            try
+            {
+                RunWithUndo((object)doc, "OKO Paint Cell Colour", () =>
+                {
+                    WordTableFormatBridge.ApplyCellColorsToSelection(sel, colors);
+                });
+            }
+            finally
+            {
+                _isPaintingCellColors = false;
+            }
+        }
+
+        private void DisposeWordEditorSelectionSub()
+        {
+            ComEventSubscription sub = _wordEditorSelectionSub;
+            _wordEditorSelectionSub = null;
+            if (sub != null)
+            {
+                try { sub.Dispose(); } catch { }
+            }
+        }
+
+        private static CellColorPaintMode ParseCellPaintMode(string tag)
+        {
+            return string.Equals(tag, "FillAndText", StringComparison.OrdinalIgnoreCase)
+                ? CellColorPaintMode.FillAndText
+                : CellColorPaintMode.FillOnly;
         }
 
         public void ExecuteEditorAction(string tag, object context)

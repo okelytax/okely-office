@@ -591,5 +591,278 @@ namespace OKO.PowerPoint
             int b = (oleColor >> 16) & 0xFF;
             return $"#{r:X2}{g:X2}{b:X2}";
         }
+
+        // ---- Single-cell colour sniffing & pasting ----
+
+        /// <summary>
+        /// Resolves strictly the actively selected table cell(s) from a PowerPoint Selection.
+        /// Returns false when selection is outside a table or only the outer whole-table border is selected
+        /// (so cell-level painting never unexpectedly repaints an entire table).
+        /// </summary>
+        public static bool TryResolveActiveTableCells(object selObj, out List<dynamic> cells, out string cellKey)
+        {
+            dynamic sel = selObj;
+            cells = new List<dynamic>();
+            cellKey = string.Empty;
+            if (sel == null) return false;
+
+            int selType;
+            try { selType = Convert.ToInt32(sel.Type); }
+            catch { return false; }
+
+            // Only ppSelectionShapes (2) or ppSelectionText (3) can target table cells
+            if (selType != 2 && selType != 3) return false;
+
+            dynamic sr = null;
+            try
+            {
+                bool hasChild = false;
+                try { hasChild = Convert.ToBoolean(sel.HasChildShapeRange); } catch { }
+                sr = hasChild ? sel.ChildShapeRange : sel.ShapeRange;
+            }
+            catch { }
+            if (sr == null) return false;
+
+            int srCount = 0;
+            try { srCount = Convert.ToInt32(sr.Count); } catch { }
+            if (srCount != 1) return false;
+
+            dynamic shp;
+            try { shp = sr[1]; } catch { return false; }
+            if (shp == null) return false;
+
+            bool isTable = false;
+            try { isTable = Convert.ToInt32(shp.HasTable) == -1; } catch { }
+            if (!isTable) return false;
+
+            dynamic tbl;
+            int rows, cols;
+            try
+            {
+                tbl = shp.Table;
+                rows = Convert.ToInt32(tbl.Rows.Count);
+                cols = Convert.ToInt32(tbl.Columns.Count);
+            }
+            catch { return false; }
+
+            var coords = new List<string>();
+            var seen = new List<object>();
+
+            for (int r = 1; r <= rows; r++)
+            {
+                for (int c = 1; c <= cols; c++)
+                {
+                    try
+                    {
+                        dynamic cell = tbl.Cell(r, c);
+                        bool isSel = false;
+                        try { isSel = Convert.ToBoolean(cell.Selected); } catch { }
+                        if (!isSel) continue;
+
+                        bool dup = false;
+                        for (int s = 0; s < seen.Count; s++)
+                        {
+                            if (OKO.ComInterop.ComHelper.SameComIdentity(seen[s], (object)cell)) { dup = true; break; }
+                        }
+                        if (dup) continue;
+                        seen.Add((object)cell);
+                        cells.Add(cell);
+                        coords.Add($"R{r}C{c}");
+                    }
+                    catch { }
+                }
+            }
+
+            // Fallback while editing text inside a cell when PowerPoint has not set cell.Selected
+            if (cells.Count == 0 && selType == 3)
+            {
+                try
+                {
+                    dynamic parentShape = sel.TextRange2.Parent.Parent;
+                    int parentId = Convert.ToInt32(parentShape.Id);
+                    for (int r = 1; r <= rows && cells.Count == 0; r++)
+                    {
+                        for (int c = 1; c <= cols; c++)
+                        {
+                            try
+                            {
+                                dynamic cell = tbl.Cell(r, c);
+                                if (Convert.ToInt32(cell.Shape.Id) == parentId)
+                                {
+                                    cells.Add(cell);
+                                    coords.Add($"R{r}C{c}");
+                                    break;
+                                }
+                            }
+                            catch { }
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            if (cells.Count == 0) return false;
+
+            int slideId = 0;
+            int shapeId = 0;
+            try { slideId = Convert.ToInt32(shp.Parent.SlideID); } catch { }
+            try { shapeId = Convert.ToInt32(shp.Id); } catch { }
+
+            cellKey = $"ppt:{slideId}:{shapeId}:{string.Join(",", coords)}";
+            return true;
+        }
+
+        public static bool TrySniffActiveCellColors(
+            object selObj,
+            CellColorPaintMode mode,
+            out SniffedCellColors sniffed,
+            out string errorMessage)
+        {
+            sniffed = null;
+            errorMessage = null;
+
+            if (!TryResolveActiveTableCells(selObj, out List<dynamic> cells, out string cellKey))
+            {
+                errorMessage = "Click inside a specific table cell first.";
+                return false;
+            }
+
+            dynamic firstCell = cells[0];
+            dynamic shp = firstCell.Shape;
+
+            bool hasFill = false;
+            int fillOle = 0;
+            try
+            {
+                if (Convert.ToInt32(shp.Fill.Visible) == -1)
+                {
+                    int rgb = Convert.ToInt32(shp.Fill.ForeColor.RGB);
+                    if (rgb >= 0 && rgb <= 0xFFFFFF)
+                    {
+                        hasFill = true;
+                        fillOle = rgb;
+                    }
+                }
+            }
+            catch { }
+
+            bool hasText = false;
+            int textOle = 0;
+            if (mode == CellColorPaintMode.FillAndText)
+            {
+                hasText = TryReadPowerPointCellTextColor(shp, out textOle);
+            }
+
+            sniffed = new SniffedCellColors
+            {
+                Mode = mode,
+                HasFill = hasFill,
+                FillOleColor = fillOle,
+                HasTextColor = mode == CellColorPaintMode.FillAndText && hasText,
+                TextOleColor = mode == CellColorPaintMode.FillAndText ? textOle : 0,
+                SourceCellKey = cellKey
+            };
+            return true;
+        }
+
+        public static int ApplyCellColorsToSelection(object selObj, SniffedCellColors colors)
+        {
+            if (selObj == null || colors == null) return 0;
+            if (!TryResolveActiveTableCells(selObj, out List<dynamic> cells, out _)) return 0;
+
+            int painted = 0;
+            foreach (dynamic cell in cells)
+            {
+                try
+                {
+                    dynamic shp = cell.Shape;
+                    if (colors.HasFill)
+                    {
+                        shp.Fill.Visible = -1;
+                        shp.Fill.Solid();
+                        shp.Fill.ForeColor.RGB = colors.FillOleColor;
+                    }
+                    else
+                    {
+                        shp.Fill.Visible = 0;
+                    }
+
+                    if (colors.ApplyText)
+                    {
+                        dynamic tr = shp.TextFrame2.TextRange;
+                        if (colors.HasTextColor)
+                        {
+                            tr.Font.Fill.Visible = -1;
+                            tr.Font.Fill.Solid();
+                            tr.Font.Fill.ForeColor.RGB = colors.TextOleColor;
+                        }
+                        else
+                        {
+                            try
+                            {
+                                tr.Font.Fill.Visible = -1;
+                                tr.Font.Fill.Solid();
+                                tr.Font.Fill.ForeColor.ObjectThemeColor = 13; // msoThemeColorText1
+                            }
+                            catch { }
+                        }
+                    }
+
+                    painted++;
+                }
+                catch { }
+            }
+            return painted;
+        }
+
+        private static bool TryReadPowerPointCellTextColor(dynamic cellShape, out int oleColor)
+        {
+            oleColor = 0;
+            try
+            {
+                dynamic tr = cellShape.TextFrame2.TextRange;
+                int vis = Convert.ToInt32(tr.Font.Fill.Visible);
+                if (vis == -1)
+                {
+                    int rgb = Convert.ToInt32(tr.Font.Fill.ForeColor.RGB);
+                    if (rgb >= 0 && rgb <= 0xFFFFFF)
+                    {
+                        oleColor = rgb;
+                        return true;
+                    }
+                }
+                else if (vis == -2) // msoTriStateMixed -> sample first run
+                {
+                    try
+                    {
+                        dynamic run1 = tr.Runs[1];
+                        if (Convert.ToInt32(run1.Font.Fill.Visible) == -1)
+                        {
+                            int rgb = Convert.ToInt32(run1.Font.Fill.ForeColor.RGB);
+                            if (rgb >= 0 && rgb <= 0xFFFFFF)
+                            {
+                                oleColor = rgb;
+                                return true;
+                            }
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+
+            try
+            {
+                int legacyRgb = Convert.ToInt32(cellShape.TextFrame.TextRange.Font.Color.RGB);
+                if (legacyRgb >= 0 && legacyRgb <= 0xFFFFFF)
+                {
+                    oleColor = legacyRgb;
+                    return true;
+                }
+            }
+            catch { }
+
+            return false;
+        }
     }
 }

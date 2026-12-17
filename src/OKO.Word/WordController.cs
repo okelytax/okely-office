@@ -23,8 +23,11 @@ namespace OKO.Word
         private readonly TablePresetStore _tablePresets;
         private readonly AlignmentCycleEngine _alignmentCycle = new AlignmentCycleEngine(OfficeHostKind.Word);
         private readonly WordTableAndBulletCommands _tableAndBullet;
+        private readonly CellColorPainterState _cellPainter = new CellColorPainterState();
 
         private IRibbonUI _ribbon;
+        private ComEventSubscription _wordSelectionEventSub;
+        private bool _isPaintingCellColors;
         private bool _colorText = true;
         private bool _colorFill = false;
 
@@ -65,7 +68,144 @@ namespace OKO.Word
 
         public void CleanupHostHooks()
         {
+            DisarmCellColorPainter();
             _ribbon = null;
+        }
+
+        // ---- Cell Colour Painter (one-shot Fill / Fill + Text) ----
+
+        public bool GetCellColorPaintPressed(string tag)
+        {
+            return _cellPainter.IsPressed(ParseCellPaintMode(tag));
+        }
+
+        public string GetCellColorPaintSupertip(string tag)
+        {
+            return _cellPainter.GetSupertip(ParseCellPaintMode(tag), tableOnlyHost: true);
+        }
+
+        public void ToggleCellColorPainter(string tag, bool pressed)
+        {
+            CellColorPaintMode mode = ParseCellPaintMode(tag);
+            if (!pressed)
+            {
+                // Graceful two-click fallback when COM WindowSelectionChange could not be advised
+                if (_cellPainter.IsArmed && !_cellPainter.IsAutoPasteHooked && _cellPainter.ActiveMode == mode)
+                {
+                    if (TryGetSelection(out dynamic fallbackSel, out _))
+                    {
+                        bool inTable = WordTableFormatBridge.TryGetActiveTableCellKey(fallbackSel, out string key);
+                        CellColorSelectionDecision dec = _cellPainter.EvaluateSelectionChange(inTable, key, out SniffedCellColors colorsToApply);
+                        if (dec == CellColorSelectionDecision.ApplyAndDisarm && colorsToApply != null)
+                        {
+                            DisposeWordSelectionEventSub();
+                            ApplyWordCellColorsSafely(fallbackSel, colorsToApply);
+                            InvalidateCellPaintControls();
+                            return;
+                        }
+                    }
+                }
+                DisarmCellColorPainter();
+                return;
+            }
+
+            DisposeWordSelectionEventSub();
+            _cellPainter.Disarm();
+
+            if (!TryGetSelection(out dynamic sel, out _))
+            {
+                InvalidateCellPaintControls();
+                UiPrompts.ShowWarning("OKO - Cell Colour Painter", "Open a document and place the cursor inside a table cell first.");
+                return;
+            }
+
+            if (!WordTableFormatBridge.TrySniffActiveCellColors(sel, mode, out SniffedCellColors sniffed, out string error))
+            {
+                InvalidateCellPaintControls();
+                UiPrompts.ShowWarning("OKO - Cell Colour Painter", error ?? "Place the cursor inside a table cell first.");
+                return;
+            }
+
+            _wordSelectionEventSub = ComEventSubscription.TryAdvise(
+                _app,
+                WordSelectionEventsSink.ApplicationEvents4Guid,
+                new WordSelectionEventsSink(OnWordWindowSelectionChange));
+            _cellPainter.Arm(sniffed, autoPasteHooked: _wordSelectionEventSub != null);
+            InvalidateCellPaintControls();
+        }
+
+        internal void OnWordWindowSelectionChange(object selObj)
+        {
+            if (_isPaintingCellColors || !_cellPainter.IsArmed) return;
+
+            dynamic sel = selObj;
+            if (sel == null)
+            {
+                TryGetSelection(out sel, out _);
+            }
+
+            bool inTable = WordTableFormatBridge.TryGetActiveTableCellKey(sel, out string targetKey);
+            CellColorSelectionDecision decision = _cellPainter.EvaluateSelectionChange(inTable, targetKey, out SniffedCellColors colorsToApply);
+            if (decision == CellColorSelectionDecision.Inactive || decision == CellColorSelectionDecision.IgnoreSameCell)
+            {
+                return;
+            }
+
+            // Unadvise immediately before mutating so COM re-entrancy or errors cannot leave a stuck hook.
+            DisposeWordSelectionEventSub();
+
+            if (decision == CellColorSelectionDecision.ApplyAndDisarm && colorsToApply != null)
+            {
+                ApplyWordCellColorsSafely(sel, colorsToApply);
+            }
+
+            InvalidateCellPaintControls();
+        }
+
+        private void ApplyWordCellColorsSafely(dynamic sel, SniffedCellColors colors)
+        {
+            _isPaintingCellColors = true;
+            try
+            {
+                RunWithUndo("OKO Paint Cell Colour", () =>
+                {
+                    WordTableFormatBridge.ApplyCellColorsToSelection(sel, colors);
+                });
+            }
+            finally
+            {
+                _isPaintingCellColors = false;
+            }
+        }
+
+        private void DisarmCellColorPainter()
+        {
+            DisposeWordSelectionEventSub();
+            _cellPainter.Disarm();
+            InvalidateCellPaintControls();
+        }
+
+        private void DisposeWordSelectionEventSub()
+        {
+            ComEventSubscription sub = _wordSelectionEventSub;
+            _wordSelectionEventSub = null;
+            if (sub != null)
+            {
+                try { sub.Dispose(); } catch { }
+            }
+        }
+
+        private void InvalidateCellPaintControls()
+        {
+            try { _ribbon?.InvalidateControl("tglWordPaintCellFill"); } catch { }
+            try { _ribbon?.InvalidateControl("tglWordPaintCellFillText"); } catch { }
+        }
+
+        private static CellColorPaintMode ParseCellPaintMode(string tag)
+        {
+            return string.Equals(tag, "FillAndText", StringComparison.OrdinalIgnoreCase)
+                ? CellColorPaintMode.FillAndText
+                : CellColorPaintMode.FillOnly;
         }
 
         public void SetColorTextMode(bool pressed) { _colorText = pressed; InvalidateRibbon(); }
@@ -727,6 +867,18 @@ namespace OKO.Word
                     case "Tool": ExecuteToolAction(arg); return "OK";
                     case "TablePreset": ExecuteTablePresetAction(arg); return "OK";
                     case "GetTableMenu": return GetTablePresetsMenuXml(string.IsNullOrEmpty(arg) ? "autoWd" : arg);
+                    case "PaintCellFill":
+                        ToggleCellColorPainter("FillOnly", !_cellPainter.IsPressed(CellColorPaintMode.FillOnly));
+                        return _cellPainter.IsArmed ? "ARMED" : "DISARMED";
+                    case "PaintCellFillText":
+                        ToggleCellColorPainter("FillAndText", !_cellPainter.IsPressed(CellColorPaintMode.FillAndText));
+                        return _cellPainter.IsArmed ? "ARMED" : "DISARMED";
+                    case "SimulateSelectionChange":
+                        if (TryGetSelection(out dynamic sSel, out _)) OnWordWindowSelectionChange((object)sSel);
+                        else OnWordWindowSelectionChange(null);
+                        return _cellPainter.IsArmed ? "ARMED" : "DISARMED";
+                    case "GetCellPainterState":
+                        return _cellPainter.IsArmed ? ("ARMED:" + _cellPainter.ActiveMode) : "IDLE";
                     default: return "UNKNOWN:" + commandId;
                 }
             }

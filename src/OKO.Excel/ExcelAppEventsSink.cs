@@ -47,7 +47,7 @@ namespace OKO.Excel
 
         public void SheetSelectionChange(object sh, object target)
         {
-            try { _controller.OnHostSelectionOrContextChanged(); } catch { }
+            try { _controller.OnSheetSelectionChanged(sh, target); } catch { }
         }
 
         public void SheetBeforeRightClick(object sh, object target, ref bool cancel)

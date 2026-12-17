@@ -28,8 +28,11 @@ namespace OKO.PowerPoint
         private readonly TablePresetStore _tablePresets;
         private readonly AlignmentCycleEngine _alignmentCycle = new AlignmentCycleEngine(OfficeHostKind.PowerPoint);
         private readonly PowerPointTableAndBulletCommands _commands;
+        private readonly CellColorPainterState _cellPainter = new CellColorPainterState();
 
         private IRibbonUI _ribbon;
+        private ComEventSubscription _pptSelectionEventSub;
+        private bool _isPaintingCellColors;
         private bool _colorText = true;
         private bool _colorFill = false;
 
@@ -67,8 +70,157 @@ namespace OKO.PowerPoint
         public void InvalidateRibbon() { try { _ribbon?.Invalidate(); } catch { } }
         public void CleanupHostHooks()
         {
+            DisarmCellColorPainter();
             // Do not call Marshal.ReleaseComObject on shared Office IRibbonUI RCWs in the default AppDomain.
             _ribbon = null;
+        }
+
+        // ---- Cell Colour Painter (one-shot Fill / Fill + Text) ----
+
+        public bool GetCellColorPaintPressed(string tag)
+        {
+            return _cellPainter.IsPressed(ParseCellPaintMode(tag));
+        }
+
+        public string GetCellColorPaintSupertip(string tag)
+        {
+            return _cellPainter.GetSupertip(ParseCellPaintMode(tag), tableOnlyHost: true);
+        }
+
+        public void ToggleCellColorPainter(string tag, bool pressed)
+        {
+            CellColorPaintMode mode = ParseCellPaintMode(tag);
+            if (!pressed)
+            {
+                if (_cellPainter.IsArmed && !_cellPainter.IsAutoPasteHooked && _cellPainter.ActiveMode == mode)
+                {
+                    if (TryGetActiveSelection(out dynamic fallbackSel))
+                    {
+                        bool inTable = PowerPointTableFormatBridge.TryResolveActiveTableCells((object)fallbackSel, out _, out string key);
+                        CellColorSelectionDecision dec = _cellPainter.EvaluateSelectionChange(inTable, key, out SniffedCellColors colorsToApply);
+                        if (dec == CellColorSelectionDecision.ApplyAndDisarm && colorsToApply != null)
+                        {
+                            DisposePptSelectionEventSub();
+                            ApplyPptCellColorsSafely(fallbackSel, colorsToApply);
+                            InvalidateCellPaintControls();
+                            return;
+                        }
+                    }
+                }
+                DisarmCellColorPainter();
+                return;
+            }
+
+            DisposePptSelectionEventSub();
+            _cellPainter.Disarm();
+
+            if (!TryGetActiveSelection(out dynamic sel))
+            {
+                InvalidateCellPaintControls();
+                UiPrompts.ShowWarning("OKO - Cell Colour Painter", "Open a presentation and click inside a table cell first.");
+                return;
+            }
+
+            if (!PowerPointTableFormatBridge.TrySniffActiveCellColors((object)sel, mode, out SniffedCellColors sniffed, out string error))
+            {
+                InvalidateCellPaintControls();
+                UiPrompts.ShowWarning("OKO - Cell Colour Painter", error ?? "Click inside a specific table cell first.");
+                return;
+            }
+
+            _pptSelectionEventSub = ComEventSubscription.TryAdvise(
+                _app,
+                PowerPointAppEventsSink.EApplicationGuid,
+                new PowerPointAppEventsSink(OnPowerPointWindowSelectionChange));
+            _cellPainter.Arm(sniffed, autoPasteHooked: _pptSelectionEventSub != null);
+            InvalidateCellPaintControls();
+        }
+
+        internal void OnPowerPointWindowSelectionChange(object selObj)
+        {
+            if (_isPaintingCellColors || !_cellPainter.IsArmed) return;
+
+            dynamic sel = selObj;
+            if (sel == null)
+            {
+                TryGetActiveSelection(out sel);
+            }
+
+            bool inTable = PowerPointTableFormatBridge.TryResolveActiveTableCells((object)sel, out _, out string targetKey);
+            CellColorSelectionDecision decision = _cellPainter.EvaluateSelectionChange(inTable, targetKey, out SniffedCellColors colorsToApply);
+            if (decision == CellColorSelectionDecision.Inactive || decision == CellColorSelectionDecision.IgnoreSameCell)
+            {
+                return;
+            }
+
+            // Unadvise immediately before mutating so COM re-entrancy or errors cannot leave a stuck hook.
+            DisposePptSelectionEventSub();
+
+            if (decision == CellColorSelectionDecision.ApplyAndDisarm && colorsToApply != null)
+            {
+                ApplyPptCellColorsSafely(sel, colorsToApply);
+            }
+
+            InvalidateCellPaintControls();
+        }
+
+        private bool TryGetActiveSelection(out dynamic sel)
+        {
+            sel = null;
+            try
+            {
+                if (_app == null || Convert.ToInt32(_app.Presentations.Count) == 0 || _app.ActiveWindow == null) return false;
+                sel = _app.ActiveWindow.Selection;
+                return sel != null;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private void ApplyPptCellColorsSafely(dynamic sel, SniffedCellColors colors)
+        {
+            _isPaintingCellColors = true;
+            try
+            {
+                StartUndo();
+                PowerPointTableFormatBridge.ApplyCellColorsToSelection((object)sel, colors);
+            }
+            finally
+            {
+                _isPaintingCellColors = false;
+            }
+        }
+
+        private void DisarmCellColorPainter()
+        {
+            DisposePptSelectionEventSub();
+            _cellPainter.Disarm();
+            InvalidateCellPaintControls();
+        }
+
+        private void DisposePptSelectionEventSub()
+        {
+            ComEventSubscription sub = _pptSelectionEventSub;
+            _pptSelectionEventSub = null;
+            if (sub != null)
+            {
+                try { sub.Dispose(); } catch { }
+            }
+        }
+
+        private void InvalidateCellPaintControls()
+        {
+            try { _ribbon?.InvalidateControl("tglPptPaintCellFill"); } catch { }
+            try { _ribbon?.InvalidateControl("tglPptPaintCellFillText"); } catch { }
+        }
+
+        private static CellColorPaintMode ParseCellPaintMode(string tag)
+        {
+            return string.Equals(tag, "FillAndText", StringComparison.OrdinalIgnoreCase)
+                ? CellColorPaintMode.FillAndText
+                : CellColorPaintMode.FillOnly;
         }
 
         public void SetColorTextMode(bool pressed) { _colorText = pressed; InvalidateRibbon(); }
@@ -654,6 +806,18 @@ namespace OKO.PowerPoint
                     case "Tool": ExecuteToolAction(arg); return "OK";
                     case "TablePreset": ExecuteTablePresetAction(arg); return "OK";
                     case "GetTableMenu": return GetTablePresetsMenuXml(string.IsNullOrEmpty(arg) ? "autoPpt" : arg);
+                    case "PaintCellFill":
+                        ToggleCellColorPainter("FillOnly", !_cellPainter.IsPressed(CellColorPaintMode.FillOnly));
+                        return _cellPainter.IsArmed ? "ARMED" : "DISARMED";
+                    case "PaintCellFillText":
+                        ToggleCellColorPainter("FillAndText", !_cellPainter.IsPressed(CellColorPaintMode.FillAndText));
+                        return _cellPainter.IsArmed ? "ARMED" : "DISARMED";
+                    case "SimulateSelectionChange":
+                        if (TryGetActiveSelection(out dynamic sSel)) OnPowerPointWindowSelectionChange((object)sSel);
+                        else OnPowerPointWindowSelectionChange(null);
+                        return _cellPainter.IsArmed ? "ARMED" : "DISARMED";
+                    case "GetCellPainterState":
+                        return _cellPainter.IsArmed ? ("ARMED:" + _cellPainter.ActiveMode) : "IDLE";
                     default: return "UNKNOWN:" + commandId;
                 }
             }

@@ -57,6 +57,9 @@
             <menuSeparator id="homeSepReplace" title="Format Replacement" />
             <toggleButton id="homeTglReplaceMatching" label="Replace matching formats" getPressed="GetReplaceMatchingPressed" onAction="OnReplaceMatchingToggle" />
             <toggleButton id="homeTglReplaceAllSheets" label="All sheets" getPressed="GetReplaceAllSheetsPressed" onAction="OnReplaceAllSheetsToggle" getEnabled="GetReplaceMatchingPressed" />
+            <menuSeparator id="homeSepCellPaint" title="Cell Colour Painter" />
+            <toggleButton id="homeMorePaintCellFill" label="Cell Fill" imageMso="ShapeFillColorPicker" tag="FillOnly" getPressed="GetCellColorPaintPressed" onAction="OnCellColorPaintToggle" screentip="Paint Cell Fill" getSupertip="GetCellColorPaintSupertip" />
+            <toggleButton id="homeMorePaintCellFillText" label="Fill + Text" imageMso="FormatPainter" tag="FillAndText" getPressed="GetCellColorPaintPressed" onAction="OnCellColorPaintToggle" screentip="Paint Cell Fill &amp; Text" getSupertip="GetCellColorPaintSupertip" />
           </menu>
         </group>
         <group id="okoHomeColors" getLabel="GetProfileGroupLabel" getVisible="GetBrandProfileVisible" insertAfterMso="GroupStyles">
@@ -216,6 +219,12 @@
           <button id="btnTopRight" label="Top Right" imageMso="AlignRight" onAction="OnAlignAction" tag="TopRight" screentip="Right (cycles vertical)" supertip="Right-align cells and cycle vertical alignment (Top, Middle, Bottom)." />
           <button id="btnFirstLRestR" label="1st L / Rest R" imageMso="AlignJustify" onAction="OnAlignAction" tag="FirstLRestR" screentip="First column Left, rest Right" supertip="Left-align the first column of the selection and right-align all remaining columns (top-aligned)." />
           <button id="btnFirstLRestRLastL" label="1st L / Rest R / Last L" imageMso="AlignJustify" onAction="OnAlignAction" tag="FirstLRestRLastL" screentip="First &amp; last columns Left, middle Right" supertip="Left-align the first and last columns (e.g. labels + notes) and right-align all middle columns." />
+        </group>
+
+        <!-- Cell Paint (one-shot fill / fill + text colour painter) -->
+        <group id="grpCellPaint" label="Cell Paint">
+          <toggleButton id="tglExcelPaintCellFill" label="Cell Fill" size="large" imageMso="ShapeFillColorPicker" tag="FillOnly" getPressed="GetCellColorPaintPressed" onAction="OnCellColorPaintToggle" screentip="Paint Cell Fill" getSupertip="GetCellColorPaintSupertip" />
+          <toggleButton id="tglExcelPaintCellFillText" label="Fill + Text" size="large" imageMso="FormatPainter" tag="FillAndText" getPressed="GetCellColorPaintPressed" onAction="OnCellColorPaintToggle" screentip="Paint Cell Fill &amp; Text" getSupertip="GetCellColorPaintSupertip" />
         </group>
 
         <!-- Profile Colours (Text/Fill mode inline with swatches; hidden until a valid external profile is installed) -->

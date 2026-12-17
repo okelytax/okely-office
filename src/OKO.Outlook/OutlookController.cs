@@ -186,6 +186,7 @@ namespace OKO.Outlook
 
         public void CleanupHostHooks()
         {
+            _editorCommands.DisarmCellColorPainter();
             _explorerEvents.Dispose();
             // Do not call Marshal.ReleaseComObject on shared Office IRibbonUI RCWs in the default AppDomain.
             _ribbons.Clear();
@@ -235,6 +236,26 @@ namespace OKO.Outlook
                 catch
                 {
                     _ribbons.RemoveAt(i);
+                }
+            }
+        }
+
+        public void InvalidateCellPaintControls()
+        {
+            string[] ids = { "tglOlPaintCellFill", "tglOlPaintCellFillText", "tglExpPaintCellFill", "tglExpPaintCellFillText" };
+            for (int i = _ribbons.Count - 1; i >= 0; i--)
+            {
+                IRibbonUI r = _ribbons[i];
+                bool anySucceeded = false;
+                for (int j = 0; j < ids.Length; j++)
+                {
+                    try { r.InvalidateControl(ids[j]); anySucceeded = true; }
+                    catch { }
+                }
+                if (!anySucceeded)
+                {
+                    try { r.Invalidate(); }
+                    catch { _ribbons.RemoveAt(i); }
                 }
             }
         }
@@ -900,6 +921,9 @@ namespace OKO.Outlook
         public void ExecuteDraftAction(string tag, object context) => _draftFormatter.Execute(tag, context);
         public void ExecuteEditorAction(string tag, object context) => _editorCommands.ExecuteEditorAction(tag, context);
         public void ExecuteTablePresetAction(string tag, object context) => _editorCommands.ExecuteTablePresetAction(tag, context);
+        public void ToggleCellColorPainter(string tag, bool pressed, object context) => _editorCommands.ToggleCellColorPainter(tag, pressed, context);
+        public bool GetCellColorPaintPressed(string tag, object context) => _editorCommands.GetCellColorPaintPressed(tag, context);
+        public string GetCellColorPaintSupertip(string tag, object context) => _editorCommands.GetCellColorPaintSupertip(tag, context);
         public string GetTablePresetsMenuXml(string idPrefix) =>
             WordTableFormatBridge.BuildTablePresetsMenuXml(_tablePresets, TableHostKind.Outlook, "OnTablePresetAction", idPrefix);
         public void ApplyBuiltInExecutiveTable(dynamic tbl, string fontFamily, float bodySizePt) =>
@@ -959,6 +983,17 @@ namespace OKO.Outlook
                     case "Editor": ExecuteEditorAction(arg, ctx); return "OK";
                     case "TablePreset": ExecuteTablePresetAction(arg, ctx); return "OK";
                     case "GetTableMenu": return GetTablePresetsMenuXml(string.IsNullOrEmpty(arg) ? "autoOl" : arg);
+                    case "PaintCellFill":
+                        ToggleCellColorPainter("FillOnly", !GetCellColorPaintPressed("FillOnly", ctx), ctx);
+                        return _editorCommands.IsCellColorPaintArmed ? "ARMED" : "DISARMED";
+                    case "PaintCellFillText":
+                        ToggleCellColorPainter("FillAndText", !GetCellColorPaintPressed("FillAndText", ctx), ctx);
+                        return _editorCommands.IsCellColorPaintArmed ? "ARMED" : "DISARMED";
+                    case "SimulateSelectionChange":
+                        _editorCommands.OnWordEditorSelectionChange(contextObj);
+                        return _editorCommands.IsCellColorPaintArmed ? "ARMED" : "DISARMED";
+                    case "GetCellPainterState":
+                        return _editorCommands.IsCellColorPaintArmed ? ("ARMED:" + _editorCommands.ActiveCellColorPaintMode) : "IDLE";
                     case "ClearTaskbarBadge": ExecuteClearTaskbarBadge(ctx); return "OK";
                     case "Margin": ExecuteMarginAction(arg, ctx); return "OK";
                     case "Bullet": ExecuteBulletAction(arg, ctx); return "OK";

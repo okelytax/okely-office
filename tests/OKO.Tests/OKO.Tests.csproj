@@ -30,6 +30,7 @@
     <Compile Include="ExcelCoreTests.cs" />
     <Compile Include="OutlookCoreTests.cs" />
     <Compile Include="TableFormatTests.cs" />
+    <Compile Include="CellColorPainterTests.cs" />
     <Compile Include="ApprovedFixTests.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

@@ -59,6 +59,9 @@
             <button id="btnExpCopyTableFmt" label="Copy Format" onAction="OnTablePresetAction" tag="CopyTableFormat" screentip="Copy Table Format" supertip="Sniff applied borders, fills, banding, padding, Total Row, and First Column from the selected table." />
             <button id="btnExpPasteTableFmt" label="Paste Format" onAction="OnTablePresetAction" tag="PasteTableFormat" screentip="Paste Table Format" supertip="Apply the last copied table format to the target table in one undoable step." />
             <button id="btnExpSetDefaultTable" label="Set Default..." onAction="OnTablePresetAction" tag="SetDefaultTable" screentip="Set Default Table" supertip="Choose the default table preset for All programs or individually for Outlook, Word, and PowerPoint." />
+            <menuSeparator id="sepExpCellPaint" title="Cell Colour Painter" />
+            <toggleButton id="tglExpPaintCellFill" label="Cell Fill" imageMso="ShapeFillColorPicker" tag="FillOnly" getPressed="GetCellColorPaintPressed" onAction="OnCellColorPaintToggle" screentip="Paint Cell Fill" getSupertip="GetCellColorPaintSupertip" />
+            <toggleButton id="tglExpPaintCellFillText" label="Fill + Text" imageMso="FormatPainter" tag="FillAndText" getPressed="GetCellColorPaintPressed" onAction="OnCellColorPaintToggle" screentip="Paint Cell Fill &amp; Text" getSupertip="GetCellColorPaintSupertip" />
             <menuSeparator id="sepExpAlign" />
             <button id="btnExpTopLeft" label="Top Left" onAction="OnAlignAction" tag="TopLeft" supertip="Left-align text and set table-cell vertical alignment to Top." />
             <button id="btnExpCentre" label="Centre" onAction="OnAlignAction" tag="Centre" supertip="Centre-align text and set table-cell vertical alignment to Middle." />

@@ -152,5 +152,8 @@ namespace OKO.Word
         public string GetTimeButtonLabel(IRibbonControl control) => Controller.GetTimeButtonLabel();
         public void OnTablePresetAction(IRibbonControl control) => Controller.ExecuteTablePresetAction(control.Tag);
         public string GetTablePresetsMenuXml(IRibbonControl control) => Controller.GetTablePresetsMenuXml(control?.Id ?? "wdTbl");
+        public void OnCellColorPaintToggle(IRibbonControl control, bool pressed) => Controller.ToggleCellColorPainter(control?.Tag, pressed);
+        public bool GetCellColorPaintPressed(IRibbonControl control) => Controller.GetCellColorPaintPressed(control?.Tag);
+        public string GetCellColorPaintSupertip(IRibbonControl control) => Controller.GetCellColorPaintSupertip(control?.Tag);
     }
 }

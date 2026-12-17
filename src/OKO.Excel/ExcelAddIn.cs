@@ -193,6 +193,9 @@ namespace OKO.Excel
         public bool GetColorFillPressed(IRibbonControl control) => Controller.ColorFillMode;
         public void OnColorFillToggle(IRibbonControl control, bool pressed) => Controller.SetColorFillMode(pressed);
         public void OnSwatchAction(IRibbonControl control) => Controller.ApplySwatch(control.Tag);
+        public void OnCellColorPaintToggle(IRibbonControl control, bool pressed) => Controller.ToggleCellColorPainter(control?.Tag, pressed);
+        public bool GetCellColorPaintPressed(IRibbonControl control) => Controller.GetCellColorPaintPressed(control?.Tag);
+        public string GetCellColorPaintSupertip(IRibbonControl control) => Controller.GetCellColorPaintSupertip(control?.Tag);
 
         public void OnConditionalAction(IRibbonControl control) => Controller.ExecuteConditionalFormat(control.Tag);
         public void OnLambdaAction(IRibbonControl control) => Controller.ExecuteLambdaAction(control.Tag);

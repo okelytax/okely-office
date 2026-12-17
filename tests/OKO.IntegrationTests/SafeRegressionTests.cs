@@ -68,6 +68,7 @@ namespace OKO.IntegrationTests
                 Check(ctx, "Excel", "Selection changes reset OKO Formats click toggles, refresh Home/OKO labels, and COM event sinks expose IDispatch", ExcelSelectionChangeResetsTogglesAndComSinksExposeIDispatch);
                 Check(ctx, "Excel", "Copy sheet and cell reference supports single-quotes toggle, multi-area selections, and grouped sheets while keeping formula/link single-area", ExcelCopyReferenceQuoteToggleAndMultiAreaMultiSheet);
                 Check(ctx, "Word", "Template-free Copy/Paste Table Format works across Word, Outlook, and PowerPoint with custom Total Row, First Column, toolbar presets, and per-program defaults", CrossHostTableFormatCopyPastePresetsAndPerHostDefaults);
+                Check(ctx, "AllHosts", "One-shot Cell Fill and Cell Fill + Text auto-painter works across Excel, Word, PowerPoint, and Outlook with COM sink IDispatch and draft/window guards", CellColorPainterWorksAcrossAllFourOfficeAppsAndComSinksExposeIDispatch);
                 Check(ctx, "Word", "D8 Clean Table stays in the selected story", CleanWordStory);
                 Check(ctx, "Word", "D8 Convert stays in a header and protects fields", ConvertWordStory);
                 Check(ctx, "Word", "D9 changing horizontal alignment starts at Top", WordAlignment);
@@ -3408,6 +3409,379 @@ namespace OKO.IntegrationTests
                 object controller = Create("Outlook", "OutlookController", new FakeCom());
                 Call(controller, "ExecuteExportOrApprovalAction", "SafeReplyAll", readInsp);
                 Require(replyAllCalls == 0);
+            }
+        }
+
+        private static void CellColorPainterWorksAcrossAllFourOfficeAppsAndComSinksExposeIDispatch()
+        {
+            // 1. Verify Word & PowerPoint selection event sinks expose BOTH their documented event IID and IDispatch
+            var wordSink = new WordSelectionEventsSink(_ => { });
+            RequireComSinkExposesEventAndDispatch(wordSink, WordSelectionEventsSink.ApplicationEvents4Guid);
+
+            object pptSink = Activator.CreateInstance(
+                TypeFor("PowerPoint", "PowerPointAppEventsSink"),
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance,
+                null,
+                new object[] { (Action<object>)(_ => { }) },
+                null);
+            RequireComSinkExposesEventAndDispatch(pptSink, new Guid("914934C2-5A91-11CF-8700-00AA0060263B"));
+
+            // 2. Verify Ribbon XML toggleButtons exist and validate across all 5 ribbons
+            XNamespace ns = "http://schemas.microsoft.com/office/2009/07/customui";
+            string excelXml = (string)Call(Create("Excel", "ExcelAddIn"), "GetRibbonXml");
+            string wordXml = (string)Call(Create("Word", "WordAddIn"), "GetRibbonXml");
+            string pptXml = (string)Call(Create("PowerPoint", "PowerPointAddIn"), "GetRibbonXml");
+            object olAddIn = Create("Outlook", "OutlookAddIn");
+            string olCmpXml = (string)Call(olAddIn, "GetCustomUI", "Microsoft.Outlook.Mail.Compose");
+            string olExpXml = (string)Call(olAddIn, "GetCustomUI", "Microsoft.Outlook.Explorer");
+
+            foreach (string rx in new[] { excelXml, wordXml, pptXml, olCmpXml, olExpXml })
+            {
+                IntegrationContext.ValidateRibbonXml(rx);
+                var doc = XDocument.Parse(rx);
+                Require(doc.Descendants(ns + "toggleButton").Any(t =>
+                    (string)t.Attribute("tag") == "FillOnly" &&
+                    (string)t.Attribute("onAction") == "OnCellColorPaintToggle" &&
+                    (string)t.Attribute("getPressed") == "GetCellColorPaintPressed"));
+                Require(doc.Descendants(ns + "toggleButton").Any(t =>
+                    (string)t.Attribute("tag") == "FillAndText" &&
+                    (string)t.Attribute("onAction") == "OnCellColorPaintToggle" &&
+                    (string)t.Attribute("getPressed") == "GetCellColorPaintPressed"));
+            }
+
+            // Excel has dedicated grpCellPaint + Home -> More mirror; Outlook Compose gates painter via GetDraftFormatEnabled
+            var exDoc = XDocument.Parse(excelXml);
+            Require(exDoc.Descendants(ns + "group").Any(g => (string)g.Attribute("id") == "grpCellPaint"));
+            Require(exDoc.Descendants(ns + "toggleButton").Any(t => (string)t.Attribute("id") == "homeMorePaintCellFill"));
+            Require(exDoc.Descendants(ns + "toggleButton").Any(t => (string)t.Attribute("id") == "homeMorePaintCellFillText"));
+            var olCmpDoc = XDocument.Parse(olCmpXml);
+            Require(olCmpDoc.Descendants(ns + "toggleButton").Single(t => (string)t.Attribute("id") == "tglOlPaintCellFill").Attribute("getEnabled")?.Value == "GetDraftFormatEnabled");
+            Require(olCmpDoc.Descendants(ns + "toggleButton").Single(t => (string)t.Attribute("id") == "tglOlPaintCellFillText").Attribute("getEnabled")?.Value == "GetDraftFormatEnabled");
+
+            int navyOle = ColorPalette.ToOleColor(System.Drawing.Color.FromArgb(0x1E, 0x3A, 0x5F));
+            int lightOle = ColorPalette.ToOleColor(System.Drawing.Color.FromArgb(0xED, 0xF2, 0xF7));
+            int whiteOle = ColorPalette.ToOleColor(System.Drawing.Color.White);
+            int inkOle = ColorPalette.ToOleColor(System.Drawing.Color.FromArgb(0x11, 0x18, 0x27));
+
+            // 3. EXCEL: DisplayFormat sniffing (e.g. Excel Table Style), FillOnly vs FillAndText, No Fill clearing, same-cell ignore, auto-disarm
+            {
+                var wb = new FakeCom().Value("Name", "PaintBook.xlsx");
+                var ws = new FakeCom().Value("Name", "Sheet1").Value("Parent", wb);
+                var win = new FakeCom();
+
+                FakeCom MakeExcelCell(string addr, int directPat, int directFill, int dispPat, int dispFill, int directText, int dispText)
+                {
+                    var directInt = new FakeCom().Value("Pattern", directPat).Value("ColorIndex", directPat).Value("Color", directFill);
+                    var directFnt = new FakeCom().Value("Color", directText).Value("ColorIndex", 1);
+                    var dispInt = new FakeCom().Value("Pattern", dispPat).Value("ColorIndex", dispPat).Value("Color", dispFill);
+                    var dispFnt = new FakeCom().Value("Color", dispText).Value("ColorIndex", 1);
+                    var dispFmt = new FakeCom().Value("Interior", dispInt).Value("Font", dispFnt);
+                    var cell = new FakeCom()
+                        .Value("Address", addr)
+                        .Value("Worksheet", ws)
+                        .Value("Interior", directInt)
+                        .Value("Font", directFnt)
+                        .Value("DisplayFormat", dispFmt);
+                    cell.Value("Areas", new FakeList(cell));
+                    cell.Value("Cells", new FakeCom { OnIndex = _ => cell });
+                    return cell;
+                }
+
+                // A1 simulates an Excel Table styled header: direct Interior is xlNone (-4142), DisplayFormat shows Navy + White
+                var cellA1 = MakeExcelCell("$A$1", -4142, whiteOle, 1, navyOle, inkOle, whiteOle);
+                var cellB1 = MakeExcelCell("$B$1", 1, lightOle, 1, lightOle, inkOle, inkOle);
+                var cellC1 = MakeExcelCell("$C$1", -4142, whiteOle, -4142, whiteOle, inkOle, inkOle);
+
+                var app = new FakeCom().Value("ActiveWorkbook", wb).Value("ActiveWindow", win).Value("Selection", cellA1);
+                object excelCtrl = Create("Excel", "ExcelController", app);
+                var spy = new RibbonSpy();
+                Call(excelCtrl, "OnRibbonLoad", spy);
+
+                // Arm FillOnly on A1 -> same-cell event keeps armed -> click B1 pastes Navy fill ONLY and auto-disarms
+                Call(excelCtrl, "ToggleCellColorPainter", "FillOnly", true);
+                Require((bool)Call(excelCtrl, "GetCellColorPaintPressed", "FillOnly"));
+                Require(((string)Call(excelCtrl, "GetCellColorPaintSupertip", "FillOnly")).Contains("#1E3A5F"));
+                Call(excelCtrl, "OnSheetSelectionChanged", ws, cellA1); // same cell ignored
+                Require((bool)Call(excelCtrl, "GetCellColorPaintPressed", "FillOnly"));
+
+                app.Values["Selection"] = cellB1;
+                Call(excelCtrl, "OnSheetSelectionChanged", ws, cellB1);
+                Require(!(bool)Call(excelCtrl, "GetCellColorPaintPressed", "FillOnly"));
+                Require(Convert.ToInt32(((FakeCom)cellB1.Values["Interior"]).Values["Pattern"]) == 1);
+                Require(Convert.ToInt32(((FakeCom)cellB1.Values["Interior"]).Values["Color"]) == navyOle);
+                Require(Convert.ToInt32(((FakeCom)cellB1.Values["Font"]).Values["Color"]) == inkOle); // text untouched!
+
+                // Arm FillAndText on A1 -> click B1 pastes Navy fill AND White text!
+                app.Values["Selection"] = cellA1;
+                Call(excelCtrl, "ToggleCellColorPainter", "FillAndText", true);
+                Require((bool)Call(excelCtrl, "GetCellColorPaintPressed", "FillAndText"));
+                app.Values["Selection"] = cellB1;
+                Call(excelCtrl, "OnSheetSelectionChanged", ws, cellB1);
+                Require(!(bool)Call(excelCtrl, "GetCellColorPaintPressed", "FillAndText"));
+                Require(Convert.ToInt32(((FakeCom)cellB1.Values["Interior"]).Values["Color"]) == navyOle);
+                Require(Convert.ToInt32(((FakeCom)cellB1.Values["Font"]).Values["Color"]) == whiteOle);
+
+                // Arm FillOnly on C1 (No Fill!) -> click B1 clears B1 fill to xlNone (-4142) without touching text!
+                app.Values["Selection"] = cellC1;
+                Call(excelCtrl, "ToggleCellColorPainter", "FillOnly", true);
+                app.Values["Selection"] = cellB1;
+                Call(excelCtrl, "OnSheetSelectionChanged", ws, cellB1);
+                Require(Convert.ToInt32(((FakeCom)cellB1.Values["Interior"]).Values["Pattern"]) == -4142);
+                Require(Convert.ToInt32(((FakeCom)cellB1.Values["Font"]).Values["Color"]) == whiteOle);
+            }
+
+            // 4. WORD: Style-inherited XML fallback sniffing, single-cell targeting, same-cell ignore, non-table cancel
+            {
+                const string styledWordXml = @"<?xml version=""1.0"" encoding=""UTF-8""?>
+<pkg:package xmlns:pkg=""http://schemas.microsoft.com/office/2006/xmlPackage"">
+  <pkg:part pkg:name=""/word/styles.xml"" pkg:contentType=""application/xml"">
+    <pkg:xmlData>
+      <w:styles xmlns:w=""http://schemas.openxmlformats.org/wordprocessingml/2006/main"">
+        <w:style w:type=""table"" w:styleId=""CorpTbl"">
+          <w:tblStylePr w:type=""firstRow"">
+            <w:tcPr><w:shd w:val=""clear"" w:fill=""1E3A5F""/></w:tcPr>
+            <w:rPr><w:color w:val=""FFFFFF""/></w:rPr>
+          </w:tblStylePr>
+        </w:style>
+      </w:styles>
+    </pkg:xmlData>
+  </pkg:part>
+  <pkg:part pkg:name=""/word/document.xml"" pkg:contentType=""application/xml"">
+    <pkg:xmlData>
+      <w:document xmlns:w=""http://schemas.openxmlformats.org/wordprocessingml/2006/main"">
+        <w:body>
+          <w:tbl>
+            <w:tblPr><w:tblStyle w:val=""CorpTbl""/><w:tblLook w:firstRow=""1""/></w:tblPr>
+            <w:tr><w:tc><w:p><w:r><w:t>H1</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>H2</w:t></w:r></w:p></w:tc></w:tr>
+            <w:tr><w:tc><w:p><w:r><w:t>B1</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>B2</w:t></w:r></w:p></w:tc></w:tr>
+          </w:tbl>
+        </w:body>
+      </w:document>
+    </pkg:xmlData>
+  </pkg:part>
+</pkg:package>";
+
+                FakeCom MakeWordCell(int r, int c, int bgOle, int textOle)
+                {
+                    var shading = new FakeCom().Value("Texture", 0).Value("BackgroundPatternColor", bgOle);
+                    var font = new FakeCom().Value("Color", textOle);
+                    var range = new FakeCom().Value("Font", font).Value("Characters", new FakeList());
+                    return new FakeCom().Value("RowIndex", r).Value("ColumnIndex", c).Value("Shading", shading).Value("Range", range);
+                }
+
+                // R1C1 reports wdColorAutomatic (-16777216) in COM because colour comes from Word Table Style -> XML fallback resolves Navy + White!
+                var c11 = MakeWordCell(1, 1, -16777216, -16777216);
+                var c21 = MakeWordCell(2, 1, lightOle, inkOle);
+                var c22 = MakeWordCell(2, 2, lightOle, inkOle);
+                var tbl = new FakeCom().Value("Range", new FakeCom().Value("Start", 10).Value("WordOpenXML", styledWordXml));
+                var doc = new FakeCom().Value("Name", "Doc1.docx");
+
+                FakeCom MakeWordSel(bool inTable, FakeCom cell)
+                {
+                    var info = new FakeCom { OnIndex = _ => inTable };
+                    var s = new FakeCom()
+                        .Value("Document", doc)
+                        .Value("Information", info)
+                        .Value("Tables", inTable ? new FakeList(tbl) : new FakeList())
+                        .Value("Cells", inTable && cell != null ? new FakeList(cell) : new FakeList())
+                        .Value("Font", new FakeCom().Value("Color", -16777216));
+                    return s;
+                }
+
+                var win = new FakeCom().Value("Document", doc).Value("Selection", MakeWordSel(true, c11));
+                var undo = new FakeCom().Method("StartCustomRecord", _ => null).Method("EndCustomRecord", _ => null);
+                var wordApp = new FakeCom().Value("Documents", new FakeList(doc)).Value("ActiveWindow", win).Value("UndoRecord", undo);
+                object wordCtrl = Create("Word", "WordController", wordApp);
+
+                // FillOnly from style-inherited R1C1 -> click R2C1 -> ONLY R2C1 fill changes to Navy, R2C1 text stays Ink, R2C2 untouched!
+                Call(wordCtrl, "ToggleCellColorPainter", "FillOnly", true);
+                Require((bool)Call(wordCtrl, "GetCellColorPaintPressed", "FillOnly"));
+                Call(wordCtrl, "OnWordWindowSelectionChange", MakeWordSel(true, c11)); // same cell stays armed
+                Require((bool)Call(wordCtrl, "GetCellColorPaintPressed", "FillOnly"));
+
+                var sel21 = MakeWordSel(true, c21);
+                win.Values["Selection"] = sel21;
+                Call(wordCtrl, "OnWordWindowSelectionChange", sel21);
+                Require(!(bool)Call(wordCtrl, "GetCellColorPaintPressed", "FillOnly"));
+                Require(Convert.ToInt32(((FakeCom)c21.Values["Shading"]).Values["BackgroundPatternColor"]) == navyOle);
+                Require(Convert.ToInt32(((FakeCom)((FakeCom)c21.Values["Range"]).Values["Font"]).Values["Color"]) == inkOle);
+                Require(Convert.ToInt32(((FakeCom)c22.Values["Shading"]).Values["BackgroundPatternColor"]) == lightOle);
+
+                // FillAndText from R1C1 -> click R2C1 -> BOTH fill (Navy) and text (White) applied!
+                win.Values["Selection"] = MakeWordSel(true, c11);
+                Call(wordCtrl, "ToggleCellColorPainter", "FillAndText", true);
+                win.Values["Selection"] = sel21;
+                Call(wordCtrl, "OnWordWindowSelectionChange", sel21);
+                Require(Convert.ToInt32(((FakeCom)c21.Values["Shading"]).Values["BackgroundPatternColor"]) == navyOle);
+                Require(Convert.ToInt32(((FakeCom)((FakeCom)c21.Values["Range"]).Values["Font"]).Values["Color"]) == whiteOle);
+
+                // Clicking outside a table while armed cancels & disarms without painting
+                win.Values["Selection"] = sel21;
+                Call(wordCtrl, "ToggleCellColorPainter", "FillOnly", true);
+                Require((bool)Call(wordCtrl, "GetCellColorPaintPressed", "FillOnly"));
+                var selOutside = MakeWordSel(false, null);
+                win.Values["Selection"] = selOutside;
+                Call(wordCtrl, "OnWordWindowSelectionChange", selOutside);
+                Require(!(bool)Call(wordCtrl, "GetCellColorPaintPressed", "FillOnly"));
+                Require(Convert.ToInt32(((FakeCom)c22.Values["Shading"]).Values["BackgroundPatternColor"]) == lightOle);
+            }
+
+            // 5. POWERPOINT: Single-cell FillOnly, FillAndText, No Fill clearing, and whole-table-border cancel guard
+            {
+                FakeCom MakePptCell(int id, int fillVis, int fillRgb, int textRgb)
+                {
+                    var fillFore = new FakeCom().Value("RGB", fillRgb);
+                    var fill = new FakeCom().Value("Visible", fillVis).Value("ForeColor", fillFore).Method("Solid", _ => null);
+                    var fontFore = new FakeCom().Value("RGB", textRgb);
+                    var fontFill = new FakeCom().Value("Visible", -1).Value("ForeColor", fontFore).Method("Solid", _ => null);
+                    var font = new FakeCom().Value("Fill", fontFill);
+                    var tr = new FakeCom().Value("Font", font);
+                    var tf2 = new FakeCom().Value("TextRange", tr);
+                    var shp = new FakeCom().Value("Id", id).Value("Fill", fill).Value("TextFrame2", tf2);
+                    return new FakeCom().Value("Selected", false).Value("Shape", shp);
+                }
+
+                var p11 = MakePptCell(11, -1, navyOle, whiteOle);
+                var p12 = MakePptCell(12, -1, lightOle, inkOle);
+                var p21 = MakePptCell(21, 0, 0, inkOle); // No Fill!
+                var p22 = MakePptCell(22, -1, lightOle, inkOle);
+                FakeCom[,] grid = { { p11, p12 }, { p21, p22 } };
+                var slide = new FakeCom().Value("SlideID", 256);
+                var pptTbl = new FakeCom()
+                    .Value("Rows", new FakeList(new object(), new object()))
+                    .Value("Columns", new FakeList(new object(), new object()))
+                    .Method("Cell", args => grid[Convert.ToInt32(args[0]) - 1, Convert.ToInt32(args[1]) - 1]);
+                var tblShape = new FakeCom().Value("Id", 7).Value("HasTable", -1).Value("Parent", slide).Value("Table", pptTbl);
+                var pptSel = new FakeCom().Value("Type", 2).Value("HasChildShapeRange", false).Value("ShapeRange", new FakeList(tblShape));
+                var pptWin = new FakeCom().Value("Selection", pptSel);
+                var pptApp = new FakeCom()
+                    .Value("Presentations", new FakeList(new object()))
+                    .Value("ActiveWindow", pptWin)
+                    .Method("StartNewUndoEntry", _ => null);
+                object pptCtrl = Create("PowerPoint", "PowerPointController", pptApp);
+
+                void SelectOnly(FakeCom target)
+                {
+                    foreach (var cell in new[] { p11, p12, p21, p22 }) cell.Values["Selected"] = ReferenceEquals(cell, target);
+                }
+
+                // FillOnly from p11 -> p12: only p12 fill changes to Navy, text stays Ink, p22 untouched
+                SelectOnly(p11);
+                Call(pptCtrl, "ToggleCellColorPainter", "FillOnly", true);
+                Require((bool)Call(pptCtrl, "GetCellColorPaintPressed", "FillOnly"));
+                SelectOnly(p12);
+                Call(pptCtrl, "OnPowerPointWindowSelectionChange", pptSel);
+                Require(!(bool)Call(pptCtrl, "GetCellColorPaintPressed", "FillOnly"));
+                Require(Convert.ToInt32(((FakeCom)((FakeCom)((FakeCom)p12.Values["Shape"]).Values["Fill"]).Values["ForeColor"]).Values["RGB"]) == navyOle);
+                Require(Convert.ToInt32(((FakeCom)((FakeCom)((FakeCom)((FakeCom)((FakeCom)((FakeCom)p12.Values["Shape"]).Values["TextFrame2"]).Values["TextRange"]).Values["Font"]).Values["Fill"]).Values["ForeColor"]).Values["RGB"]) == inkOle);
+                Require(Convert.ToInt32(((FakeCom)((FakeCom)((FakeCom)p22.Values["Shape"]).Values["Fill"]).Values["ForeColor"]).Values["RGB"]) == lightOle);
+
+                // FillAndText from p11 -> p12: both Navy fill and White text applied
+                SelectOnly(p11);
+                Call(pptCtrl, "ToggleCellColorPainter", "FillAndText", true);
+                SelectOnly(p12);
+                Call(pptCtrl, "OnPowerPointWindowSelectionChange", pptSel);
+                Require(Convert.ToInt32(((FakeCom)((FakeCom)((FakeCom)((FakeCom)((FakeCom)((FakeCom)p12.Values["Shape"]).Values["TextFrame2"]).Values["TextRange"]).Values["Font"]).Values["Fill"]).Values["ForeColor"]).Values["RGB"]) == whiteOle);
+
+                // No Fill from p21 -> p12: clears p12 Fill.Visible to 0
+                SelectOnly(p21);
+                Call(pptCtrl, "ToggleCellColorPainter", "FillOnly", true);
+                SelectOnly(p12);
+                Call(pptCtrl, "OnPowerPointWindowSelectionChange", pptSel);
+                Require(Convert.ToInt32(((FakeCom)((FakeCom)p12.Values["Shape"]).Values["Fill"]).Values["Visible"]) == 0);
+
+                // Whole-table selection (no individual cell.Selected) while armed cancels instead of repainting whole table
+                SelectOnly(p11);
+                Call(pptCtrl, "ToggleCellColorPainter", "FillOnly", true);
+                SelectOnly(null);
+                Call(pptCtrl, "OnPowerPointWindowSelectionChange", pptSel);
+                Require(!(bool)Call(pptCtrl, "GetCellColorPaintPressed", "FillOnly"));
+                Require(Convert.ToInt32(((FakeCom)((FakeCom)((FakeCom)p22.Values["Shape"]).Values["Fill"]).Values["ForeColor"]).Values["RGB"]) == lightOle);
+            }
+
+            // 6. CLASSIC OUTLOOK: Single-cell FillAndText, strict cross-window isolation, and post-arm Submitted guard!
+            {
+                FakeCom MakeOlCell(int r, int c, int bgOle, int textOle)
+                {
+                    var shading = new FakeCom().Value("Texture", 0).Value("BackgroundPatternColor", bgOle);
+                    var font = new FakeCom().Value("Color", textOle);
+                    var range = new FakeCom().Value("Font", font).Value("Characters", new FakeList());
+                    return new FakeCom().Value("RowIndex", r).Value("ColumnIndex", c).Value("Shading", shading).Value("Range", range);
+                }
+
+                var olUndo = new FakeCom().Method("StartCustomRecord", _ => null).Method("EndCustomRecord", _ => null);
+                var olWordApp = new FakeCom().Value("UndoRecord", olUndo);
+                var draftA_c11 = MakeOlCell(1, 1, navyOle, whiteOle);
+                var draftA_c12 = MakeOlCell(1, 2, lightOle, inkOle);
+                var draftB_c11 = MakeOlCell(1, 1, lightOle, inkOle);
+
+                var draftATbl = new FakeCom().Value("Range", new FakeCom().Value("Start", 5));
+                var draftBTbl = new FakeCom().Value("Range", new FakeCom().Value("Start", 5));
+                var docA = new FakeCom().Value("Application", olWordApp);
+                var docB = new FakeCom().Value("Application", olWordApp);
+
+                FakeCom MakeOlSel(FakeCom d, FakeCom t, FakeCom cell)
+                {
+                    return new FakeCom()
+                        .Value("Document", d)
+                        .Value("Information", new FakeCom { OnIndex = _ => true })
+                        .Value("Tables", new FakeList(t))
+                        .Value("Cells", new FakeList(cell))
+                        .Value("Font", new FakeCom().Value("Color", -16777216));
+                }
+
+                var winA = new FakeCom().Value("Selection", MakeOlSel(docA, draftATbl, draftA_c11));
+                docA.Values["ActiveWindow"] = winA;
+
+                var store = new FakeCom().Value("StoreID", "S1");
+                var draftsFolder = new FakeCom().Value("Name", "Drafts").Value("EntryID", "DRAFTS-1").Value("StoreID", "S1").Value("Store", store);
+                var outboxFolder = new FakeCom().Value("Name", "Outbox").Value("EntryID", "OUTBOX-1").Value("StoreID", "S1").Value("Store", store);
+                store.Method("GetDefaultFolder", args => Convert.ToInt32(args[0]) == 4 ? outboxFolder : draftsFolder);
+
+                var mailA = new FakeCom()
+                    .Value("Class", 43)
+                    .Value("Sent", false)
+                    .Value("Submitted", false)
+                    .Value("EntryID", "DRAFT-A-1")
+                    .Value("BodyFormat", 2)
+                    .Value("Parent", draftsFolder);
+                var inspA = new FakeCom().Value("Class", 35).Value("CurrentItem", mailA).Value("EditorType", 4).Value("WordEditor", docA);
+                var inspB = new FakeCom().Value("Class", 35);
+
+                var nsObj = new FakeCom().Method("GetDefaultFolder", args => Convert.ToInt32(args[0]) == 4 ? outboxFolder : draftsFolder);
+                var olApp = new FakeCom().Value("Session", nsObj);
+                object olCtrl = Create("Outlook", "OutlookController", olApp);
+
+                // A. Arm FillAndText in draft A -> pressed for inspA, NOT pressed for inspB!
+                Call(olCtrl, "ToggleCellColorPainter", "FillAndText", true, inspA);
+                Require((bool)Call(olCtrl, "GetCellColorPaintPressed", "FillAndText", inspA));
+                Require(!(bool)Call(olCtrl, "GetCellColorPaintPressed", "FillAndText", inspB));
+
+                // Click draftA_c12 in draft A -> applies Navy + White to c12 and disarms
+                var selA12 = MakeOlSel(docA, draftATbl, draftA_c12);
+                winA.Values["Selection"] = selA12;
+                Call(olCtrl, "InvokeCommandForAutomation", "SimulateSelectionChange", "", selA12);
+                Require(!(bool)Call(olCtrl, "GetCellColorPaintPressed", "FillAndText", inspA));
+                Require(Convert.ToInt32(((FakeCom)draftA_c12.Values["Shading"]).Values["BackgroundPatternColor"]) == navyOle);
+                Require(Convert.ToInt32(((FakeCom)((FakeCom)draftA_c12.Values["Range"]).Values["Font"]).Values["Color"]) == whiteOle);
+
+                // B. Cross-window isolation: arm in draft A -> selection event fires in draft B -> disarms & NEVER touches draft B!
+                winA.Values["Selection"] = MakeOlSel(docA, draftATbl, draftA_c11);
+                Call(olCtrl, "ToggleCellColorPainter", "FillOnly", true, inspA);
+                Require((bool)Call(olCtrl, "GetCellColorPaintPressed", "FillOnly", inspA));
+                var selB11 = MakeOlSel(docB, draftBTbl, draftB_c11);
+                Call(olCtrl, "InvokeCommandForAutomation", "SimulateSelectionChange", "", selB11);
+                Require(!(bool)Call(olCtrl, "GetCellColorPaintPressed", "FillOnly", inspA));
+                Require(Convert.ToInt32(((FakeCom)draftB_c11.Values["Shading"]).Values["BackgroundPatternColor"]) == lightOle);
+
+                // C. Post-arm state change guard: arm on draft A -> mail becomes Submitted=true before next click -> blocked!
+                ((FakeCom)draftA_c12.Values["Shading"]).Values["BackgroundPatternColor"] = lightOle;
+                winA.Values["Selection"] = MakeOlSel(docA, draftATbl, draftA_c11);
+                Call(olCtrl, "ToggleCellColorPainter", "FillOnly", true, inspA);
+                mailA.Values["Submitted"] = true;
+                Call(olCtrl, "InvokeCommandForAutomation", "SimulateSelectionChange", "", selA12);
+                Require(!(bool)Call(olCtrl, "GetCellColorPaintPressed", "FillOnly", inspA));
+                Require(Convert.ToInt32(((FakeCom)draftA_c12.Values["Shading"]).Values["BackgroundPatternColor"]) == lightOle);
             }
         }
     }

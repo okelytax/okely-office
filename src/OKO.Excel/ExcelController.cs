@@ -28,6 +28,7 @@ namespace OKO.Excel
         private readonly OkoSettings _settings;
         private readonly ProfileConfig _profile;
         private readonly AlignmentCycleEngine _alignmentCycle = new AlignmentCycleEngine(OfficeHostKind.Excel);
+        private readonly CellColorPainterState _cellPainter = new CellColorPainterState();
         private readonly ExcelFormatCommands _formatCommands;
         private readonly ExcelStyleCommands _styleCommands;
         private readonly ExcelLambdaCommands _lambdaCommands;
@@ -35,6 +36,7 @@ namespace OKO.Excel
         private IRibbonUI _ribbon;
         private ComEventSubscription _appEventsSubscription;
         private ExcelAppEventsSink _appEventsSink;
+        private bool _isPaintingCellColors;
         private object _capturedRightClickTarget;
         private int _capturedRightClickHwnd;
         private string _capturedRightClickSelectionKey;
@@ -109,7 +111,13 @@ namespace OKO.Excel
             "homeThousands", "homeMillions", "homeUnscaled", "homeDecimals", "homeNegatives", "homePercent", "homeZerosMenu", "homeZeroMixed",
             "homeBtnBillions", "homeBtnTrillions", "homeBtnCurrency",
             "btnThousands", "btnMillions", "btnBillions", "btnTrillions", "btnUnscaled", "btnDecimals", "btnDateFormat", "btnNegatives", "btnCurrency", "btnPercent", "mnuZeros", "btnZeroMixed",
-            "homeMoreScopeTableColumn", "homeMoreScopePivot", "moreScopeTableColumn", "moreScopePivot"
+            "homeMoreScopeTableColumn", "homeMoreScopePivot", "moreScopeTableColumn", "moreScopePivot",
+            "tglExcelPaintCellFill", "tglExcelPaintCellFillText", "homeMorePaintCellFill", "homeMorePaintCellFillText"
+        };
+
+        private static readonly string[] CellPaintControlIds =
+        {
+            "tglExcelPaintCellFill", "tglExcelPaintCellFillText", "homeMorePaintCellFill", "homeMorePaintCellFillText"
         };
 
         public void InvalidateRibbon()
@@ -146,6 +154,7 @@ namespace OKO.Excel
         {
             try
             {
+                _cellPainter.Disarm();
                 _capturedRightClickTarget = null;
                 _capturedRightClickHwnd = 0;
                 _capturedRightClickSelectionKey = null;
@@ -159,6 +168,12 @@ namespace OKO.Excel
             catch { }
         }
 
+        public void OnSheetSelectionChanged(object sh, object target)
+        {
+            HandleExcelCellPainterSelectionChange(target);
+            OnHostSelectionOrContextChanged();
+        }
+
         public void OnHostSelectionOrContextChanged()
         {
             _capturedRightClickTarget = null;
@@ -170,6 +185,330 @@ namespace OKO.Excel
             _cfFlagStep = 0;
             _cfScaleStep = 0;
             InvalidateSelectionDynamicControls();
+        }
+
+        // ---- Cell Colour Painter (one-shot Fill / Fill + Text) ----
+
+        public bool GetCellColorPaintPressed(string tag)
+        {
+            return _cellPainter.IsPressed(ParseCellPaintMode(tag));
+        }
+
+        public string GetCellColorPaintSupertip(string tag)
+        {
+            return _cellPainter.GetSupertip(ParseCellPaintMode(tag), tableOnlyHost: false);
+        }
+
+        public void ToggleCellColorPainter(string tag, bool pressed)
+        {
+            CellColorPaintMode mode = ParseCellPaintMode(tag);
+            if (!pressed)
+            {
+                // Graceful two-click fallback if SheetSelectionChange hook is unavailable
+                if (_cellPainter.IsArmed && !_cellPainter.IsAutoPasteHooked && _cellPainter.ActiveMode == mode)
+                {
+                    if (TryGetSelectedRange(out dynamic fallbackRng))
+                    {
+                        string key = BuildRangeCellKey(fallbackRng);
+                        CellColorSelectionDecision dec = _cellPainter.EvaluateSelectionChange(true, key, out SniffedCellColors colorsToApply);
+                        if (dec == CellColorSelectionDecision.ApplyAndDisarm && colorsToApply != null)
+                        {
+                            ApplyExcelCellColorsSafely(fallbackRng, colorsToApply);
+                            InvalidateCellPaintControls();
+                            return;
+                        }
+                    }
+                }
+                _cellPainter.Disarm();
+                InvalidateCellPaintControls();
+                return;
+            }
+
+            _cellPainter.Disarm();
+            if (!TryGetSelectedRange(out dynamic rng))
+            {
+                InvalidateCellPaintControls();
+                UiPrompts.ShowWarning("OKO - Cell Colour Painter", "Select a worksheet cell first.");
+                return;
+            }
+
+            if (!TrySniffExcelCellColors(rng, mode, out SniffedCellColors sniffed))
+            {
+                InvalidateCellPaintControls();
+                UiPrompts.ShowWarning("OKO - Cell Colour Painter", "Could not read fill or text colour from the selected cell.");
+                return;
+            }
+
+            _cellPainter.Arm(sniffed, autoPasteHooked: _appEventsSubscription != null);
+            InvalidateCellPaintControls();
+        }
+
+        private void HandleExcelCellPainterSelectionChange(object targetObj)
+        {
+            if (_isPaintingCellColors || !_cellPainter.IsArmed) return;
+
+            dynamic targetRng = null;
+            if (targetObj != null)
+            {
+                try
+                {
+                    dynamic candidate = targetObj;
+                    var _ = candidate.Areas.Count;
+                    targetRng = candidate;
+                }
+                catch { }
+            }
+            if (targetRng == null)
+            {
+                TryGetSelectedRange(out targetRng);
+            }
+
+            bool hasRange = targetRng != null;
+            string targetKey = hasRange ? BuildRangeCellKey(targetRng) : string.Empty;
+            CellColorSelectionDecision decision = _cellPainter.EvaluateSelectionChange(hasRange, targetKey, out SniffedCellColors colorsToApply);
+            if (decision == CellColorSelectionDecision.Inactive || decision == CellColorSelectionDecision.IgnoreSameCell)
+            {
+                return;
+            }
+
+            if (decision == CellColorSelectionDecision.ApplyAndDisarm && colorsToApply != null && targetRng != null)
+            {
+                ApplyExcelCellColorsSafely(targetRng, colorsToApply);
+            }
+
+            InvalidateCellPaintControls();
+        }
+
+        private bool TrySniffExcelCellColors(dynamic range, CellColorPaintMode mode, out SniffedCellColors sniffed)
+        {
+            sniffed = null;
+            if (range == null) return false;
+
+            dynamic sampleCell = range;
+            try { sampleCell = range.Cells[1, 1]; }
+            catch
+            {
+                try { sampleCell = range.Areas[1].Cells[1, 1]; }
+                catch { }
+            }
+
+            // Prefer DisplayFormat (resolves Excel Table Styles, Cell Styles, Themes, and Conditional Formatting),
+            // falling back to direct Interior/Font when DisplayFormat is unavailable.
+            bool hasFill = false;
+            int fillOle = 0;
+            dynamic interior = TryGetDisplayFormatSubObject((object)sampleCell, useFont: false);
+            if (interior == null)
+            {
+                try { interior = sampleCell.Interior; } catch { }
+            }
+            if (interior != null)
+            {
+                ReadExcelInteriorFill((object)interior, out hasFill, out fillOle);
+            }
+
+            bool hasText = false;
+            int textOle = 0;
+            if (mode == CellColorPaintMode.FillAndText)
+            {
+                dynamic displayFont = TryGetDisplayFormatSubObject((object)sampleCell, useFont: true);
+                if (displayFont != null)
+                {
+                    ReadExcelFontColor((object)displayFont, fromDisplayFormat: true, out hasText, out textOle);
+                }
+                else
+                {
+                    try
+                    {
+                        dynamic directFont = sampleCell.Font;
+                        if (directFont != null)
+                        {
+                            ReadExcelFontColor((object)directFont, fromDisplayFormat: false, out hasText, out textOle);
+                        }
+                    }
+                    catch { }
+                }
+            }
+
+            sniffed = new SniffedCellColors
+            {
+                Mode = mode,
+                HasFill = hasFill,
+                FillOleColor = fillOle,
+                HasTextColor = mode == CellColorPaintMode.FillAndText && hasText,
+                TextOleColor = mode == CellColorPaintMode.FillAndText ? textOle : 0,
+                SourceCellKey = BuildRangeCellKey((object)range)
+            };
+            return true;
+        }
+
+        private static dynamic TryGetDisplayFormatSubObject(object cellObj, bool useFont)
+        {
+            dynamic cell = cellObj;
+            try
+            {
+                dynamic df = cell.DisplayFormat;
+                if (df == null) return null;
+                return useFont ? df.Font : df.Interior;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static void ReadExcelInteriorFill(object interiorObj, out bool hasFill, out int fillOle)
+        {
+            dynamic interior = interiorObj;
+            hasFill = false;
+            fillOle = 0;
+            const int XlNone = -4142;
+
+            // Check Pattern / ColorIndex BEFORE reading .Color because Excel returns 0xFFFFFF (white)
+            // for .Color even when Pattern == xlNone (-4142)!
+            try
+            {
+                object patObj = interior.Pattern;
+                if (patObj != null && Convert.ToInt32(patObj) == XlNone)
+                {
+                    return;
+                }
+            }
+            catch { }
+
+            try
+            {
+                object ciObj = interior.ColorIndex;
+                if (ciObj != null && Convert.ToInt32(ciObj) == XlNone)
+                {
+                    return;
+                }
+            }
+            catch { }
+
+            try
+            {
+                object colObj = interior.Color;
+                if (colObj != null)
+                {
+                    int col = Convert.ToInt32(colObj);
+                    if (col >= 0 && col <= 0xFFFFFF)
+                    {
+                        hasFill = true;
+                        fillOle = col;
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static void ReadExcelFontColor(object fontObj, bool fromDisplayFormat, out bool hasText, out int textOle)
+        {
+            dynamic font = fontObj;
+            hasText = false;
+            textOle = 0;
+            const int XlColorIndexAutomatic = -4105;
+
+            if (!fromDisplayFormat)
+            {
+                try
+                {
+                    object ciObj = font.ColorIndex;
+                    if (ciObj != null && Convert.ToInt32(ciObj) == XlColorIndexAutomatic)
+                    {
+                        return;
+                    }
+                }
+                catch { }
+            }
+
+            try
+            {
+                object colObj = font.Color;
+                if (colObj != null)
+                {
+                    int col = Convert.ToInt32(colObj);
+                    if (col >= 0 && col <= 0xFFFFFF)
+                    {
+                        hasText = true;
+                        textOle = col;
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private void ApplyExcelCellColorsSafely(dynamic targetRange, SniffedCellColors colors)
+        {
+            if (targetRange == null || colors == null) return;
+            _isPaintingCellColors = true;
+            try
+            {
+                const int XlSolid = 1;
+                const int XlNone = -4142;
+                const int XlColorIndexAutomatic = -4105;
+
+                foreach (dynamic area in targetRange.Areas)
+                {
+                    try
+                    {
+                        if (colors.HasFill)
+                        {
+                            area.Interior.Pattern = XlSolid;
+                            area.Interior.Color = colors.FillOleColor;
+                        }
+                        else
+                        {
+                            area.Interior.Pattern = XlNone;
+                            try { area.Interior.ColorIndex = XlNone; } catch { }
+                        }
+
+                        if (colors.ApplyText)
+                        {
+                            if (colors.HasTextColor)
+                            {
+                                area.Font.Color = colors.TextOleColor;
+                            }
+                            else
+                            {
+                                area.Font.ColorIndex = XlColorIndexAutomatic;
+                            }
+                        }
+                    }
+                    catch { }
+                }
+            }
+            finally
+            {
+                _isPaintingCellColors = false;
+            }
+        }
+
+        private string BuildRangeCellKey(dynamic rng)
+        {
+            try
+            {
+                return $"{rng.Worksheet.Parent.Name}!{rng.Worksheet.Name}!{rng.Address}";
+            }
+            catch
+            {
+                return GetSelectionKey();
+            }
+        }
+
+        private void InvalidateCellPaintControls()
+        {
+            if (_ribbon == null) return;
+            foreach (string id in CellPaintControlIds)
+            {
+                try { _ribbon.InvalidateControl(id); } catch { }
+            }
+        }
+
+        private static CellColorPaintMode ParseCellPaintMode(string tag)
+        {
+            return string.Equals(tag, "FillAndText", StringComparison.OrdinalIgnoreCase)
+                ? CellColorPaintMode.FillAndText
+                : CellColorPaintMode.FillOnly;
         }
 
         public void OnBeforeRightClick(object sh, object target)
@@ -1628,6 +1967,18 @@ namespace OKO.Excel
                     case "Lambda": _lambdaCommands.Execute(arg); return "OK";
                     case "InstallAll29NamesDirect": _lambdaCommands.InstallSelectedNamesDirect(DefinedNameCatalog.PickerNames.Select(n => n.Name).ToList()); return "OK";
                     case "Tool": ExecuteToolAction(arg); return "OK";
+                    case "PaintCellFill":
+                        ToggleCellColorPainter("FillOnly", !_cellPainter.IsPressed(CellColorPaintMode.FillOnly));
+                        return _cellPainter.IsArmed ? "ARMED" : "DISARMED";
+                    case "PaintCellFillText":
+                        ToggleCellColorPainter("FillAndText", !_cellPainter.IsPressed(CellColorPaintMode.FillAndText));
+                        return _cellPainter.IsArmed ? "ARMED" : "DISARMED";
+                    case "SimulateSelectionChange":
+                        if (TryGetSelectedRange(out dynamic sRng)) OnSheetSelectionChanged(null, (object)sRng);
+                        else OnSheetSelectionChanged(null, null);
+                        return _cellPainter.IsArmed ? "ARMED" : "DISARMED";
+                    case "GetCellPainterState":
+                        return _cellPainter.IsArmed ? ("ARMED:" + _cellPainter.ActiveMode) : "IDLE";
                     default: return "UNKNOWN:" + commandId;
                 }
             }

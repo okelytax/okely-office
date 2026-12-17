@@ -732,6 +732,334 @@ namespace OKO.ComInterop
             return $"#{r:X2}{g:X2}{b:X2}";
         }
 
+        // Word constants for single-cell colour sniffing / pasting
+        private const int WdWithInTable = 12;
+        private const int WdColorAutomatic = -16777216;
+        private const int WdUndefined = 9999999;
+
+        /// <summary>
+        /// Checks whether a Word or Outlook WordEditor <c>Selection</c> is currently inside a table cell
+        /// and builds an opaque key identifying the table and selected cell range.
+        /// </summary>
+        public static bool TryGetActiveTableCellKey(dynamic sel, out string cellKey)
+        {
+            cellKey = string.Empty;
+            if (sel == null) return false;
+
+            if (!IsSelectionWithinTable(sel)) return false;
+
+            var coords = CollectSelectedCellCoords(sel, out int cellCount);
+            if (coords.Count == 0) return false;
+
+            int tblStart = 0;
+            try
+            {
+                if (Convert.ToInt32(sel.Tables.Count) > 0)
+                {
+                    tblStart = Convert.ToInt32(sel.Tables[1].Range.Start);
+                }
+            }
+            catch { }
+
+            var first = coords[0];
+            var last = coords[coords.Count - 1];
+            cellKey = $"tbl:{tblStart}:{Math.Max(cellCount, coords.Count)}:R{first.Item1}C{first.Item2}-R{last.Item1}C{last.Item2}";
+            return true;
+        }
+
+        /// <summary>
+        /// Sniffs the effective fill colour (or explicit No Fill) and optional text colour from the
+        /// first active cell in a Word / Outlook WordEditor <c>Selection</c>.
+        /// Falls back to <see cref="WordOpenXmlTableSniffer.SniffSingleCellColors"/> when COM returns
+        /// <c>wdColorAutomatic</c> or <c>wdUndefined</c> (such as table-style-inherited shading or header text).
+        /// </summary>
+        public static bool TrySniffActiveCellColors(
+            dynamic sel,
+            CellColorPaintMode mode,
+            out SniffedCellColors sniffed,
+            out string errorMessage)
+        {
+            sniffed = null;
+            errorMessage = null;
+
+            if (sel == null || !IsSelectionWithinTable(sel))
+            {
+                errorMessage = "Place the cursor inside a table cell first.";
+                return false;
+            }
+
+            if (!TryGetActiveTableCellKey(sel, out string cellKey))
+            {
+                errorMessage = "Place the cursor inside a table cell first.";
+                return false;
+            }
+
+            dynamic firstCell = TryGetFirstSelectedCell(sel);
+            if (firstCell == null)
+            {
+                errorMessage = "Place the cursor inside a table cell first.";
+                return false;
+            }
+
+            int rowIndex = 1;
+            int colIndex = 1;
+            try { rowIndex = Convert.ToInt32(firstCell.RowIndex); } catch { }
+            try { colIndex = Convert.ToInt32(firstCell.ColumnIndex); } catch { }
+
+            bool hasFill = false;
+            int fillOle = 0;
+            try
+            {
+                int rawBg = Convert.ToInt32(firstCell.Shading.BackgroundPatternColor);
+                if (IsExplicitWordOleColor(rawBg))
+                {
+                    hasFill = true;
+                    fillOle = rawBg;
+                }
+            }
+            catch { }
+
+            bool hasText = false;
+            int textOle = 0;
+            if (mode == CellColorPaintMode.FillAndText)
+            {
+                hasText = TryReadDirectWordCellTextColor(firstCell, sel, out textOle);
+            }
+
+            // Enrich style-inherited fill or text colour via WordOpenXML when COM returned Automatic/Undefined
+            bool needXmlFill = !hasFill;
+            bool needXmlText = mode == CellColorPaintMode.FillAndText && !hasText;
+            if (needXmlFill || needXmlText)
+            {
+                try
+                {
+                    if (Convert.ToInt32(sel.Tables.Count) > 0)
+                    {
+                        string xml = Convert.ToString(sel.Tables[1].Range.WordOpenXML);
+                        if (!string.IsNullOrWhiteSpace(xml) && xml.IndexOf("<w:tbl", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            SniffedXmlCellColors xmlColors = WordOpenXmlTableSniffer.SniffSingleCellColors(xml, rowIndex, colIndex);
+                            if (xmlColors.Found)
+                            {
+                                if (needXmlFill &&
+                                    !string.IsNullOrWhiteSpace(xmlColors.FillHex) &&
+                                    ColorPalette.TryParseHex(xmlColors.FillHex, out Color parsedFill))
+                                {
+                                    hasFill = true;
+                                    fillOle = ColorPalette.ToOleColor(parsedFill);
+                                }
+                                if (needXmlText &&
+                                    !string.IsNullOrWhiteSpace(xmlColors.TextColorHex) &&
+                                    ColorPalette.TryParseHex(xmlColors.TextColorHex, out Color parsedText))
+                                {
+                                    hasText = true;
+                                    textOle = ColorPalette.ToOleColor(parsedText);
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            sniffed = new SniffedCellColors
+            {
+                Mode = mode,
+                HasFill = hasFill,
+                FillOleColor = fillOle,
+                HasTextColor = mode == CellColorPaintMode.FillAndText && hasText,
+                TextOleColor = mode == CellColorPaintMode.FillAndText ? textOle : 0,
+                SourceCellKey = cellKey
+            };
+            return true;
+        }
+
+        /// <summary>
+        /// Applies only the captured fill (or explicit No Fill) and optionally text colour to the currently
+        /// selected table cell(s), leaving all other cells and formatting untouched.
+        /// </summary>
+        public static int ApplyCellColorsToSelection(dynamic sel, SniffedCellColors colors)
+        {
+            if (sel == null || colors == null || !IsSelectionWithinTable(sel)) return 0;
+
+            var cells = CollectSelectedCells(sel);
+            if (cells.Count == 0) return 0;
+
+            int painted = 0;
+            foreach (dynamic cell in cells)
+            {
+                try
+                {
+                    cell.Shading.Texture = 0; // wdTextureNone
+                    cell.Shading.BackgroundPatternColor = colors.HasFill ? colors.FillOleColor : WdColorAutomatic;
+
+                    if (colors.ApplyText)
+                    {
+                        cell.Range.Font.Color = colors.HasTextColor ? colors.TextOleColor : WdColorAutomatic;
+                    }
+                    painted++;
+                }
+                catch { }
+            }
+            return painted;
+        }
+
+        private static bool IsSelectionWithinTable(dynamic sel)
+        {
+            try
+            {
+                object info = sel.Information[WdWithInTable];
+                if (info != null)
+                {
+                    return Convert.ToBoolean(info);
+                }
+            }
+            catch
+            {
+                // Test fakes may omit Selection.Information; fall through to Tables/Cells check
+            }
+
+            try
+            {
+                if (Convert.ToInt32(sel.Tables.Count) > 0 && Convert.ToInt32(sel.Cells.Count) > 0)
+                {
+                    return true;
+                }
+            }
+            catch { }
+
+            return false;
+        }
+
+        private static bool IsExplicitWordOleColor(int oleColor)
+        {
+            return oleColor >= 0 && oleColor <= 0xFFFFFF && oleColor != WdUndefined;
+        }
+
+        private static bool TryReadDirectWordCellTextColor(dynamic cell, dynamic sel, out int oleColor)
+        {
+            oleColor = 0;
+            try
+            {
+                int fc = Convert.ToInt32(cell.Range.Font.Color);
+                if (IsExplicitWordOleColor(fc))
+                {
+                    oleColor = fc;
+                    return true;
+                }
+            }
+            catch { }
+
+            // Mixed text + end-of-cell marker often yields wdUndefined on cell.Range.Font.Color;
+            // inspect the first character in the cell or the active selection font colour.
+            try
+            {
+                if (Convert.ToInt32(cell.Range.Characters.Count) > 0)
+                {
+                    int charColor = Convert.ToInt32(cell.Range.Characters[1].Font.Color);
+                    if (IsExplicitWordOleColor(charColor))
+                    {
+                        oleColor = charColor;
+                        return true;
+                    }
+                }
+            }
+            catch { }
+
+            try
+            {
+                int selColor = Convert.ToInt32(sel.Font.Color);
+                if (IsExplicitWordOleColor(selColor))
+                {
+                    oleColor = selColor;
+                    return true;
+                }
+            }
+            catch { }
+
+            return false;
+        }
+
+        private static dynamic TryGetFirstSelectedCell(dynamic sel)
+        {
+            try
+            {
+                if (Convert.ToInt32(sel.Cells.Count) > 0)
+                {
+                    return sel.Cells[1];
+                }
+            }
+            catch { }
+
+            try
+            {
+                foreach (dynamic c in sel.Cells)
+                {
+                    return c;
+                }
+            }
+            catch { }
+
+            return null;
+        }
+
+        private static List<object> CollectSelectedCells(dynamic sel)
+        {
+            var list = new List<object>();
+            try
+            {
+                dynamic cells = sel.Cells;
+                if (cells == null) return list;
+                foreach (dynamic c in cells)
+                {
+                    if (c != null) list.Add((object)c);
+                }
+            }
+            catch { }
+            return list;
+        }
+
+        private static List<Tuple<int, int>> CollectSelectedCellCoords(dynamic sel, out int count)
+        {
+            var coords = new List<Tuple<int, int>>();
+            count = 0;
+            try
+            {
+                dynamic cells = sel.Cells;
+                if (cells == null) return coords;
+                try { count = Convert.ToInt32(cells.Count); } catch { }
+                if (count > 0)
+                {
+                    try
+                    {
+                        dynamic first = cells[1];
+                        dynamic last = count == 1 ? first : cells[count];
+                        coords.Add(Tuple.Create(SafeReadInt(first, true), SafeReadInt(first, false)));
+                        if (count > 1)
+                        {
+                            coords.Add(Tuple.Create(SafeReadInt(last, true), SafeReadInt(last, false)));
+                        }
+                        return coords;
+                    }
+                    catch { }
+                }
+
+                foreach (dynamic c in cells)
+                {
+                    coords.Add(Tuple.Create(SafeReadInt(c, true), SafeReadInt(c, false)));
+                }
+                count = coords.Count;
+            }
+            catch { }
+            return coords;
+        }
+
+        private static int SafeReadInt(dynamic cell, bool isRow)
+        {
+            try { return Convert.ToInt32(isRow ? cell.RowIndex : cell.ColumnIndex); }
+            catch { return 1; }
+        }
+
         /// <summary>
         /// Builds valid Fluent Ribbon XML for the dynamic <c>Table Presets</c> menu shared across Outlook, Word, and PowerPoint.
         /// </summary>

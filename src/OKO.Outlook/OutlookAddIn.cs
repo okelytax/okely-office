@@ -160,6 +160,9 @@ namespace OKO.Outlook
 
         public void OnEditorAction(IRibbonControl control) => Controller.ExecuteEditorAction(control.Tag, control.Context);
         public void OnTablePresetAction(IRibbonControl control) => Controller.ExecuteTablePresetAction(control.Tag, control.Context);
+        public void OnCellColorPaintToggle(IRibbonControl control, bool pressed) => Controller.ToggleCellColorPainter(control?.Tag, pressed, control?.Context);
+        public bool GetCellColorPaintPressed(IRibbonControl control) => Controller.GetCellColorPaintPressed(control?.Tag, control?.Context);
+        public string GetCellColorPaintSupertip(IRibbonControl control) => Controller.GetCellColorPaintSupertip(control?.Tag, control?.Context);
         public string GetTablePresetsMenuXml(IRibbonControl control) => Controller.GetTablePresetsMenuXml(control?.Id ?? "olTbl");
         public void OnMarginAction(IRibbonControl control) => Controller.ExecuteMarginAction(control.Tag, control.Context);
         public void OnBulletAction(IRibbonControl control) => Controller.ExecuteBulletAction(control.Tag, control.Context);

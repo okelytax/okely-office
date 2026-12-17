@@ -29,6 +29,7 @@
     <Compile Include="TableFormatPreset.cs" />
     <Compile Include="TableZoneAnalyzer.cs" />
     <Compile Include="WordOpenXmlTableSniffer.cs" />
+    <Compile Include="CellColorPainterState.cs" />
     <Compile Include="TablePresetStore.cs" />
     <Compile Include="SettingsStore.cs" />
     <Compile Include="GeometryHelpers.cs" />

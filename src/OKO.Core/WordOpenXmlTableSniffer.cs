@@ -7,6 +7,14 @@ using System.Xml.Linq;
 
 namespace OKO.Core
 {
+    public sealed class SniffedXmlCellColors
+    {
+        public bool Found { get; set; }
+        public string FillHex { get; set; } = string.Empty;
+        public bool HasExplicitNoFill { get; set; }
+        public string TextColorHex { get; set; } = string.Empty;
+    }
+
     /// <summary>
     /// Pure WordprocessingML / Flat OPC table sniffer (zero Office COM dependency).
     /// Parses <c>Table.Range.WordOpenXML</c>, resolves document theme colours (including tint/shade),
@@ -230,6 +238,290 @@ namespace OKO.Core
             };
 
             return TableZoneAnalyzer.BuildPreset(grid, presetName);
+        }
+
+        /// <summary>
+        /// Resolves the effective fill colour (or explicit No Fill) and text colour of a single
+        /// 1-based (<paramref name="rowIndex"/>, <paramref name="colIndex"/>) cell inside a Word
+        /// table's Flat OPC <c>WordOpenXML</c>, inheriting theme colours, table style chains,
+        /// conditional regions (<c>firstRow</c>, <c>lastRow</c>, <c>firstCol</c>, <c>lastCol</c>,
+        /// <c>band1Horz</c>/<c>band2Horz</c>, <c>band1Vert</c>/<c>band2Vert</c>, corners),
+        /// direct cell shading, and direct paragraph/run text colours.
+        /// </summary>
+        public static SniffedXmlCellColors SniffSingleCellColors(string wordOpenXml, int rowIndex, int colIndex)
+        {
+            var notFound = new SniffedXmlCellColors { Found = false };
+            if (string.IsNullOrWhiteSpace(wordOpenXml) || rowIndex < 1 || colIndex < 1)
+            {
+                return notFound;
+            }
+
+            XDocument doc;
+            using (var sr = new System.IO.StringReader(wordOpenXml))
+            using (var xr = System.Xml.XmlReader.Create(sr, new System.Xml.XmlReaderSettings
+            {
+                DtdProcessing = System.Xml.DtdProcessing.Prohibit,
+                XmlResolver = null,
+                MaxCharactersInDocument = 16 * 1024 * 1024
+            }))
+            {
+                doc = XDocument.Load(xr);
+            }
+
+            XElement tbl = doc.Descendants(W + "tbl").FirstOrDefault();
+            if (tbl == null) return notFound;
+
+            var rows = tbl.Elements(W + "tr").ToList();
+            if (rowIndex > rows.Count) return notFound;
+
+            var themeColors = ParseThemeColors(doc);
+            var docDefaults = ParseDocDefaultsAndNormal(doc, themeColors);
+            var tableStyles = ParseTableStyles(doc, themeColors);
+
+            XElement tblPr = tbl.Element(W + "tblPr");
+            string tblStyleId = (string)tblPr?.Element(W + "tblStyle")?.Attribute(W + "val");
+            ParsedTableStyle resolvedStyle = !string.IsNullOrWhiteSpace(tblStyleId)
+                ? ResolveTableStyleChain(tableStyles, tblStyleId)
+                : null;
+
+            bool lookFirstRow = true, lookLastRow = false, lookFirstCol = false, lookLastCol = false;
+            bool lookHBand = true, lookVBand = false;
+            XElement tblLook = tblPr?.Element(W + "tblLook");
+            if (tblLook != null)
+            {
+                int mask = ParseHexInt((string)tblLook.Attribute(W + "val"), 0);
+                lookFirstRow = ParseLookFlag(tblLook, "firstRow", (mask & 0x0020) != 0);
+                lookLastRow = ParseLookFlag(tblLook, "lastRow", (mask & 0x0040) != 0);
+                lookFirstCol = ParseLookFlag(tblLook, "firstColumn", (mask & 0x0080) != 0);
+                lookLastCol = ParseLookFlag(tblLook, "lastColumn", (mask & 0x0100) != 0);
+                lookHBand = !ParseLookFlag(tblLook, "noHBand", (mask & 0x0200) != 0);
+                lookVBand = !ParseLookFlag(tblLook, "noVBand", (mask & 0x0400) != 0);
+            }
+
+            int totalCols = ComputeLogicalColumnCount(tbl, rows);
+            XElement targetTc = FindCellByGridColumn(rows[rowIndex - 1], colIndex);
+            if (targetTc == null) return notFound;
+
+            // Follow vertical merge continuation upward to the visible top cell of the merge.
+            XElement effectiveTc = targetTc;
+            int effectiveRowIndex = rowIndex;
+            if (IsVerticalMergeContinuation(targetTc))
+            {
+                for (int r = rowIndex - 2; r >= 0; r--)
+                {
+                    XElement upper = FindCellByGridColumn(rows[r], colIndex);
+                    if (upper == null) break;
+                    effectiveTc = upper;
+                    effectiveRowIndex = r + 1;
+                    if (!IsVerticalMergeContinuation(upper)) break;
+                }
+            }
+
+            int rowCount = rows.Count;
+            bool isFirstRow = effectiveRowIndex == 1;
+            bool isLastRow = rowCount >= 2 && effectiveRowIndex == rowCount;
+            bool isFirstCol = colIndex == 1;
+            bool isLastCol = totalCols >= 2 && colIndex == totalCols;
+
+            var layered = new StyleLayer();
+            if (!string.IsNullOrWhiteSpace(docDefaults.TextColorHex))
+            {
+                layered.TextColorHex = docDefaults.TextColorHex;
+            }
+
+            if (resolvedStyle != null)
+            {
+                MergeLayer(layered, resolvedStyle.WholeTable);
+
+                if (lookVBand && !(lookFirstCol && isFirstCol) && !(lookLastCol && isLastCol))
+                {
+                    int vBandIdx = lookFirstCol ? (colIndex - 1) : colIndex;
+                    string vBandKey = (vBandIdx % 2 == 1) ? "band1Vert" : "band2Vert";
+                    if (resolvedStyle.Conditionals.TryGetValue(vBandKey, out StyleLayer vbLayer))
+                    {
+                        MergeLayer(layered, vbLayer);
+                    }
+                }
+                if (lookHBand && !(lookFirstRow && isFirstRow) && !(lookLastRow && isLastRow))
+                {
+                    int hBandIdx = lookFirstRow ? (effectiveRowIndex - 1) : effectiveRowIndex;
+                    string hBandKey = (hBandIdx % 2 == 1) ? "band1Horz" : "band2Horz";
+                    if (resolvedStyle.Conditionals.TryGetValue(hBandKey, out StyleLayer hbLayer))
+                    {
+                        MergeLayer(layered, hbLayer);
+                    }
+                }
+                if (lookFirstCol && isFirstCol && resolvedStyle.Conditionals.TryGetValue("firstCol", out StyleLayer fcLayer))
+                {
+                    MergeLayer(layered, fcLayer);
+                }
+                if (lookLastCol && isLastCol && resolvedStyle.Conditionals.TryGetValue("lastCol", out StyleLayer lcLayer))
+                {
+                    MergeLayer(layered, lcLayer);
+                }
+                if (lookFirstRow && isFirstRow && resolvedStyle.Conditionals.TryGetValue("firstRow", out StyleLayer frLayer))
+                {
+                    MergeLayer(layered, frLayer);
+                }
+                if (lookLastRow && isLastRow && resolvedStyle.Conditionals.TryGetValue("lastRow", out StyleLayer lrLayer))
+                {
+                    MergeLayer(layered, lrLayer);
+                }
+
+                // Corner conditional overrides per ECMA-376 tblStylePr precedence
+                if (lookFirstRow && isFirstRow && lookFirstCol && isFirstCol &&
+                    resolvedStyle.Conditionals.TryGetValue("nwCell", out StyleLayer nwLayer))
+                {
+                    MergeLayer(layered, nwLayer);
+                }
+                if (lookFirstRow && isFirstRow && lookLastCol && isLastCol &&
+                    resolvedStyle.Conditionals.TryGetValue("neCell", out StyleLayer neLayer))
+                {
+                    MergeLayer(layered, neLayer);
+                }
+                if (lookLastRow && isLastRow && lookFirstCol && isFirstCol &&
+                    resolvedStyle.Conditionals.TryGetValue("swCell", out StyleLayer swLayer))
+                {
+                    MergeLayer(layered, swLayer);
+                }
+                if (lookLastRow && isLastRow && lookLastCol && isLastCol &&
+                    resolvedStyle.Conditionals.TryGetValue("seCell", out StyleLayer seLayer))
+                {
+                    MergeLayer(layered, seLayer);
+                }
+            }
+
+            // Direct table-level shading (below direct tcPr, above wholeTable style)
+            XElement directTblShd = tblPr?.Element(W + "shd");
+            if (directTblShd != null && string.IsNullOrWhiteSpace(layered.FillHex) && !layered.HasExplicitNoFill)
+            {
+                ApplyShadingElement(layered, directTblShd, themeColors);
+            }
+
+            // Direct cell properties
+            XElement tcPr = effectiveTc.Element(W + "tcPr");
+            if (tcPr != null)
+            {
+                MergeLayer(layered, ParseCellProperties(tcPr, themeColors));
+            }
+            if (!ReferenceEquals(effectiveTc, targetTc))
+            {
+                XElement origTcPr = targetTc.Element(W + "tcPr");
+                if (origTcPr != null)
+                {
+                    MergeLayer(layered, ParseCellProperties(origTcPr, themeColors));
+                }
+            }
+
+            // Direct paragraph & run formatting
+            MergeDirectParagraphAndRunFormatting(layered, effectiveTc, themeColors);
+            if (HasMajorityExplicitAutoRunColor(effectiveTc))
+            {
+                layered.TextColorHex = docDefaults.TextColorHex ?? string.Empty;
+            }
+
+            return new SniffedXmlCellColors
+            {
+                Found = true,
+                FillHex = layered.FillHex ?? string.Empty,
+                HasExplicitNoFill = layered.HasExplicitNoFill || string.IsNullOrWhiteSpace(layered.FillHex),
+                TextColorHex = layered.TextColorHex ?? string.Empty
+            };
+        }
+
+        private static int ComputeLogicalColumnCount(XElement tbl, List<XElement> rows)
+        {
+            XElement tblGrid = tbl.Element(W + "tblGrid");
+            if (tblGrid != null)
+            {
+                int gridCols = tblGrid.Elements(W + "gridCol").Count();
+                if (gridCols > 0) return gridCols;
+            }
+            int maxCols = 0;
+            foreach (XElement row in rows)
+            {
+                int width = 0;
+                XElement gridBefore = row.Element(W + "trPr")?.Element(W + "gridBefore");
+                if (gridBefore != null && TryParseInt((string)gridBefore.Attribute(W + "val"), out int gb) && gb > 0)
+                {
+                    width += gb;
+                }
+                foreach (XElement tc in row.Elements(W + "tc"))
+                {
+                    width += GetGridSpan(tc);
+                }
+                if (width > maxCols) maxCols = width;
+            }
+            return maxCols;
+        }
+
+        private static XElement FindCellByGridColumn(XElement row, int targetColIndex)
+        {
+            var tcs = row.Elements(W + "tc").ToList();
+            int cursor = 1;
+            XElement gridBefore = row.Element(W + "trPr")?.Element(W + "gridBefore");
+            if (gridBefore != null && TryParseInt((string)gridBefore.Attribute(W + "val"), out int gb) && gb > 0)
+            {
+                cursor += gb;
+            }
+
+            foreach (XElement tc in tcs)
+            {
+                int span = GetGridSpan(tc);
+                if (targetColIndex >= cursor && targetColIndex < cursor + span)
+                {
+                    return tc;
+                }
+                cursor += span;
+            }
+
+            return targetColIndex >= 1 && targetColIndex <= tcs.Count ? tcs[targetColIndex - 1] : null;
+        }
+
+        private static int GetGridSpan(XElement tc)
+        {
+            XElement gs = tc.Element(W + "tcPr")?.Element(W + "gridSpan");
+            if (gs != null && TryParseInt((string)gs.Attribute(W + "val"), out int span) && span > 1)
+            {
+                return span;
+            }
+            return 1;
+        }
+
+        private static bool IsVerticalMergeContinuation(XElement tc)
+        {
+            XElement vm = tc.Element(W + "tcPr")?.Element(W + "vMerge");
+            if (vm == null) return false;
+            string val = (string)vm.Attribute(W + "val");
+            return !string.Equals(val, "restart", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool HasMajorityExplicitAutoRunColor(XElement tc)
+        {
+            var paragraphs = tc.Elements(W + "p").ToList();
+            if (paragraphs.Count == 0) return false;
+            XElement samplePara = paragraphs.FirstOrDefault(p => !string.IsNullOrWhiteSpace(string.Concat(p.Descendants(W + "t").Select(t => t.Value))))
+                ?? paragraphs[0];
+
+            var runs = samplePara.Elements(W + "r")
+                .Where(r => !string.IsNullOrWhiteSpace(string.Concat(r.Elements(W + "t").Select(t => t.Value))))
+                .ToList();
+            if (runs.Count == 0) runs = samplePara.Elements(W + "r").ToList();
+            if (runs.Count == 0) return false;
+
+            int autoCount = 0;
+            foreach (XElement r in runs)
+            {
+                XElement colEl = r.Element(W + "rPr")?.Element(W + "color");
+                if (colEl == null) continue;
+                string val = (string)colEl.Attribute(W + "val");
+                string themeColor = (string)colEl.Attribute(W + "themeColor");
+                if (string.Equals(val, "auto", StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(themeColor))
+                {
+                    autoCount++;
+                }
+            }
+            return autoCount * 2 >= runs.Count && autoCount > 0;
         }
 
         private static Dictionary<string, string> ParseThemeColors(XDocument doc)
